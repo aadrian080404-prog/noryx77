@@ -1208,3 +1208,17 @@ Snapshot reviewed: `b581d536375a61f4d44148f9524d0a9947ae6c38`. Full analysis: NO
 | gateway/auth.py | fa456172c99b183dcb2acd0ec99303ec540d2583 | HMAC bootstrap/session token checks signature and expiry; inspected contract does not establish enrolled device identity or durable federated revocation |
 
 Findings are limited to these source blobs and the reviewed branch snapshot; no tests were run and no external infrastructure behavior is inferred.
+
+
+## 2026-11-30 — Operational observability and recovery evidence source pass
+
+| Source | Blob SHA | Bounded observation |
+|---|---|---|
+| core/observability.py | 05dea0228b9b05c8684db7fe0aa890d7faa44485 | Typed security events and bounded in-process buffer; local event sequence/time, no durable producer-authenticated federated journal |
+| core/alerting.py | f8caee629f5c7e1ec0446c0a7d9c18f7cf3ac1b8 | Verified-event alert construction and in-process queue; external delivery/acknowledgement adapters not established |
+| core/recovery.py | 226193d08b0b8c57f275125e25b7823886ea163d | Local RecoveryController state/epoch; not distributed incident authority or independent release attestation |
+| core/audit.py | 61deb17b4e9afba8b2b5a582de79d8089d3b51b8 | In-process hash chain and HMAC checkpoint primitives; external anchor custody/durable event retention not established |
+| ecosystem/global_scale.py | 7393cda34d4b57e2310d20cafccc0489a1ab813e | In-process regional health/metrics/degradation and synthetic scenario primitives; not durable cross-region telemetry or measured SLO evidence |
+| ecosystem/global_closure.py | d4f84e5cb23a764c1a85527fb0cf101ebaf11457 | Structural module/symbol/path/browser gate, not operational or recovery proof |
+
+Added [Operational Observability, Incident Authority and Recovery Evidence Architecture](NORYX7_OPERATIONAL_OBSERVABILITY_INCIDENT_AUTHORITY_AND_RECOVERY_EVIDENCE_ARCHITECTURE.md). Findings are limited to these source blobs; no tests were run and external logging, paging, SIEM or deployment controls are not ruled out.
