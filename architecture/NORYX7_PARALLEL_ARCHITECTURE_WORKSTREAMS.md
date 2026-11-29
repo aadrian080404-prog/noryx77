@@ -841,3 +841,21 @@ The [Canonical Cross-Plane Operation Protocol Architecture](NORYX7_CANONICAL_CRO
 - W11: cross-region idempotency, revocation freshness and fencing.
 - W12: actual payment/settlement/governance authority-issued receipts.
 Twelve gaps proposed, not implemented or accepted. W01–W12 remain PARTIAL.
+
+
+## 2026-11-29 — Global composition obligations across all streams
+
+The [Global Composition and Authority Ownership Architecture](NORYX7_GLOBAL_COMPOSITION_ROOT_AUTHORITY_OWNERSHIP_AND_EXECUTION_PLANE_TOPOLOGY_ARCHITECTURE.md) adds:
+- W01: issuer/authority domains, principal/device enrollment, policy and delegation.
+- W02: operation coordinator, ingress parity, DAG/leases and outcome reconciliation.
+- W03: aggregate ownership, canonical state, memory migration, outbox/inbox and recovery.
+- W04: agent worker composition, identity/qualification and attenuated task capabilities.
+- W05: unified provider/tool/model adapter ownership, secret custody, budgets and effect receipts.
+- W06: evidence/verification authority and independent admission.
+- W07: simulation vs real-world issuer separation.
+- W08: device/browser/offline roots, local sovereignty and network/sync boundaries.
+- W09: signed composition manifests, artifact/runtime measurement, key lifecycle and audit.
+- W10: specialist credentials, jurisdiction and escalation.
+- W11: node federation, regional scheduler, fencing and partition behavior.
+- W12: ledger, settlement, governance and impact authority.
+Fourteen gaps proposed, not accepted or implemented. W01–W12 remain PARTIAL.
