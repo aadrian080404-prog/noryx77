@@ -960,3 +960,19 @@ The [Federated Continuity, Partition Recovery, Rejoin and Authority Handoff Arch
 - Human/dual-control approvals for emergency transfer and high-impact conflict resolution.
 - Measured RTO/RPO and capability service objectives under representative fault injection.
 No consensus algorithm, database, broker, KMS/HSM, cloud provider, lease interval, quorum size or numeric RTO/RPO is selected. All remain OPEN pending alternatives, owners and evidence. W01–W12 remain PARTIAL.
+
+
+## 2026-11-30 — Operational observability and recovery assurance decisions (OPEN)
+
+The [Operational Observability, Incident Authority and Recovery Evidence Architecture](NORYX7_OPERATIONAL_OBSERVABILITY_INCIDENT_AUTHORITY_AND_RECOVERY_EVIDENCE_ARCHITECTURE.md) leaves unresolved:
+- Canonical operational event/trace schemas, producer authentication and cross-language signing profile.
+- Which events require durable synchronous acknowledgement versus bounded asynchronous replication.
+- Independent audit checkpoint custody, external anchoring, retention and deletion authority.
+- Incident authority issuers, commander succession, quorum and high-impact recovery approval.
+- Alert delivery providers, idempotency, delivery receipt, recipient acknowledgement and escalation fallback.
+- RecoveryAttestation issuer, reviewer independence, capability scope and expiry.
+- Failure-domain independence for telemetry, audit, alert and control paths.
+- Privacy, data residency, redaction lineage and retention across telemetry and incident artifacts.
+- Detection-rule ground truth, calibration, drift and false-positive/negative governance.
+- Per-capability SLO, RTO, RPO, detection, containment and acknowledgement targets measured under fault injection.
+No telemetry backend, SIEM, broker, paging system, consensus algorithm, vendor or numeric SLO is selected. All remain OPEN; W01–W12 remain PARTIAL.
