@@ -947,3 +947,23 @@ Proposed closure requirements only; not accepted ADRs or verified implementation
 | GAP-W12-LEDGER-SETTLEMENT-AND-GOVERNANCE-CONTINUITY-AUTHORITY | W12 | Ledger/settlement owner transfer, sequence integrity and governance continuity |
 
 These IDs are proposals to reconcile against existing gaps, not automatically accepted independent defects or ADRs. W01–W12 remain PARTIAL.
+
+
+## 2026-11-30 — Operational observability and recovery assurance gaps (proposed)
+
+| Gap | Streams | Closure requirement |
+|---|---|---|
+| GAP-W01-W09-AUTHENTICATED-OBSERVATION-PRODUCER-IDENTITY | W01/W06/W09/W11 | Producer identity, key, role, deployment, scope and signed event provenance |
+| GAP-W03-W09-DURABLE-LOSS-DETECTABLE-SECURITY-EVENT-JOURNAL | W03/W09/W11 | Crash-safe sequence, replication receipts, gap detection and bounded backpressure |
+| GAP-W03-W09-INDEPENDENT-AUDIT-ANCHOR-AND-CHECKPOINT-CUSTODY | W03/W09/W11 | Independent checkpoint custody and externally verifiable retention |
+| GAP-W01-W09-FEDERATED-INCIDENT-AUTHORITY-AND-SUCCESSION | W01/W09/W11 | Scoped incident commander, issuer, succession, quorum and no self-approval |
+| GAP-W02-W09-CONTAINMENT-ACTION-PERMIT-AND-EFFECT-RECEIPT | W01/W02/W05/W09 | Exact authorization and verified effect for containment actions |
+| GAP-W03-W09-ALERT-DELIVERY-ACKNOWLEDGEMENT-AND-ESCALATION | W03/W08/W09/W11 | Durable alert state, channel receipt, recipient acknowledgement and fallback |
+| GAP-W06-W09-RECOVERY-ATTESTATION-AND-INDEPENDENT-RELEASE | W01/W06/W09/W10/W11 | Scoped signed recovery proof and independent approval |
+| GAP-W09-W11-CAPABILITY-READINESS-AND-OBSERVABILITY-DEPENDENCY | W09/W11 | Per-capability readiness and explicit observability degradation behavior |
+| GAP-W06-W10-DETECTION-RULE-CALIBRATION-AND-DRIFT | W06/W10/W11 | Ground-truth cases, false-positive/negative tracking and drift governance |
+| GAP-W09-W11-CROSS-REGION-INCIDENT-EVIDENCE-AND-FAILURE-DOMAIN-SEPARATION | W03/W09/W11 | Independent evidence and alert paths across failure domains |
+| GAP-W03-W09-INCIDENT-RETENTION-PRIVACY-AND-REDACTION-LINEAGE | W03/W06/W09/W12 | Purpose, retention, residency, access and immutable redaction provenance |
+| GAP-W11-SLO-RTO-RPO-AND-FAULT-INJECTION-MEASUREMENT | W02/W03/W09/W11 | Risk-class objectives and measured recovery/failure evidence |
+
+These are proposed architecture closure requirements, not verified defects or accepted ADRs. Reconcile IDs against existing gaps before independent counting. W01–W12 remain PARTIAL.
