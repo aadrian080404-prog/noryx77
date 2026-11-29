@@ -877,3 +877,21 @@ The [Federated Continuity and Authority Handoff Architecture](NORYX7_FEDERATED_C
 - W11: quorum/transfer authority, region fencing, disaster recovery and measured continuity objectives.
 - W12: ledger/settlement/governance owner continuity and evidence-backed reconciliation.
 Fifteen proposed gaps are recorded for cross-register deduplication, not accepted or implemented. W01–W12 remain PARTIAL.
+
+
+## 2026-11-30 — Operational observability and recovery assurance across W01–W12
+
+The [Operational Observability, Incident Authority and Recovery Evidence Architecture](NORYX7_OPERATIONAL_OBSERVABILITY_INCIDENT_AUTHORITY_AND_RECOVERY_EVIDENCE_ARCHITECTURE.md) adds:
+- W01: authenticated event producers, identity/key revocation evidence, incident authority and scoped recovery permits.
+- W02: operation/attempt/effect correlation, unknown outcomes and idempotent containment.
+- W03: durable audit/outbox, state watermarks, journal integrity and recovery checkpoints.
+- W04: worker identity/lease health, stale worker fencing and reassignment evidence.
+- W05: provider effect receipts, resource saturation, secret rotation and failover observability.
+- W06: provenance, verifier identity, evidence freshness and causal completeness.
+- W07: synthetic/observed evidence labeling and strict simulation/actuation boundary.
+- W08: device-local telemetry custody, disconnected buffer state, egress/network lease and rejoin evidence.
+- W09: independent audit anchoring, key lifecycle, tamper detection and signed recovery.
+- W10: qualification freshness, domain-specific anomaly thresholds and human escalation.
+- W11: per-region readiness, replication lag, partition detection, SLOs and disaster-recovery evidence.
+- W12: ledger reconciliation alerts, approval lineage, settlement uncertainty and impact assurance.
+Twelve gaps proposed for cross-register deduplication. W01–W12 remain PARTIAL; architecture only.
