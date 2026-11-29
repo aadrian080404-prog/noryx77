@@ -859,3 +859,21 @@ The [Global Composition and Authority Ownership Architecture](NORYX7_GLOBAL_COMP
 - W11: node federation, regional scheduler, fencing and partition behavior.
 - W12: ledger, settlement, governance and impact authority.
 Fourteen gaps proposed, not accepted or implemented. W01–W12 remain PARTIAL.
+
+
+## 2026-11-30 — Federated continuity obligations across W01–W12
+
+The [Federated Continuity and Authority Handoff Architecture](NORYX7_FEDERATED_CONTINUITY_PARTITION_RECOVERY_REJOIN_AND_AUTHORITY_HANDOFF_ARCHITECTURE.md) adds:
+- W01: federated node membership, issuer trust, revocation freshness and bounded offline delegation.
+- W02: operation/attempt identity, unknown-outcome lifecycle, safe retry and per-capability execution gates.
+- W03: durable outbox/inbox, causal watermarks, commit ownership and conflict-preserving recovery.
+- W04: worker leases/fencing and reassignment without duplicate external effects.
+- W05: provider/region failover, semantic adapter equivalence, idempotency, residency and secret rebinding.
+- W06: provenance-complete reconciliation, conflict lineage and evidence admission.
+- W07: strict simulation/reality boundary during partitions and recovery.
+- W08: device re-attestation, offline queueing, network/session rejoin and quarantine.
+- W09: trust-root rollover, revocation checkpoints, signed transfer and continuity audit.
+- W10: qualified review for high-impact recovery and domain-specific conflict adjudication.
+- W11: quorum/transfer authority, region fencing, disaster recovery and measured continuity objectives.
+- W12: ledger/settlement/governance owner continuity and evidence-backed reconciliation.
+Fifteen proposed gaps are recorded for cross-register deduplication, not accepted or implemented. W01–W12 remain PARTIAL.
