@@ -924,3 +924,21 @@ The [Canonical Cross-Plane Operation Protocol Architecture](NORYX7_CANONICAL_CRO
 - Transport selection and authenticated session/channel binding.
 - Human escalation thresholds for unknown high-impact effects.
 No broker, database, serialization library, consensus algorithm, transport or KMS/HSM vendor selected. All remain OPEN pending alternatives, owners and evidence.
+
+
+## 2026-11-29 — Federated composition decisions (OPEN)
+
+The [Global Composition and Authority Ownership Architecture](NORYX7_GLOBAL_COMPOSITION_ROOT_AUTHORITY_OWNERSHIP_AND_EXECUTION_PLANE_TOPOLOGY_ARCHITECTURE.md) leaves unresolved:
+- CompositionManifest schema, signing authority and runtime measurement source.
+- Operation coordinator ownership per deployment and transfer protocol.
+- Aggregate owner registry, authority epochs and fencing mechanism.
+- Classification of Core, RuntimeEngine, JARVIS, memory and offline stores as canonical, read model or migration source.
+- JARVIS/HYPERSYNTH process/service boundary; no forced merger.
+- Hosted /api/chat ingress authentication and parity design, including external proxy assumptions.
+- Device enrollment and principal federation across personal/edge/regional nodes.
+- Readiness SLOs and degraded capabilities per risk class.
+- Regional scheduler, replication, consensus and partition policies.
+- Durable state/outbox/event/telemetry technology and key custody.
+- Human approval/emergency override for private and critical deployments.
+- Data residency, purpose, retention and deletion authority across tiers.
+No state migration, service merger, central orchestrator, database, broker, cloud provider or vendor is selected. All remain OPEN pending alternatives, owners and evidence.
