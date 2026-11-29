@@ -1184,3 +1184,27 @@ Snapshot reviewed: 38869ce290251ecb8e85496a7de3bea71c8202ec. Full analysis: NORY
 | ecosystem/runtime_dispatch.py | 9f4f628c322aabb571fce64d54c3d6740cb142fd | Dispatch checks authorizer/topology; success evidence is result type repr digest, not effect receipt |
 
 All findings are bounded to the snapshot and inspected modules; no external deployment/proxy controls are ruled out.
+
+
+## 2026-11-30 — Federated continuity and recovery source reconciliation
+
+Snapshot reviewed: `b581d536375a61f4d44148f9524d0a9947ae6c38`. Full analysis: NORYX7_FEDERATED_CONTINUITY_PARTITION_RECOVERY_REJOIN_AND_AUTHORITY_HANDOFF_ARCHITECTURE.md.
+
+| Source | Blob SHA | Bounded observation |
+|---|---|---|
+| core/offline.py | 6d0c5a76134fa679279406da1a514e628240debd | Offline snapshot binds principal/time/policy/artifact/state versions and capabilities; encrypted OfflineSyncQueue records/sequence are process-local and acknowledgement removes record |
+| core/offline_adapters.py | bcdd8210b71f60a5f07f50b8975798fdd8c6b6f3 | Offline policy and result-verification adapters bind existing primitives; boolean adapters do not establish remote authority or commit proof |
+| core/offline_anchor.py | a130043ae7dff949b072ae97fd00137d8051d2ea | SQLite WAL/FULL monotonic snapshot anchor is local rollback protection, not global epoch/time authority |
+| core/state_journal.py | 4ea3419cb05a4edbb228966ea2584894197caa83 | SQLite WAL/FULL local append-only journal, digest, unique execution and contiguous sequence replay; no cross-region ownership/causal merge |
+| noryx7_runtime/state.py | 444aba1fb92a4bb70ee2ee31b23d3946680bb630 | Runtime StateJournal uses in-memory entries/reservations and optional signed attestation verification |
+| noryx7_runtime/recovery.py | ecd5743a494a150e13556e5c3932b77a6b08aaa7 | Validates local execution journal sequence, previous digest, runtime identity and signatures; not remote replica/provider reconciliation |
+| noryx7_runtime/engine.py | 128e0522cb2234e115ae2b2e770279374a633a4d | Pre-dispatch reservation, replay guard, verification, attestation and commit callback; post-dispatch/commit failure can leave external effect uncertain |
+| core/identity.py | e6e8e5b03135251baca489643f86c7d81a755a08 | Ed25519 attestation and process-local trust/revocation registry; no durable federated revocation epoch established |
+| core/device.py | 4f7d82ec5a1e40b595c4c341ab7d3ed551f3ac14 | Capability gate compares caller-provided now/epoch with local grant; no trusted global time/epoch authority |
+| core/device_fabric.py | 3b0ead031e03040d25bb7df3a716aaa50fa8591c | In-process device/capability registry and online flag; no distributed membership or attested reachability |
+| ecosystem/global_scale.py | 7393cda34d4b57e2310d20cafccc0489a1ab813e | In-process region/cell health, capacity, placement and queue primitives; production distributed adapters external |
+| ecosystem/global_fabric.py | d0f10d09cc739616f88f3e24966e3302e4aadb30 | Process-local memory digest/replica metadata and identity/session/capability index; no durable global authority/consensus |
+| gateway/server.py | b434cdbe118ecea48029adcd2c954fa1ac14461c | Session-gated gateway execution verifies token then forwards client_id to runtime adapter |
+| gateway/auth.py | fa456172c99b183dcb2acd0ec99303ec540d2583 | HMAC bootstrap/session token checks signature and expiry; inspected contract does not establish enrolled device identity or durable federated revocation |
+
+Findings are limited to these source blobs and the reviewed branch snapshot; no tests were run and no external infrastructure behavior is inferred.
