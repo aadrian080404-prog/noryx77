@@ -902,3 +902,25 @@ Proposed closure requirements only; not accepted ADRs or verified implementation
 | GAP-W01-W04-W05-W06-W07-W08-W10-W12-RECEIPT-ISSUER-AUTHORITY-MATRIX | W01/W04/W05/W06/W07/W08/W10/W12 | Define which actor may issue each receipt type and what it proves |
 
 Proposed closure requirements only; not accepted ADRs or verified implementation defects. All W01–W12 remain PARTIAL.
+
+
+## 2026-11-29 — Federated composition and authority-ownership gaps (proposed)
+
+| Gap | Streams | Closure requirement |
+|---|---|---|
+| GAP-W01-W02-UNIFIED-INGRESS-AND-PRINCIPAL-BINDING | W01/W02/W08 | Route parity across chat, gateway, JARVIS, browser and device surfaces |
+| GAP-W02-W04-CANONICAL-OPERATION-COORDINATOR-AND-LEASE-OWNER | W02/W04/W11 | Durable owner for operation/step lifecycle and dispatch leases |
+| GAP-W01-W03-W09-AGGREGATE-AUTHORITY-AND-STATE-OWNERSHIP-REGISTRY | W01/W03/W09/W11 | Canonical writer, epoch, fencing, replica and transfer semantics |
+| GAP-W02-W03-W09-DECLARED-AND-OBSERVED-COMPOSITION-MANIFEST | W02/W03/W09 | Signed deployment graph and runtime conformance |
+| GAP-W01-W05-W06-COMPOSITION-TRUST-AND-RECEIPT-ISSUER-MATRIX | W01/W05/W06/W09 | No composition component may self-assign authority |
+| GAP-W02-W05-UNIFIED-PROVIDER-AND-MODEL-ADAPTER-BOUNDARY | W02/W05/W06 | Governed adapter contract and external effect semantics |
+| GAP-W03-W08-LOCAL-AND-REMOTE-COMMIT-OWNERSHIP | W03/W08/W11 | Device-local commit distinct from globally committed state |
+| GAP-W04-W10-AGENT-QUALIFICATION-AND-COMPOSITION-ADMISSION | W04/W10 | Worker admission by qualification and scoped capabilities |
+| GAP-W07-W09-SIMULATION-AND-REALITY-ISSUER-SEPARATION | W07/W09 | Simulator cannot issue physical-world evidence |
+| GAP-W08-W11-DEVICE-SOVEREIGN-FEDERATION-AND-REVOCABLE-MEMBERSHIP | W08/W11 | Voluntary node membership and bounded remote control |
+| GAP-W09-W11-PER-CAPABILITY-READINESS-AND-DEGRADED-ROUTE-GATES | W09/W11 | Readiness evidence per route/service/risk class |
+| GAP-W03-W09-STATE-MIGRATION-AND-DUAL-WRITER-PREVENTION | W03/W09/W11 | Fenced migration and recovery across existing stores |
+| GAP-W05-W11-RESOURCE-AND-SECRET-CUSTODY-COMPOSITION | W05/W09/W11 | Placement, quota, secrets and residency bound to deployment manifest |
+| GAP-W12-COMPOSITION-OF-LEDGER-GOVERNANCE-AND-IMPACT-AUTHORITY | W12 | Actual issuer/provider boundaries and separation of duties |
+
+Proposed closure requirements only; not accepted ADRs or verified implementation defects. All W01–W12 remain PARTIAL.
