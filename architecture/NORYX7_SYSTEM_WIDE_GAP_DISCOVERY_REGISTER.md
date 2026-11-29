@@ -924,3 +924,26 @@ Proposed closure requirements only; not accepted ADRs or verified implementation
 | GAP-W12-COMPOSITION-OF-LEDGER-GOVERNANCE-AND-IMPACT-AUTHORITY | W12 | Actual issuer/provider boundaries and separation of duties |
 
 Proposed closure requirements only; not accepted ADRs or verified implementation defects. All W01–W12 remain PARTIAL.
+
+
+## 2026-11-30 — Federated continuity and recovery gaps (proposed)
+
+| Gap | Streams | Closure requirement |
+|---|---|---|
+| GAP-W01-W08-FEDERATED-MEMBERSHIP-AND-REJOIN-ATTESTATION | W01/W08/W11 | Authenticated membership, device posture, quarantine and capability-specific release |
+| GAP-W01-W09-DURABLE-REVOCATION-CHECKPOINT-AND-OFFLINE-FRESHNESS | W01/W09/W11 | Signed revocation checkpoint, freshness window and bounded offline grant |
+| GAP-W02-W03-DURABLE-OUTBOX-INBOX-AND-STAGE-SPECIFIC-ACKNOWLEDGEMENT | W02/W03/W08 | Crash-safe queues and receipts distinguishing transport, admission and commit |
+| GAP-W02-W03-UNKNOWN-OUTCOME-RECONCILIATION-AND-NONIDEMPOTENT-RETRY-GATE | W02/W03/W05/W12 | External outcome query and no blind retry after uncertain dispatch |
+| GAP-W03-W06-CAUSAL-WATERMARK-AND-CONFLICT-PRESERVING-REJOIN | W03/W06/W11 | Causal gaps, owner versions and explicit conflict-preserving merge |
+| GAP-W03-W09-CRASH-RECOVERY-ACROSS-DISPATCH-AND-COMMIT-BOUNDARIES | W02/W03/W09 | Durable attempt/effect state across crash windows |
+| GAP-W01-W03-W11-AGGREGATE-LEASE-EPOCH-AND-FENCING-AUTHORITY | W01/W03/W11 | Single writer, monotonic epoch, transfer certificate and stale-owner rejection |
+| GAP-W05-W11-REGION-FAILOVER-QUORUM-AND-RESIDENCY-GATES | W05/W11 | Failover authority, quorum/recovery policy and jurisdiction-aware placement |
+| GAP-W04-W11-DISTRIBUTED-WORKER-REASSIGNMENT-WITH-EFFECT-IDEMPOTENCY | W04/W11 | Leased worker reassignment with operation/effect idempotency |
+| GAP-W05-PROVIDER-FAILOVER-SEMANTIC-EQUIVALENCE-AND-RECONCILIATION | W05/W12 | Provider capability equivalence, secret rebinding and authoritative effect lookup |
+| GAP-W08-W09-DEVICE-CLOCK-ROLLBACK-AND-TRUSTED-TIME-BOUNDARY | W08/W09/W11 | Trusted-time quality, rollback detection and lease expiry enforcement |
+| GAP-W09-W11-CONTINUITY-LOG-AND-TRUST-ROOT-ROLLOVER | W09/W11 | Tamper-evident continuity history and federated key/trust-root lifecycle |
+| GAP-W06-W10-HIGH-IMPACT-CONFLICT-ADJUDICATION-AND-RELEASE | W06/W10/W12 | Qualified independent adjudication before high-impact conflict release |
+| GAP-W11-CONTINUITY-SLO-RTO-RPO-AND-DISASTER-RECOVERY-PROOF | W11 | Risk-class recovery objectives and measured fault-injection evidence |
+| GAP-W12-LEDGER-SETTLEMENT-AND-GOVERNANCE-CONTINUITY-AUTHORITY | W12 | Ledger/settlement owner transfer, sequence integrity and governance continuity |
+
+These IDs are proposals to reconcile against existing gaps, not automatically accepted independent defects or ADRs. W01–W12 remain PARTIAL.
