@@ -942,3 +942,21 @@ The [Global Composition and Authority Ownership Architecture](NORYX7_GLOBAL_COMP
 - Human approval/emergency override for private and critical deployments.
 - Data residency, purpose, retention and deletion authority across tiers.
 No state migration, service merger, central orchestrator, database, broker, cloud provider or vendor is selected. All remain OPEN pending alternatives, owners and evidence.
+
+
+## 2026-11-30 — Federated continuity decisions (OPEN)
+
+The [Federated Continuity, Partition Recovery, Rejoin and Authority Handoff Architecture](NORYX7_FEDERATED_CONTINUITY_PARTITION_RECOVERY_REJOIN_AND_AUTHORITY_HANDOFF_ARCHITECTURE.md) leaves unresolved:
+- Aggregate-specific authority issuers, lease duration, epoch/fencing-token issuance and transfer-certificate format.
+- Quorum/failure model and domains permitting explicit emergency single-owner recovery.
+- Trusted-time sources, skew tolerance, offline grace, rollback detection and expiry semantics.
+- Durable outbox/inbox technology, storage durability class, acknowledgement and retention rules per node tier.
+- Canonical cross-language envelope bytes, signature suite, key rotation and revocation proof.
+- Exact offline-capable operation catalogue, risk/effect taxonomy and per-operation limits.
+- Conflict resolver and merge semantics for identity, financial ledger, memory, evidence, policy and governance aggregates.
+- Provider-specific idempotency lookup, authoritative reconciliation and semantic equivalence requirements.
+- Region failover, replication/quorum, residency and recovery authority.
+- Device re-attestation and capability-specific quarantine/release policy.
+- Human/dual-control approvals for emergency transfer and high-impact conflict resolution.
+- Measured RTO/RPO and capability service objectives under representative fault injection.
+No consensus algorithm, database, broker, KMS/HSM, cloud provider, lease interval, quorum size or numeric RTO/RPO is selected. All remain OPEN pending alternatives, owners and evidence. W01–W12 remain PARTIAL.
