@@ -1155,3 +1155,32 @@ Snapshot reviewed: a5d13222064dc3b74395eb69f555b982e678ca0c. Full analysis: NORY
 | core/offline.py | 6d0c5a76134fa679279406da1a514e628240debd | Process-local queue/sequence, ID-only acknowledgement, boolean reconnect flags and no typed signed remote commit receipt in this module |
 
 Findings are module/snapshot bounded. No claim is made about external gateways, provider systems or deployment controls not inspected.
+
+
+## 2026-11-29 — Global composition and execution topology source reconciliation
+
+Snapshot reviewed: 38869ce290251ecb8e85496a7de3bea71c8202ec. Full analysis: NORYX7_GLOBAL_COMPOSITION_ROOT_AUTHORITY_OWNERSHIP_AND_EXECUTION_PLANE_TOPOLOGY_ARCHITECTURE.md.
+
+| Source | Blob SHA | Bounded observation |
+|---|---|---|
+| web/app.py | a03d012d6f9f2fdbfb8a5e64397511e5ac692360 | Hosted /api/chat calls HYPERSYNTH directly; /v1/execute uses gateway/session adapter; both share cached runtime |
+| core/operational_runtime.py | 0106879b43b8de90a87a11ca9c361be72ab37072 | Composes AgentRuntime, OperationalAgentFabric and HYPERSYNTH |
+| core/operational_fabric.py | a2f6a46c1fdec47f3fe1f95f6c20f9848673f127 | Local router/supervisor/verifier dispatch and admission |
+| core/runtime.py | 454f90e6b06ca6f013e325640a16d349b18797ae | Owns Core policy, verifier, memory, identity, router, HYPERSYNTH and optional journal |
+| core/system_fabric.py | cf28bd8a144480467b6bd2cf3726b510a7b7924f | Object-identity composition assertions for JARVIS execution components |
+| jarvis/core/runtime.py | 09134dbd587b118f43dfbd07a6c054eddedd1cc8 | Separate JARVIS construction of trust/tool/provider/RuntimeEngine/SystemFabric and local state |
+| jarvis/runtime_facade.py | b1a50f1c8c6566804151f81daf93114205f2afb9 | Facade uses literal user principal label |
+| gateway/server.py | b434cdbe118ecea48029adcd2c954fa1ac14461c | Session authority verifies gateway token before RuntimeAdapter call |
+| gateway/runtime_adapter.py | 6661fbc150c77ba79d3b1f16cc0f66742b20f935 | Converts client_id to task constraint and invokes operational runtime |
+| gateway/auth.py | fa456172c99b183dcb2acd0ec99303ec540d2583 | HMAC session binds client_id/expiry/nonce, not enrolled device identity |
+| noryx7_runtime/engine.py | 128e0522cb2234e115ae2b2e770279374a633a4d | Bounded execution, authorization/replay, reservation, verifier callback, attestation and journal |
+| noryx7_runtime/state.py | 444aba1fb92a4bb70ee2ee31b23d3946680bb630 | In-process StateJournal with reservations and signed attestation verification |
+| ecosystem/global_fabric.py | d0f10d09cc739616f88f3e24966e3302e4aadb30 | Process-local memory metadata and identity/authorization index |
+| ecosystem/global_scale.py | 7393cda34d4b57e2310d20cafccc0489a1ab813e | Regional/cell placement primitives; production infrastructure adapters external |
+| ecosystem/global_closure.py | d4f84e5cb23a764c1a85527fb0cf101ebaf11457 | Structural module/symbol/path/browser gate, not operational composition proof |
+| ecosystem/closure_contract.py | c4cb5b27f0b05462f1bf7658e2a82455d49d19ac | Front closure shape contract, not dependency injection or route-parity proof |
+| ecosystem/boundaries.py | a42ad0bdbde8aa05ee694b6aa9f5e2891538e718 | Intent principal defaults to front label when omitted |
+| ecosystem/front_runtime.py | e8594cd69b271070691137ed752fc65027cb5d30 | Front adapters route HYPERSYNTH/JARVIS through orchestration dispatch |
+| ecosystem/runtime_dispatch.py | 9f4f628c322aabb571fce64d54c3d6740cb142fd | Dispatch checks authorizer/topology; success evidence is result type repr digest, not effect receipt |
+
+All findings are bounded to the snapshot and inspected modules; no external deployment/proxy controls are ruled out.
