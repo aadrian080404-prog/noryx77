@@ -967,3 +967,8 @@ These IDs are proposals to reconcile against existing gaps, not automatically ac
 | GAP-W11-SLO-RTO-RPO-AND-FAULT-INJECTION-MEASUREMENT | W02/W03/W09/W11 | Risk-class objectives and measured recovery/failure evidence |
 
 These are proposed architecture closure requirements, not verified defects or accepted ADRs. Reconcile IDs against existing gaps before independent counting. W01–W12 remain PARTIAL.
+
+
+## Canonical normalization and duplicate-preservation policy — 2026-11-30
+
+See [Cross-Stream Gap Deduplication and Architecture Closure Graph](NORYX7_CROSS_STREAM_GAP_DEPENDENCY_DEDUPLICATION_AND_ARCHITECTURE_CLOSURE_GRAPH.md). Original gap IDs remain immutable occurrences. Normalize only when invariant, failure mode, authority/data boundary, observable consequence and closure test are equivalent. Record SAME_ISSUE, PARENT_CHILD, SHARED_PREREQUISITE, INTERSECTING_SCOPE, CONFLICTING_PROPOSAL, SUPERSEDED or NOT_DUPLICATE. Do not publish a unique-gap count until all in-scope occurrences are enumerated and classified; report raw occurrences, canonical issues, unresolved normalization and superseded occurrences separately.
