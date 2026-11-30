@@ -392,3 +392,8 @@ Added [Unified Cognitive–Decision–Action Lifecycle and Cross-Plane Conforman
 ## 2026-12-01 — Capability ownership and closure conformance
 
 Added [Capability Ownership, Interface, Dependency and Closure Conformance Architecture](NORYX7_CAPABILITY_OWNERSHIP_INTERFACE_DEPENDENCY_AND_CLOSURE_CONFORMANCE_ARCHITECTURE.md). Establishes a canonical capability record, non-interchangeable realization/evidence levels, overlap classification, typed dependency graph, polyglot schema conformance, cross-ingress parity, authority/state invariants, specialist qualification, continuity contracts and objective closure gates for W01–W12. ADR-CAP-001–010 remain OPEN. The document is a conformance specification, not an exhaustive populated inventory or implementation proof; W01–W12 remain PARTIAL.
+
+
+## System-wide capability and polyglot closure — 2026-12-01
+
+[System-Wide Capability Ownership, Polyglot Contracts and Continuity Closure](NORYX7_SYSTEM_WIDE_CAPABILITY_OWNERSHIP_POLYGLOT_CONTRACTS_AND_CONTINUITY_CLOSURE.md) — reconciles the exact 918b79c source-tree inventory, capability ownership, Python/Kotlin/Go/Rust contract profile, device/edge/region/cloud continuity, specialist binding, recovery and W01–W12 completion gates. Source inspection is bounded; all streams remain PARTIAL; no integration or verification is claimed.
