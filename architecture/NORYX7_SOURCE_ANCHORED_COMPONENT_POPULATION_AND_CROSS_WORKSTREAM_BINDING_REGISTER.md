@@ -114,3 +114,17 @@ For this registry, component ownership and ingress composition are therefore sep
 - Composition roots, global authorities, external issuers, distributed services and operational deployment claims remain unverified unless separately evidenced.
 - W01–W12 remain **PARTIAL**.
 - Architecture-only scope remains in force.
+
+
+## 2026-12-01 — Source-anchored population delta
+
+The current-head convergence pass adds exact-HEAD anchors for Render/web ingress, gateway session authority, Core and RuntimeEngine journals, agent selection/execution paths, provider failover, encrypted memory backing, cyber-range, egress, JARVIS facade and Kotlin/Go/Rust adapters. The resulting evidence separates:
+- composition from mere construction;
+- local identity from end-user/device enrollment;
+- journal durability from distributed transaction/recovery;
+- agent count from concurrent DAG execution;
+- provider retry from safe idempotent effect recovery;
+- encrypted payload from durable memory custody;
+- synthetic simulation from calibrated real-world model validation.
+
+The detailed current-head map is in [Current-HEAD Runtime, Cognition and Cross-Plane Source Reconciliation](NORYX7_CONVERGENCE_PASS_CURRENT_HEAD_RUNTIME_COGNITION_AND_CROSS_PLANE_SOURCE_RECONCILIATION.md). This remains bounded, not exhaustive. W01–W12 remain PARTIAL.
