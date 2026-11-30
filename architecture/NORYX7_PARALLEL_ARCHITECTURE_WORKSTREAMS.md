@@ -935,3 +935,9 @@ Use [Canonical Operation Identity, Retry, Timeout and Commit Reconciliation Arch
 ## Federated scale and continuity control — 2026-11-30
 
 Use [Federated Capacity, Agent Lease, Placement and Continuity Control Architecture](NORYX7_FEDERATED_CAPACITY_AGENT_LEASE_PLACEMENT_AND_CONTINUITY_CONTROL_ARCHITECTURE.md) as the cross-stream scale contract. W04 owns agent instance/lease lifecycle; W05 resource offers, reservations, provider quotas and usage receipts; W11 federation/cells/failover; W03 memory custody and durable state; W08 device/offline/network leases; W09 trust, attestation and egress; W06 independence and evidence; W12 budget/settlement. It explicitly distinguishes registered, qualified, live, attested, reserved, leased, active, provider-invoked, verified and committed counts. ADR-FED-001–010 OPEN; all streams PARTIAL.
+
+
+
+## Federated cognition and governed evolution — 2026-11-30
+
+Use [Federated Cognition, Knowledge Provenance, Reality Bridge and Governed Evolution Architecture](NORYX7_FEDERATED_COGNITION_KNOWLEDGE_PROVENANCE_REALITY_BRIDGE_AND_GOVERNED_EVOLUTION_ARCHITECTURE.md) as the cross-stream epistemic/evolution contract. W03 owns canonical memory/knowledge custody; W06 claim evidence, verification, calibration and falsification; W07 Mirror World and Reality Bridge; W09 provenance/cryptography/rollback; W10 specialist scope and qualification; W11 federation/causal reconciliation; W12 decision impact/governance. W01/W02/W04/W05/W08 provide authority, orchestration, agent lineage, acquisition and device custody. ADR-KG-001–011 OPEN; all streams PARTIAL.
