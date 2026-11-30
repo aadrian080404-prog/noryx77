@@ -976,3 +976,8 @@ The [Operational Observability, Incident Authority and Recovery Evidence Archite
 - Detection-rule ground truth, calibration, drift and false-positive/negative governance.
 - Per-capability SLO, RTO, RPO, detection, containment and acknowledgement targets measured under fault injection.
 No telemetry backend, SIEM, broker, paging system, consensus algorithm, vendor or numeric SLO is selected. All remain OPEN; W01–W12 remain PARTIAL.
+
+
+## Cross-stream issue/dependency linkage — 2026-11-30
+
+The [Cross-Stream Gap Deduplication and Architecture Closure Graph](NORYX7_CROSS_STREAM_GAP_DEPENDENCY_DEDUPLICATION_AND_ARCHITECTURE_CLOSURE_GRAPH.md) requires every B0/B1 decision to link affected canonical issues, accountable owner, upstream dependencies, selected alternative, residual risk and acceptance evidence. W01 authority, W02 composition and W03 state/commit are the initial shared-prerequisite chain; W04/W05 and W06/W09 then establish dependent agent, resource, evidence and assurance contracts. This linkage is a governance rule, not evidence that any ADR has been decided.
