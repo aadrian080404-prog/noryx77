@@ -350,3 +350,9 @@ Added [Operational Observability, Incident Authority and Recovery Evidence Archi
 ## 2026-11-30 — Canonical component ownership and authority registry
 
 Added [Canonical Component Ownership, Dependency and Authority Registry](NORYX7_CANONICAL_COMPONENT_OWNERSHIP_DEPENDENCY_AND_AUTHORITY_REGISTRY.md). It establishes a canonical component-record schema; separates domain/source ownership, composition roots, state/policy/issuer authority, operator and independent verifier; maps primary accountability and dependencies across W01–W12; defines single-writer, typed-issuer, ingress-parity, lifecycle, failure and architecture-completion gates; and opens ADR-OWN-001–010. Inventory is explicitly bounded, proposed decisions remain unratified, and all W01–W12 remain PARTIAL. No runtime, test or deployment changes.
+
+
+
+## 2026-11-30 — Source-anchored W01–W12 component population
+
+Added [Source-Anchored Component Population and Cross-Workstream Binding Register](NORYX7_SOURCE_ANCHORED_COMPONENT_POPULATION_AND_CROSS_WORKSTREAM_BINDING_REGISTER.md). It binds a bounded set of current-branch source files to stable provisional component IDs and exact blob SHAs; records observed behavior separately from unestablished composition/global authority; maps required W01–W12 dependency contracts; and lists ten highest-priority unresolved bindings. W12's executable ledger/settlement/governance path remains an explicit gap in the inspected source scope. This is not an exhaustive callsite inventory; all streams remain PARTIAL.
