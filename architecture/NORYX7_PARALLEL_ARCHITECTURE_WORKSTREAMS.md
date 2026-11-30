@@ -947,3 +947,9 @@ Use [Federated Cognition, Knowledge Provenance, Reality Bridge and Governed Evol
 ## Unified cognitive–decision–action lifecycle — 2026-11-30
 
 Use [Unified Cognitive–Decision–Action Lifecycle and Cross-Plane Conformance Architecture](NORYX7_UNIFIED_COGNITIVE_DECISION_ACTION_LIFECYCLE_AND_CROSS_PLANE_CONFORMANCE_ARCHITECTURE.md) as the lifecycle conformance layer across W01–W12. It assigns stage ownership, typed receipts, preconditions, failure/unknown states and cross-ingress requirements. It consolidates rather than replaces ADR-OP, ADR-OWN, ADR-ING, ADR-FED and ADR-KG; new ADR-LC-001–005 remain OPEN. All workstreams remain PARTIAL.
+
+
+
+## Capability ownership and closure conformance — 2026-12-01
+
+Use [Capability Ownership, Interface, Dependency and Closure Conformance Architecture](NORYX7_CAPABILITY_OWNERSHIP_INTERFACE_DEPENDENCY_AND_CLOSURE_CONFORMANCE_ARCHITECTURE.md) as the cross-workstream conformance layer. W01 owns principal and policy authority; W02 composition roots and lifecycle; W03 durable state/memory; W04 agent qualification and leases; W05 provider effects/placement; W06 evidence and semantic evaluation; W07 reality/simulation; W08 surface parity; W09 trust/audit/release; W10 specialist qualification; W11 federation/continuity; W12 ledger/governance/impact. ADR-CAP-001–010 OPEN; every stream remains PARTIAL. The registry still requires exhaustive population from the canonical 18-plane map and source tree.
