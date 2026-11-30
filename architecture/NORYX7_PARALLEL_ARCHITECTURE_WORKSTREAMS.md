@@ -905,3 +905,9 @@ The [Cross-Stream Gap Deduplication and Architecture Closure Graph](NORYX7_CROSS
 ## Shared issuer/authority contract across W01–W12 — 2026-11-30
 
 The [Cross-Plane Issuer, Authority, Attestation and Receipt Ownership](NORYX7_CROSS_PLANE_ISSUER_AUTHORITY_ATTESTATION_AND_RECEIPT_OWNERSHIP_ARCHITECTURE.md) defines shared issuer and consumer responsibilities for all twelve streams. W01 owns identity/policy/capability trust boundaries; W02 admission/coordination; W03 aggregate commit; W04 agent identity/delegation; W05 placement/reservation; W06 evidence/verifier semantics; W07 simulation isolation; W08 device/offline observations; W09 incident/audit/recovery; W10 domain qualification; W11 regional operations evidence; W12 ledger/settlement/governance. These are proposed ownership boundaries pending ADR decisions, not implemented services.
+
+
+
+## Cross-workstream ownership registry — 2026-11-30
+
+The [Canonical Component Ownership, Dependency and Authority Registry](NORYX7_CANONICAL_COMPONENT_OWNERSHIP_DEPENDENCY_AND_AUTHORITY_REGISTRY.md) is the shared ownership vocabulary for W01–W12. It distinguishes domain owner, source owner, composition root, state authority, typed issuer, policy authority, operator and independent verifier. Primary stream accountability does not grant cross-plane authorization. Each stream must populate stable component IDs, exact source anchors, versioned dependency edges, lifecycle/failure contracts and evidence status. ADR-OWN-001–010 are proposed and open. Workstream status remains PARTIAL; registry population is not implementation or operational proof.
