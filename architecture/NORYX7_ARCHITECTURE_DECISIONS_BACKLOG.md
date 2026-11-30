@@ -1028,3 +1028,9 @@ Added [Federated Cognition, Knowledge Provenance, Reality Bridge and Governed Ev
 ## 2026-11-30 — Lifecycle conformance ADR package
 
 Added [Unified Cognitive–Decision–Action Lifecycle and Cross-Plane Conformance Architecture](NORYX7_UNIFIED_COGNITIVE_DECISION_ACTION_LIFECYCLE_AND_CROSS_PLANE_CONFORMANCE_ARCHITECTURE.md). New cross-cutting ADR-LC-001–005 cover canonical lifecycle state/receipt graph, action autonomy and approval tiers, ingress/deployment conformance profiles, terminal/holding state and closure/human escalation semantics, and cross-loop governance prohibiting self-authorization/self-modification. Existing ADR-OP, ADR-OWN, ADR-ING, ADR-FED and ADR-KG families retain their owners/status; none is accepted or superseded by this synthesis. All ADR-LC remain OPEN.
+
+
+
+## 2026-12-01 — Capability conformance ADR package
+
+Added [Capability Ownership, Interface, Dependency and Closure Conformance Architecture](NORYX7_CAPABILITY_OWNERSHIP_INTERFACE_DEPENDENCY_AND_CLOSURE_CONFORMANCE_ARCHITECTURE.md) and proposed ADR-CAP-001–010: canonical capability record; single logical owner and overlap taxonomy; typed dependency graph/cycle policy; language-neutral schema and conformance vectors; ingress parity/principal binding; authority and receipt separation; evidence-level closure gates; specialist qualification/revocation; retirement/migration compatibility; and architecture-completion packet/integration authorization. All remain OPEN pending named owners, explicit decisions, populated inventory and evidence-backed acceptance.
