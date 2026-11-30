@@ -1004,3 +1004,9 @@ Added [Source-Anchored Component Population and Cross-Workstream Binding Registe
 ## 2026-11-30 — Ingress parity ADR package
 
 Added [Cross-Ingress Composition, Principal Binding and Runtime Parity Reconciliation](NORYX7_CROSS_INGRESS_COMPOSITION_PRINCIPAL_BINDING_AND_RUNTIME_PARITY_RECONCILIATION.md) and proposed ADR-ING-001–007: canonical PrincipalRef/client-device binding; hosted route authentication parity; shared operation envelope/idempotency; JARVIS identity/state authority binding; typed dispatch/effect/verification/commit receipts; ingress parity certification; and agent lease/fencing semantics. All decisions remain OPEN pending route/proxy inspection, accountable approval and evidence. No global ingress parity is claimed.
+
+
+
+## 2026-11-30 — Operation lifecycle ADR package
+
+Added [Canonical Operation Identity, Retry, Timeout and Commit Reconciliation Architecture](NORYX7_CANONICAL_OPERATION_IDENTITY_RETRY_TIMEOUT_AND_COMMIT_RECONCILIATION_ARCHITECTURE.md) and proposed ADR-OP-001–009: canonical operation/effect identity; operation-versus-attempt lineage; provider idempotency/reconciliation; timeout/cancellation/compensation; aggregate writer and commit levels; durable outbox/inbox; trusted temporal profile; polyglot canonical encoding; and memory/downstream receipt gates. All remain OPEN pending named owners, risk decisions and acceptance evidence.
