@@ -392,3 +392,8 @@ Added [Unified Cognitive–Decision–Action Lifecycle and Cross-Plane Conforman
 ## 2026-12-01 — Capability ownership and closure conformance
 
 Added [Capability Ownership, Interface, Dependency and Closure Conformance Architecture](NORYX7_CAPABILITY_OWNERSHIP_INTERFACE_DEPENDENCY_AND_CLOSURE_CONFORMANCE_ARCHITECTURE.md). Establishes a canonical capability record, non-interchangeable realization/evidence levels, overlap classification, typed dependency graph, polyglot schema conformance, cross-ingress parity, authority/state invariants, specialist qualification, continuity contracts and objective closure gates for W01–W12. ADR-CAP-001–010 remain OPEN. The document is a conformance specification, not an exhaustive populated inventory or implementation proof; W01–W12 remain PARTIAL.
+
+
+## 2026-12-01 — Current-HEAD runtime/cognition and cross-plane convergence
+
+Added [Current-HEAD Runtime, Cognition and Cross-Plane Source Reconciliation](NORYX7_CONVERGENCE_PASS_CURRENT_HEAD_RUNTIME_COGNITION_AND_CROSS_PLANE_SOURCE_RECONCILIATION.md). Recursive tree at HEAD `34d96b35b5d4407fcae8ec0665e3e3ac59f24e55`: 595 entries / 514 blobs, not truncated. Bounded source review traces Render → `web.app` → OperationalNORYXRuntime, separate `/api/chat` and gateway session ingress, HMAC caller-supplied client_id, Core and noryx7_runtime state journals, five non-equivalent agent paths, provider failover, in-process encrypted memory, synthetic-only cyber range and minimal Go/Rust protocol surfaces. This is a current-head delta/convergence pass, not exhaustive call-site proof. W01–W12 remain PARTIAL; integration not authorized.
