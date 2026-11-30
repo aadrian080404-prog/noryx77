@@ -1016,3 +1016,9 @@ Added [Canonical Operation Identity, Retry, Timeout and Commit Reconciliation Ar
 ## 2026-11-30 — Federated scale ADR package
 
 Added [Federated Capacity, Agent Lease, Placement and Continuity Control Architecture](NORYX7_FEDERATED_CAPACITY_AGENT_LEASE_PLACEMENT_AND_CONTINUITY_CONTROL_ARCHITECTURE.md) and proposed ADR-FED-001–010: federation membership/cells; atomic resource admission; execution leases/fencing; placement/residency/attestation; durable queue/backpressure/fairness; replica custody/promotion/deletion; network presence lease enforcement; verifier independence/failure domains; metering/device compensation; and scale qualification gates. All remain OPEN pending named owners, implementation mapping, risk acceptance and measured evidence.
+
+
+
+## 2026-11-30 — Federated cognition ADR package
+
+Added [Federated Cognition, Knowledge Provenance, Reality Bridge and Governed Evolution Architecture](NORYX7_FEDERATED_COGNITION_KNOWLEDGE_PROVENANCE_REALITY_BRIDGE_AND_GOVERNED_EVOLUTION_ARCHITECTURE.md) and proposed ADR-KG-001–011: canonical claim/evidence schema; epistemic statuses; evidence custody/consent; branching and dissent; contradiction resolution; federated aggregate consistency; memory admission/deletion; calibration/holdout independence; Mirror World/Reality Bridge; self-evolution authority and rollback; decision dependency/impact propagation. All remain OPEN pending named owners, implementation mapping, policy decisions and evidence-backed acceptance.
