@@ -981,3 +981,8 @@ No telemetry backend, SIEM, broker, paging system, consensus algorithm, vendor o
 ## Cross-stream issue/dependency linkage — 2026-11-30
 
 The [Cross-Stream Gap Deduplication and Architecture Closure Graph](NORYX7_CROSS_STREAM_GAP_DEPENDENCY_DEDUPLICATION_AND_ARCHITECTURE_CLOSURE_GRAPH.md) requires every B0/B1 decision to link affected canonical issues, accountable owner, upstream dependencies, selected alternative, residual risk and acceptance evidence. W01 authority, W02 composition and W03 state/commit are the initial shared-prerequisite chain; W04/W05 and W06/W09 then establish dependent agent, resource, evidence and assurance contracts. This linkage is a governance rule, not evidence that any ADR has been decided.
+
+
+## Issuer, attestation and receipt ownership decisions — 2026-11-30
+
+The [Cross-Plane Issuer, Authority, Attestation and Receipt Ownership](NORYX7_CROSS_PLANE_ISSUER_AUTHORITY_ATTESTATION_AND_RECEIPT_OWNERSHIP_ARCHITECTURE.md) identifies cross-stream decisions for principal/issuer enrollment, policy and capability issuance, aggregate commit authority, verifier independence, provider effect receipts, audit anchoring, incident succession, recovery release, simulation trust roots, domain qualification, ledger/settlement issuers and polyglot canonical signatures. Link each applicable B0/B1 ADR to the exact authority domain and acceptance evidence; do not treat this proposal as a decided ADR.
