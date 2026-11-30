@@ -333,3 +333,10 @@ Added [Federated Continuity, Partition Recovery, Rejoin and Authority Handoff Ar
 ## 2026-11-30 — Operational observability, incident authority and recovery evidence
 
 Added [Operational Observability, Incident Authority and Recovery Evidence Architecture](NORYX7_OPERATIONAL_OBSERVABILITY_INCIDENT_AUTHORITY_AND_RECOVERY_EVIDENCE_ARCHITECTURE.md), source-reconciled against the branch snapshot. The pass distinguishes in-process SecurityEventBus observations, AlertRouter creation, external delivery/recipient acknowledgement, local RecoveryController state, in-memory AuditLog hash chain and external checkpointing. It defines signed operational evidence, incident authority and succession, durable event/outbox semantics, alert delivery lifecycle, independent recovery attestations, capability-specific readiness, privacy/failure-domain boundaries and W01–W12 obligations. Twelve proposed gaps recorded for deduplication. No implementation or tests; W01–W12 remain PARTIAL.
+
+
+## Cross-stream closure control — 2026-11-30
+
+- [Cross-Stream Gap Deduplication and Architecture Closure Graph](NORYX7_CROSS_STREAM_GAP_DEPENDENCY_DEDUPLICATION_AND_ARCHITECTURE_CLOSURE_GRAPH.md) defines canonical issue identity, occurrence preservation, deduplication relations, W01–W12 ownership/dependencies, closure evidence states and five-register synchronization.
+- It introduces candidate clusters C01–C12; these are not an exhaustive normalized gap inventory and must not be reported as a verified unique-gap count.
+- All W01–W12 remain PARTIAL. Architecture documentation is not integration, structural verification or operational proof.
