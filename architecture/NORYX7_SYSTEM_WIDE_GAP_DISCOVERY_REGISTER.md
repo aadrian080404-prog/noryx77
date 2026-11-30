@@ -1039,3 +1039,16 @@ The new [current-head convergence reconciliation](NORYX7_CONVERGENCE_PASS_CURREN
 - W12: existing financial lifecycle audit remains architecture-level; this pass does not establish an executable payment/settlement/impact path.
 
 These are scoped source observations, not vulnerability/exploitability claims or global absence assertions. Preserve and deduplicate through existing canonical gap IDs only after semantic acceptance-test equivalence is checked. W01–W12 remain PARTIAL.
+
+
+## 2026-12-01 — Additional current-head gap evidence
+
+Refine existing gap clusters; do not create duplicate ADR authorities.
+
+1. **Offline ambiguous-effect evidence loss** — `core/offline.py` enqueues then runs execute/verify/commit; a broad exception path acknowledges/removes the queued record even when effect/commit outcome may be uncertain. Acceptance: injected failures before dispatch, after dispatch/before response, during verification, during commit and during remote acknowledgement; no ambiguous effect may lose its durable operation record; reconciliation must be idempotent and receipt-bound. Owners W02/W03/W08/W09/W11.
+2. **Execution-scoped context hydration** — `core/context.py` accepts execution_id but omits it from MemoryStore.list; memory errors collapse to empty context. Acceptance: same task/source across two execution IDs never cross-hydrates; missing and unavailable memory produce distinct typed outcomes; explicit shared-memory policy is tested. Owners W02/W03/W06.
+3. **Provider logical operation/idempotency** — ProviderExecutionGateway action IDs are deterministic across repeated calls; resilience path has attempt ordinal but no stable logical operation ID or authenticated effect receipt. Acceptance: one logical operation across retries, unique attempt IDs, provider idempotency, signed receipts and UNKNOWN_OUTCOME reconciliation; generic transport failures cannot trigger blind duplicate effects. Owners W02/W03/W05/W09.
+4. **Audit and key custody separation** — in-process audit lists and local key metadata/checkpoints do not establish durable external anchoring, KMS/HSM, trusted time or distributed revocation. Acceptance: external append-only custody, independently retrievable checkpoints, signer/key epoch, durable revocation propagation and recovery tests. Owners W01/W03/W09/W11.
+5. **Evidence/test adequacy** — inspected tests do not exercise ambiguous post-effect provider failures or cross-execution context hydration. Acceptance: explicit failure-injection tests and independent proof artifacts; tests must run at the exact final commit before any pass claim. Owners W02/W03/W05/W06/W09.
+
+These are source-backed refinements of existing gap families, not new ADRs. W01–W12 remain PARTIAL.
