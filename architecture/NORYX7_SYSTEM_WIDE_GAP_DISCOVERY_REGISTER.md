@@ -977,3 +977,9 @@ See [Cross-Stream Gap Deduplication and Architecture Closure Graph](NORYX7_CROSS
 ## Cross-plane authority and receipt ownership gap family — 2026-11-30
 
 See [Cross-Plane Issuer, Authority, Attestation and Receipt Ownership](NORYX7_CROSS_PLANE_ISSUER_AUTHORITY_ATTESTATION_AND_RECEIPT_OWNERSHIP_ARCHITECTURE.md). Discovery must distinguish identity, policy, capability, admission, dispatch, external effect, verification, aggregate commit, audit custody, incident authority, recovery release, simulation and settlement issuers. Similar booleans or generic success records are not interchangeable. Each occurrence must identify its issuer, authority scope, consumer, causal binding, freshness/revocation contract and falsifiable closure test.
+
+
+
+## 2026-11-30 — Ownership, dependency and authority closure requirements
+
+Linked [Canonical Component Ownership, Dependency and Authority Registry](NORYX7_CANONICAL_COMPONENT_OWNERSHIP_DEPENDENCY_AND_AUTHORITY_REGISTRY.md). Cross-stream gap discovery must now classify each occurrence against component ID, domain/source owner, composition root, state/issuer authority, dependency edge, lifecycle and evidence status. Ownership ambiguity, duplicate issue identity, circular dependency, missing writer/issuer, ingress divergence and unowned failure/recovery transitions are distinct gap classes. The registry is bounded and does not provide an exhaustive deduplicated gap count; W01–W12 remain PARTIAL.
