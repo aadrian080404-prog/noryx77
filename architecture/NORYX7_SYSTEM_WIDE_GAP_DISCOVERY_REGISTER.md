@@ -1001,3 +1001,9 @@ Linked [Cross-Ingress Composition, Principal Binding and Runtime Parity Reconcil
 ## 2026-11-30 — Operation/retry/commit gap reconciliation
 
 Linked [Canonical Operation Identity, Retry, Timeout and Commit Reconciliation Architecture](NORYX7_CANONICAL_OPERATION_IDENTITY_RETRY_TIMEOUT_AND_COMMIT_RECONCILIATION_ARCHITECTURE.md). The document structures unresolved gaps around stable operation/effect identity, attempt lineage, blind retry after unknown provider outcome, commit-unknown reconciliation, timeout/cancellation/compensation, local versus global commit, offline acknowledgement, stale writer fencing, memory promotion and cross-language canonical signing. This is a new bounded architecture classification, not an exhaustive historical deduplication or revised unique-gap count. ADR-OP-001–009 remain OPEN.
+
+
+
+## 2026-11-30 — Federated scale and placement gaps
+
+Linked [Federated Capacity, Agent Lease, Placement and Continuity Control Architecture](NORYX7_FEDERATED_CAPACITY_AGENT_LEASE_PLACEMENT_AND_CONTINUITY_CONTROL_ARCHITECTURE.md). It consolidates unresolved architecture areas: federation membership/authority discovery; atomic capacity reservation; worker lease/fencing; full-DAG scheduling and backpressure; attested placement/data residency; durable memory replica custody/promotion; network presence enforcement; verifier failure-domain independence; metering/voluntary device compensation; and measured 10→1,000 qualification. This is bounded classification, not exhaustive historical gap deduplication or proof of a deployed vulnerability. ADR-FED-001–010 OPEN; W01–W12 PARTIAL.
