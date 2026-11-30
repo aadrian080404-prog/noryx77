@@ -362,3 +362,9 @@ Added [Source-Anchored Component Population and Cross-Workstream Binding Registe
 ## 2026-11-30 — Cross-ingress composition and principal parity
 
 Added [Cross-Ingress Composition, Principal Binding and Runtime Parity Reconciliation](NORYX7_CROSS_INGRESS_COMPOSITION_PRINCIPAL_BINDING_AND_RUNTIME_PARITY_RECONCILIATION.md). It source-anchors the hosted OperationalNORYXRuntime/OperationalAgentFabric path, gateway session adapter, hosted `/api/chat`, separate JARVIS composition, and ecosystem dispatch. It identifies the source-visible `/api/chat` versus gateway authentication-path difference for middleware/proxy investigation, JARVIS's literal facade principal and separate state lifecycle, and the narrow semantics of dispatch receipts. ADR-ING-001–007 are open; W01–W12 remain PARTIAL.
+
+
+
+## 2026-11-30 — Canonical operation identity and retry/commit semantics
+
+Added [Canonical Operation Identity, Retry, Timeout and Commit Reconciliation Architecture](NORYX7_CANONICAL_OPERATION_IDENTITY_RETRY_TIMEOUT_AND_COMMIT_RECONCILIATION_ARCHITECTURE.md). It defines distinct request/intent/operation/attempt/effect/aggregate/receipt identities, an append-only operation lifecycle, safe retry and unknown-outcome reconciliation, timeout/cancellation/compensation, commit levels, memory admission, partition/rejoin and polyglot encoding requirements. ADR-OP-001–009 remain OPEN; W01–W12 remain PARTIAL.
