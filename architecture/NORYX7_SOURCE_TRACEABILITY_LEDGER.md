@@ -1227,3 +1227,8 @@ Added [Operational Observability, Incident Authority and Recovery Evidence Archi
 ## Canonical issue occurrence linkage — 2026-11-30
 
 The [Cross-Stream Gap Deduplication and Architecture Closure Graph](NORYX7_CROSS_STREAM_GAP_DEPENDENCY_DEDUPLICATION_AND_ARCHITECTURE_CLOSURE_GRAPH.md) defines the required linkage from each gap occurrence to source snapshot, path/symbol/call site, canonical issue, owner, dependency, contract and acceptance evidence. Historical IDs and source observations must be preserved; source presence remains distinct from implementation adequacy and verification. The complete occurrence-to-issue mapping has not yet been exhaustively generated.
+
+
+## Issuer and receipt evidence mapping — 2026-11-30
+
+The [Cross-Plane Issuer, Authority, Attestation and Receipt Ownership](NORYX7_CROSS_PLANE_ISSUER_AUTHORITY_ATTESTATION_AND_RECEIPT_OWNERSHIP_ARCHITECTURE.md) provides the normative mapping from source/producer roles to authenticated issuers, consumers and typed receipts. Source paths and local primitives must not be interpreted as proof of distributed issuer enrollment, key custody, effect confirmation, state commit, independent verification or external audit anchoring. Future traceability entries must bind each receipt implementation to its issuer, exact call sites, trust bundle, schema version and acceptance evidence.
