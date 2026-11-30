@@ -386,3 +386,9 @@ Added [Federated Cognition, Knowledge Provenance, Reality Bridge and Governed Ev
 ## 2026-11-30 — Unified cognitive–decision–action lifecycle
 
 Added [Unified Cognitive–Decision–Action Lifecycle and Cross-Plane Conformance Architecture](NORYX7_UNIFIED_COGNITIVE_DECISION_ACTION_LIFECYCLE_AND_CROSS_PLANE_CONFORMANCE_ARCHITECTURE.md). It binds intent, normalization, understanding, DAG decomposition, deliberation, planning, authorization, admission, reservation, dispatch, external effect reconciliation, verification, commit, learning admission and closure. Defines cross-ingress parity, autonomy tiers, stop/unknown semantics and operational/epistemic/evolution loops. ADR-LC-001–005 OPEN; W01–W12 PARTIAL.
+
+
+
+## 2026-12-01 — Capability ownership and closure conformance
+
+Added [Capability Ownership, Interface, Dependency and Closure Conformance Architecture](NORYX7_CAPABILITY_OWNERSHIP_INTERFACE_DEPENDENCY_AND_CLOSURE_CONFORMANCE_ARCHITECTURE.md). Establishes a canonical capability record, non-interchangeable realization/evidence levels, overlap classification, typed dependency graph, polyglot schema conformance, cross-ingress parity, authority/state invariants, specialist qualification, continuity contracts and objective closure gates for W01–W12. ADR-CAP-001–010 remain OPEN. The document is a conformance specification, not an exhaustive populated inventory or implementation proof; W01–W12 remain PARTIAL.
