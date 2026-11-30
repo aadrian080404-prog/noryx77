@@ -1013,3 +1013,9 @@ Linked [Federated Capacity, Agent Lease, Placement and Continuity Control Archit
 ## 2026-11-30 — Epistemic consistency and governed evolution gaps
 
 Linked [Federated Cognition, Knowledge Provenance, Reality Bridge and Governed Evolution Architecture](NORYX7_FEDERATED_COGNITION_KNOWLEDGE_PROVENANCE_REALITY_BRIDGE_AND_GOVERNED_EVOLUTION_ARCHITECTURE.md). It consolidates unresolved areas: canonical claim/evidence ontology; scoped epistemic status; acquisition and multimodal custody; branch lineage/dissent; contradiction and correction propagation; federated memory consistency; deletion/derived-index lifecycle; independent evaluation and calibration; simulation/Reality Bridge evidence; controlled self-evolution and rollback; decision impact traceability. This is a bounded architecture classification, not an exhaustive historical gap deduplication. ADR-KG-001–011 OPEN; W01–W12 PARTIAL.
+
+
+
+## 2026-11-30 — Cross-plane lifecycle conformance gaps
+
+Linked [Unified Cognitive–Decision–Action Lifecycle and Cross-Plane Conformance Architecture](NORYX7_UNIFIED_COGNITIVE_DECISION_ACTION_LIFECYCLE_AND_CROSS_PLANE_CONFORMANCE_ARCHITECTURE.md). Consolidates lifecycle-stage ownership and receipt gaps across intent provenance, canonical principal/operation identity, understanding evidence, complete task DAG, branch/dissent, plan authorization binding, worker qualification/lease, provider effect reconciliation, claim-specific verification, aggregate commit, memory admission and closure. Also defines autonomy tiers and cross-ingress conformance. This is bounded architecture synthesis, not exhaustive gap deduplication. ADR-LC-001–005 OPEN; W01–W12 PARTIAL.
