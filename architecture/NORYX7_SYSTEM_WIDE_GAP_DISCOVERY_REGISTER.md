@@ -989,3 +989,9 @@ Linked [Canonical Component Ownership, Dependency and Authority Registry](NORYX7
 ## 2026-11-30 — Source-bound unresolved component bindings
 
 Linked [Source-Anchored Component Population and Cross-Workstream Binding Register](NORYX7_SOURCE_ANCHORED_COMPONENT_POPULATION_AND_CROSS_WORKSTREAM_BINDING_REGISTER.md). New binding classes B01–B10 cover principal/policy ingress parity; operation/state ownership across runtimes; agent leases/fencing/concurrency; provider effect receipts; verifier independence/calibration; distributed state and recovery; device presence/egress; external trust roots and audit anchors; specialist qualification; and executable ledger/settlement/governance. Do not count these as deduplicated historical gap totals; the population is bounded and preserves the need for a full occurrence inventory. W01–W12 remain PARTIAL.
+
+
+
+## 2026-11-30 — Cross-ingress identity and receipt gaps
+
+Linked [Cross-Ingress Composition, Principal Binding and Runtime Parity Reconciliation](NORYX7_CROSS_INGRESS_COMPOSITION_PRINCIPAL_BINDING_AND_RUNTIME_PARITY_RECONCILIATION.md). The audit adds distinct gap classes: canonical principal/client/device binding; hosted route and gateway authentication parity; cross-runtime operation/state ownership; JARVIS facade principal provenance; typed dispatch/effect/verification/commit receipt separation; and per-ingress evidence certification. These are source-bounded findings, not exhaustive route/proxy findings or deduplicated historical gap totals. ADR-ING-001–007 remain open; W01–W12 remain PARTIAL.
