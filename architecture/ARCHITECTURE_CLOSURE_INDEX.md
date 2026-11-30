@@ -397,3 +397,10 @@ Added [Capability Ownership, Interface, Dependency and Closure Conformance Archi
 ## 2026-12-01 — Current-HEAD runtime/cognition and cross-plane convergence
 
 Added [Current-HEAD Runtime, Cognition and Cross-Plane Source Reconciliation](NORYX7_CONVERGENCE_PASS_CURRENT_HEAD_RUNTIME_COGNITION_AND_CROSS_PLANE_SOURCE_RECONCILIATION.md). Recursive tree at HEAD `34d96b35b5d4407fcae8ec0665e3e3ac59f24e55`: 595 entries / 514 blobs, not truncated. Bounded source review traces Render → `web.app` → OperationalNORYXRuntime, separate `/api/chat` and gateway session ingress, HMAC caller-supplied client_id, Core and noryx7_runtime state journals, five non-equivalent agent paths, provider failover, in-process encrypted memory, synthetic-only cyber range and minimal Go/Rust protocol surfaces. This is a current-head delta/convergence pass, not exhaustive call-site proof. W01–W12 remain PARTIAL; integration not authorized.
+
+
+## 2026-12-01 — Offline effect certainty, execution-scoped context and audit custody
+
+Latest bounded source addendum: [NORYX7 Current-HEAD Runtime, Cognition and Cross-Plane Source Reconciliation](NORYX7_CONVERGENCE_PASS_CURRENT_HEAD_RUNTIME_COGNITION_AND_CROSS_PLANE_SOURCE_RECONCILIATION.md), inspected source HEAD `9f06235f4ffb65550f746f05e13c337a76559420`.
+
+Newly sharpened gates: (1) offline outbox records must survive ambiguous post-dispatch/commit exceptions until receipt-bound reconciliation; (2) ContextManager must propagate execution_id into memory hydration and distinguish unavailable memory from empty memory; (3) provider adapters must bind stable operation ID, unique attempt ID, idempotency and authenticated effect receipt; (4) audit-chain and key lifecycle primitives must be separated from durable external audit/KMS custody. Source traceability, canonical ownership and system-wide gap register carry the matching deltas. Existing ADR/gap families are reused. All W01–W12 remain PARTIAL; architecture-only; no code/tests/workflows/dependencies/deployment changed.
