@@ -986,3 +986,9 @@ The [Cross-Stream Gap Deduplication and Architecture Closure Graph](NORYX7_CROSS
 ## Issuer, attestation and receipt ownership decisions — 2026-11-30
 
 The [Cross-Plane Issuer, Authority, Attestation and Receipt Ownership](NORYX7_CROSS_PLANE_ISSUER_AUTHORITY_ATTESTATION_AND_RECEIPT_OWNERSHIP_ARCHITECTURE.md) identifies cross-stream decisions for principal/issuer enrollment, policy and capability issuance, aggregate commit authority, verifier independence, provider effect receipts, audit anchoring, incident succession, recovery release, simulation trust roots, domain qualification, ledger/settlement issuers and polyglot canonical signatures. Link each applicable B0/B1 ADR to the exact authority domain and acceptance evidence; do not treat this proposal as a decided ADR.
+
+
+
+## 2026-11-30 — Component ownership and authority ADR package
+
+Added [Canonical Component Ownership, Dependency and Authority Registry](NORYX7_CANONICAL_COMPONENT_OWNERSHIP_DEPENDENCY_AND_AUTHORITY_REGISTRY.md) and proposed ADR-OWN-001–010: immutable component identity/ownership history; one writer or quorum per aggregate; typed issuer roles; composition roots and ingress parity; verifier independence; agent lease/fencing ownership; unknown provider-effect reconciliation; evidence-backed memory promotion; offline/device sovereignty and revocation freshness; and segregation of ledger/settlement/governance issuers. All ten remain proposed/open pending accountable decisions, rationale, alternatives, consequences and evidence. No ADR is ratified by this linkage.
