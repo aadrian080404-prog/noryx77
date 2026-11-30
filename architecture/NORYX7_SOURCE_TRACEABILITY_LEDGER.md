@@ -1244,3 +1244,9 @@ Added [Canonical Component Ownership, Dependency and Authority Registry](NORYX7_
 ## 2026-11-30 — Source-anchored component population
 
 Added [Source-Anchored Component Population and Cross-Workstream Binding Register](NORYX7_SOURCE_ANCHORED_COMPONENT_POPULATION_AND_CROSS_WORKSTREAM_BINDING_REGISTER.md). It records the inspected source blob SHAs for identity, runtime, hosted ingress, local state journal, agent fabric/coordination, resource routing, verification/reasoning, offline, audit, specialist, global-fabric and global-scale primitives. These are bounded source observations, not evidence of full composition or production deployment. Refresh each blob SHA and inspect the relevant callsites before making a new implementation claim.
+
+
+
+## 2026-11-30 — Ingress composition source anchors
+
+Added [Cross-Ingress Composition, Principal Binding and Runtime Parity Reconciliation](NORYX7_CROSS_INGRESS_COMPOSITION_PRINCIPAL_BINDING_AND_RUNTIME_PARITY_RECONCILIATION.md) with exact blob SHAs for `core/operational_runtime.py`, `core/operational_fabric.py`, `gateway/server.py`, `gateway/runtime_adapter.py`, `web/app.py`, `jarvis/core/runtime.py`, `jarvis/runtime_facade.py`, `ecosystem/front_runtime.py` and `ecosystem/runtime_dispatch.py`. Observations are bounded to those source snapshots. In particular, the hosted chat handler's lack of a visible SessionAuthority call is not a conclusion about external proxy/middleware; inspect all deployment layers before claiming route authentication absent or present.
