@@ -911,3 +911,9 @@ The [Cross-Plane Issuer, Authority, Attestation and Receipt Ownership](NORYX7_CR
 ## Cross-workstream ownership registry — 2026-11-30
 
 The [Canonical Component Ownership, Dependency and Authority Registry](NORYX7_CANONICAL_COMPONENT_OWNERSHIP_DEPENDENCY_AND_AUTHORITY_REGISTRY.md) is the shared ownership vocabulary for W01–W12. It distinguishes domain owner, source owner, composition root, state authority, typed issuer, policy authority, operator and independent verifier. Primary stream accountability does not grant cross-plane authorization. Each stream must populate stable component IDs, exact source anchors, versioned dependency edges, lifecycle/failure contracts and evidence status. ADR-OWN-001–010 are proposed and open. Workstream status remains PARTIAL; registry population is not implementation or operational proof.
+
+
+
+## Source-anchored component population — 2026-11-30
+
+Use [Source-Anchored Component Population and Cross-Workstream Binding Register](NORYX7_SOURCE_ANCHORED_COMPONENT_POPULATION_AND_CROSS_WORKSTREAM_BINDING_REGISTER.md) as the first source-grounded population of the canonical component registry. Each anchor carries a blob SHA and bounded observed behavior; composition, global authority and operational verification remain separate. Workstream-specific next actions are the B01–B10 unresolved bindings in that register, including ingress identity parity, cross-runtime state ownership, durable agent leases, provider effect reconciliation, semantic verifier independence, distributed state/recovery, device egress leases, trust roots, specialist qualification and W12 ledger execution. W01–W12 remain PARTIAL.
