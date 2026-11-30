@@ -356,3 +356,9 @@ Added [Canonical Component Ownership, Dependency and Authority Registry](NORYX7_
 ## 2026-11-30 — Source-anchored W01–W12 component population
 
 Added [Source-Anchored Component Population and Cross-Workstream Binding Register](NORYX7_SOURCE_ANCHORED_COMPONENT_POPULATION_AND_CROSS_WORKSTREAM_BINDING_REGISTER.md). It binds a bounded set of current-branch source files to stable provisional component IDs and exact blob SHAs; records observed behavior separately from unestablished composition/global authority; maps required W01–W12 dependency contracts; and lists ten highest-priority unresolved bindings. W12's executable ledger/settlement/governance path remains an explicit gap in the inspected source scope. This is not an exhaustive callsite inventory; all streams remain PARTIAL.
+
+
+
+## 2026-11-30 — Cross-ingress composition and principal parity
+
+Added [Cross-Ingress Composition, Principal Binding and Runtime Parity Reconciliation](NORYX7_CROSS_INGRESS_COMPOSITION_PRINCIPAL_BINDING_AND_RUNTIME_PARITY_RECONCILIATION.md). It source-anchors the hosted OperationalNORYXRuntime/OperationalAgentFabric path, gateway session adapter, hosted `/api/chat`, separate JARVIS composition, and ecosystem dispatch. It identifies the source-visible `/api/chat` versus gateway authentication-path difference for middleware/proxy investigation, JARVIS's literal facade principal and separate state lifecycle, and the narrow semantics of dispatch receipts. ADR-ING-001–007 are open; W01–W12 remain PARTIAL.
