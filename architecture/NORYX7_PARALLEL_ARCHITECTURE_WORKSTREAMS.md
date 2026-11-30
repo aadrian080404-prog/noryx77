@@ -917,3 +917,9 @@ The [Canonical Component Ownership, Dependency and Authority Registry](NORYX7_CA
 ## Source-anchored component population — 2026-11-30
 
 Use [Source-Anchored Component Population and Cross-Workstream Binding Register](NORYX7_SOURCE_ANCHORED_COMPONENT_POPULATION_AND_CROSS_WORKSTREAM_BINDING_REGISTER.md) as the first source-grounded population of the canonical component registry. Each anchor carries a blob SHA and bounded observed behavior; composition, global authority and operational verification remain separate. Workstream-specific next actions are the B01–B10 unresolved bindings in that register, including ingress identity parity, cross-runtime state ownership, durable agent leases, provider effect reconciliation, semantic verifier independence, distributed state/recovery, device egress leases, trust roots, specialist qualification and W12 ledger execution. W01–W12 remain PARTIAL.
+
+
+
+## Cross-ingress parity reconciliation — 2026-11-30
+
+Use [Cross-Ingress Composition, Principal Binding and Runtime Parity Reconciliation](NORYX7_CROSS_INGRESS_COMPOSITION_PRINCIPAL_BINDING_AND_RUNTIME_PARITY_RECONCILIATION.md) for the shared ingress contract across W01–W12. It distinguishes principal, session/client, agent, task, execution, intent, capability, aggregate and receipt identities; defines a canonical ingress envelope and typed lifecycle receipts; and lists the required per-ingress parity controls. Source-level convergence of hosted gateway/HYPERSYNTH does not prove JARVIS or device/offline parity. ADR-ING-001–007 remain OPEN; all streams remain PARTIAL.
