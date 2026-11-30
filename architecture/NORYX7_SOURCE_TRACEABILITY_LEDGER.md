@@ -1232,3 +1232,9 @@ The [Cross-Stream Gap Deduplication and Architecture Closure Graph](NORYX7_CROSS
 ## Issuer and receipt evidence mapping — 2026-11-30
 
 The [Cross-Plane Issuer, Authority, Attestation and Receipt Ownership](NORYX7_CROSS_PLANE_ISSUER_AUTHORITY_ATTESTATION_AND_RECEIPT_OWNERSHIP_ARCHITECTURE.md) provides the normative mapping from source/producer roles to authenticated issuers, consumers and typed receipts. Source paths and local primitives must not be interpreted as proof of distributed issuer enrollment, key custody, effect confirmation, state commit, independent verification or external audit anchoring. Future traceability entries must bind each receipt implementation to its issuer, exact call sites, trust bundle, schema version and acceptance evidence.
+
+
+
+## 2026-11-30 — Component ownership and authority registry linkage
+
+Added [Canonical Component Ownership, Dependency and Authority Registry](NORYX7_CANONICAL_COMPONENT_OWNERSHIP_DEPENDENCY_AND_AUTHORITY_REGISTRY.md) as the cross-reference for component identity, source ownership, composition roots, state authority, issuer roles, dependency contracts and evidence status. Existing source anchors remain bounded observations and must be rechecked at the exact source commit before implementation claims. The registry does not upgrade source evidence to composed or operationally verified status; exhaustive callsite population remains open.
