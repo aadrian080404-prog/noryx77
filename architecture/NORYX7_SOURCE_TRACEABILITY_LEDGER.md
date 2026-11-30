@@ -1250,3 +1250,9 @@ Added [Source-Anchored Component Population and Cross-Workstream Binding Registe
 ## 2026-11-30 — Ingress composition source anchors
 
 Added [Cross-Ingress Composition, Principal Binding and Runtime Parity Reconciliation](NORYX7_CROSS_INGRESS_COMPOSITION_PRINCIPAL_BINDING_AND_RUNTIME_PARITY_RECONCILIATION.md) with exact blob SHAs for `core/operational_runtime.py`, `core/operational_fabric.py`, `gateway/server.py`, `gateway/runtime_adapter.py`, `web/app.py`, `jarvis/core/runtime.py`, `jarvis/runtime_facade.py`, `ecosystem/front_runtime.py` and `ecosystem/runtime_dispatch.py`. Observations are bounded to those source snapshots. In particular, the hosted chat handler's lack of a visible SessionAuthority call is not a conclusion about external proxy/middleware; inspect all deployment layers before claiming route authentication absent or present.
+
+
+
+## 2026-11-30 — Operation lifecycle source reconciliation
+
+Added [Canonical Operation Identity, Retry, Timeout and Commit Reconciliation Architecture](NORYX7_CANONICAL_OPERATION_IDENTITY_RETRY_TIMEOUT_AND_COMMIT_RECONCILIATION_ARCHITECTURE.md). It references the bounded source anchors already recorded in the lifecycle audit: noryx7_runtime contracts/lifecycle/engine/state/attestation; core actions/contracts/coordination/state/state_journal; ecosystem dispatch contract/runtime dispatch/global scale. Those anchors show local primitives, not global operation identity, provider idempotency, distributed outbox, fenced global commit or polyglot canonical signing. Reverify source SHAs at integration time.
