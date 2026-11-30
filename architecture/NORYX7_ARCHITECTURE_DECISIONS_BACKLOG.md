@@ -1022,3 +1022,9 @@ Added [Federated Capacity, Agent Lease, Placement and Continuity Control Archite
 ## 2026-11-30 — Federated cognition ADR package
 
 Added [Federated Cognition, Knowledge Provenance, Reality Bridge and Governed Evolution Architecture](NORYX7_FEDERATED_COGNITION_KNOWLEDGE_PROVENANCE_REALITY_BRIDGE_AND_GOVERNED_EVOLUTION_ARCHITECTURE.md) and proposed ADR-KG-001–011: canonical claim/evidence schema; epistemic statuses; evidence custody/consent; branching and dissent; contradiction resolution; federated aggregate consistency; memory admission/deletion; calibration/holdout independence; Mirror World/Reality Bridge; self-evolution authority and rollback; decision dependency/impact propagation. All remain OPEN pending named owners, implementation mapping, policy decisions and evidence-backed acceptance.
+
+
+
+## 2026-11-30 — Lifecycle conformance ADR package
+
+Added [Unified Cognitive–Decision–Action Lifecycle and Cross-Plane Conformance Architecture](NORYX7_UNIFIED_COGNITIVE_DECISION_ACTION_LIFECYCLE_AND_CROSS_PLANE_CONFORMANCE_ARCHITECTURE.md). New cross-cutting ADR-LC-001–005 cover canonical lifecycle state/receipt graph, action autonomy and approval tiers, ingress/deployment conformance profiles, terminal/holding state and closure/human escalation semantics, and cross-loop governance prohibiting self-authorization/self-modification. Existing ADR-OP, ADR-OWN, ADR-ING, ADR-FED and ADR-KG families retain their owners/status; none is accepted or superseded by this synthesis. All ADR-LC remain OPEN.
