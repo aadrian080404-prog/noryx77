@@ -983,3 +983,9 @@ See [Cross-Plane Issuer, Authority, Attestation and Receipt Ownership](NORYX7_CR
 ## 2026-11-30 — Ownership, dependency and authority closure requirements
 
 Linked [Canonical Component Ownership, Dependency and Authority Registry](NORYX7_CANONICAL_COMPONENT_OWNERSHIP_DEPENDENCY_AND_AUTHORITY_REGISTRY.md). Cross-stream gap discovery must now classify each occurrence against component ID, domain/source owner, composition root, state/issuer authority, dependency edge, lifecycle and evidence status. Ownership ambiguity, duplicate issue identity, circular dependency, missing writer/issuer, ingress divergence and unowned failure/recovery transitions are distinct gap classes. The registry is bounded and does not provide an exhaustive deduplicated gap count; W01–W12 remain PARTIAL.
+
+
+
+## 2026-11-30 — Source-bound unresolved component bindings
+
+Linked [Source-Anchored Component Population and Cross-Workstream Binding Register](NORYX7_SOURCE_ANCHORED_COMPONENT_POPULATION_AND_CROSS_WORKSTREAM_BINDING_REGISTER.md). New binding classes B01–B10 cover principal/policy ingress parity; operation/state ownership across runtimes; agent leases/fencing/concurrency; provider effect receipts; verifier independence/calibration; distributed state and recovery; device presence/egress; external trust roots and audit anchors; specialist qualification; and executable ledger/settlement/governance. Do not count these as deduplicated historical gap totals; the population is bounded and preserves the need for a full occurrence inventory. W01–W12 remain PARTIAL.
