@@ -923,3 +923,9 @@ Use [Source-Anchored Component Population and Cross-Workstream Binding Register]
 ## Cross-ingress parity reconciliation — 2026-11-30
 
 Use [Cross-Ingress Composition, Principal Binding and Runtime Parity Reconciliation](NORYX7_CROSS_INGRESS_COMPOSITION_PRINCIPAL_BINDING_AND_RUNTIME_PARITY_RECONCILIATION.md) for the shared ingress contract across W01–W12. It distinguishes principal, session/client, agent, task, execution, intent, capability, aggregate and receipt identities; defines a canonical ingress envelope and typed lifecycle receipts; and lists the required per-ingress parity controls. Source-level convergence of hosted gateway/HYPERSYNTH does not prove JARVIS or device/offline parity. ADR-ING-001–007 remain OPEN; all streams remain PARTIAL.
+
+
+
+## Cross-stream operation consistency — 2026-11-30
+
+Use [Canonical Operation Identity, Retry, Timeout and Commit Reconciliation Architecture](NORYX7_CANONICAL_OPERATION_IDENTITY_RETRY_TIMEOUT_AND_COMMIT_RECONCILIATION_ARCHITECTURE.md) as the operation-level contract proposal for W01–W12. It assigns per-stream closure obligations for identity, lifecycle, durable journal, agent fencing, provider effects, independent verification, Reality Bridge, offline sync, issuer/audit, specialist qualification, federation and settlement. It does not replace existing temporal, lifecycle, issuer or recovery documents. ADR-OP-001–009 remain OPEN; all streams remain PARTIAL.
