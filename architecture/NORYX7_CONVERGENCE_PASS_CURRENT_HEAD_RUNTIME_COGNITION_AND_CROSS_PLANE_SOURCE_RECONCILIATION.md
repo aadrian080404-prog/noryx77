@@ -304,3 +304,64 @@ A dependency cycle or duplicate capability is not resolved by assigning it to mu
 - PR #212 remains a draft and unmerged. The 2026-09-06 frozen baseline is untouched.
 
 **Disposition: CURRENT-HEAD SOURCE RECONCILIATION / ARCHITECTURE-ONLY / W01–W12 PARTIAL / INTEGRATION NOT AUTHORIZED.**
+
+
+## Addendum — offline outbox, context isolation, provider effects and audit custody (2026-12-01; inspected HEAD 9f06235f4ffb65550f746f05e13c337a76559420)
+
+This addendum narrows earlier bounded findings against the current PR head. It does not create a new architecture authority or change W01–W12 status.
+
+### Additional exact source anchors
+
+| Path | Blob SHA | Direct observation |
+|---|---|---|
+| `core/offline.py` | `6d0c5a76134fa679279406da1a514e628240debd` | OfflineSyncQueue stores encrypted envelopes in a process-local dict; OfflineRuntime acknowledges/removes the queued record in a broad exception handler after execute/verify/commit/recovery failures |
+| `core/context.py` | `cb144c19ac92c1526c548889b716abdb87b49b62` | ContextManager.build accepts execution_id but _memory_values calls memory.list() without it; memory exceptions become empty context |
+| `core/memory.py` | `1fc3ca97ab6239d045964b55c3d13f2fc7e6d9cd` | MemoryStore.list supports execution_id filtering; current MemoryStore is process-local |
+| `core/provider_execution.py` | `93e63c085321e2b4413dbcf4878a4c4f6a82953e` | ProviderExecutionGateway routes through ExecutionFabric, but action_id is deterministic from principal/provider/capability and has no logical operation/attempt identity |
+| `core/provider_resilience.py` | `a678329d5b29a184a7b26ca9bc71ff0a232df136` | ResilientProviderExecutor retries on generic exceptions with per-provider attempt ordinal; no stable logical operation/idempotency receipt is exposed in this API |
+| `core/provider_router.py` | `9bd085ddaf660ac53039dd80eb6c822cb9226eba` | Registration-order provider selection; direct execute catches generic exceptions and tries another provider |
+| `core/secure_storage.py` | `0fd726f2bad1ff6e133b46c04039ae2c943d350f` | EncryptedRecordStore retains ciphertext in process-local dict; snapshot_ciphertext is a backend handoff, not persistence |
+| `core/secure_memory.py` | `27727ce69802f3ad4f082bf4b9bc4ef013fa7812` | EncryptedMemoryStore serializes MemoryItem and delegates to EncryptedRecordStore; current backing remains in-memory |
+| `core/audit.py` | `61deb17b4e9afba8b2b5a582de79d8089d3b51b8` | AuditLog maintains events/digests in process-local lists; authenticated HMAC checkpoint can be created/verified through KeyProvider |
+| `core/key_lifecycle.py` | `9cdb83a93dc75df6b1fc9041f75894cf960328a5` | KeyLifecycle tracks ACTIVE/RETIRING/REVOKED metadata locally; ExternalKeyBoundary is an interface for external KMS/HSM |
+| `core/http_provider.py` | `d40c9e4ffb9c830dc3307fe8a9b4c7bcf34c307f` | HTTPS by default, redirects rejected, bounded timeout/response; DNS/IP/socket-level egress enforcement is not demonstrated here |
+| `core/tool_protocol.py` | `1c529fbbf5352469be8ab6633edc48113da8a3bf` | ToolSpec/ToolResult registry and caller-supplied authorization callback; provenance is a text field |
+| `core/verification.py` | `ca80253776bd66a1c0ff4ef32f019c85bf510927` | Structural task/output verification helpers; semantic/domain truth remains a separate proof obligation |
+| `core/evaluation_campaign.py` | `44db107096abf02f0cde62ba0393f87eda465753` | Deterministic generated cases and holdout manifest; not an authenticated external evaluator or proof that results were executed |
+| `core/execution_trace.py` | `19396327126a6e9692c71adbb77417adf4015ca1` | Per-execution in-memory hash-chain trace |
+
+### Critical offline effect-certainty finding
+
+OfflineRuntime enqueues an encrypted outbox record, then runs the caller-supplied execution, verifies its result and calls the commit callback under the recovery epoch guard. Its broad exception handler acknowledges/removes the outbox entry for any exception, including one raised by the commit callback or recovery wrapper after the effect may already have occurred. The state changes to RECOVERY, but queue removal loses the operation evidence needed to determine whether the effect happened.
+
+Required state machine: PREPARED → DISPATCHED → VERIFIED → COMMIT_PENDING → COMMITTED → SYNC_PENDING → REMOTE_ACKNOWLEDGED, with a durable UNKNOWN_OUTCOME branch. Never delete the outbox entry merely because an exception occurred after dispatch. Only an authenticated reconciliation/commit receipt or explicit proof of non-dispatch may resolve uncertainty. Queue acknowledgement must bind remote receipt ID, payload digest, operation ID and committed state version.
+
+### Context isolation finding
+
+ContextManager.build validates and accepts execution_id but does not pass it to _memory_values; _memory_values calls memory.list() without execution_id, then filters only by source == task_id. MemoryStore itself supports execution_id filtering. Thus context hydration does not enforce the execution isolation available in the storage API. It also swallows every memory exception and returns an empty tuple, making degraded/unavailable memory indistinguishable from a legitimate no-memory result.
+
+Required contract: propagate execution_id to the memory query when present; define explicit task-level/shared-memory policy when absent; distinguish EMPTY from UNAVAILABLE/DEGRADED; record provenance and scope for every hydrated item; test two executions with the same task/source and different memory records.
+
+### Provider idempotency distinction
+
+ProviderExecutionGateway and ResilientProviderExecutor are separate paths. ProviderExecutionGateway's action ID is deterministic across repeated calls for the same principal/provider/capability and lacks caller-supplied logical operation and attempt IDs. ResilientProviderExecutor includes an attempt ordinal but does not expose a stable logical operation identity or provider-side idempotency receipt. ProviderRouter direct execute also fails over on generic exceptions. A timeout/transport exception cannot distinguish a pre-dispatch failure from a remote effect followed by a lost response.
+
+Required contract: immutable operation_id and idempotency_key supplied by caller; unique attempt_id per dispatch; provider adapter carries both; authenticated effect receipt returns operation/attempt/provider/effect state; indeterminate dispatch enters UNKNOWN_OUTCOME and is not retried until reconciled. Policy denial remains terminal and never triggers failover.
+
+### Audit/key custody distinction
+
+AuditLog's hash chain and HMAC checkpoint are integrity primitives, but event/digest lists are in process memory. Checkpoint creation is not durable external anchoring: KeyProvider can supply a key, but this source does not establish immutable remote storage, trusted timestamping, append-only external custody or independent checkpoint retrieval. KeyLifecycle is metadata-only; it does not implement KMS/HSM key custody, durable distributed revocation or trust epoch propagation.
+
+### Test evidence boundary
+
+The inspected provider-resilience test asserts failover after a generic exception and successful authorization denial. It does not model a provider that commits an effect and then times out, nor assert no duplicate side effect after failover. The inspected ContextBoundaryTests cover deep-copy isolation and version increments, not execution_id propagation or degraded-memory signaling. These are test-coverage observations from inspected files only; no tests were run in this pass.
+
+### W01–W12 impact
+
+- W01/W03/W08/W11: offline queue removal after ambiguous commit; durable outbox and remote receipt reconciliation remain blockers.
+- W02/W03/W06: memory hydration scope and failure-state provenance must be part of the cognitive context contract.
+- W03/W05/W09/W11: provider operation identity, retry idempotency and effect receipts are not closed.
+- W03/W09/W11: audit-chain integrity, external checkpoint custody, key lifecycle metadata and durable revocation remain distinct.
+- W06/W07/W10: structural verification and generated evaluation cases do not establish semantic truth or qualified domain review.
+
+All observations are scoped to these source anchors at the stated HEAD. W01–W12 remain PARTIAL. No code/tests/workflows/dependencies/deployment were changed; no test or CI result is claimed.
