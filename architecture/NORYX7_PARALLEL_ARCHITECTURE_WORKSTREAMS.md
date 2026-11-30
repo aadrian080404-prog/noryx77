@@ -900,3 +900,8 @@ Twelve gaps proposed for cross-register deduplication. W01–W12 remain PARTIAL;
 ## Cross-stream issue ownership and dependency graph — 2026-11-30
 
 The [Cross-Stream Gap Deduplication and Architecture Closure Graph](NORYX7_CROSS_STREAM_GAP_DEPENDENCY_DEDUPLICATION_AND_ARCHITECTURE_CLOSURE_GRAPH.md) adds one accountable owner per canonical issue, preserved historical occurrences, explicit duplicate/overlap relations and a dependency graph across W01–W12. All streams continue discovery in parallel; decision freeze follows shared prerequisites (W01→W02→W03, then W04/W05 and evidence/security contracts). Candidate clusters C01–C12 are organizing hypotheses, not a completed deduplication result. Every stream remains PARTIAL until its own acceptance evidence is met.
+
+
+## Shared issuer/authority contract across W01–W12 — 2026-11-30
+
+The [Cross-Plane Issuer, Authority, Attestation and Receipt Ownership](NORYX7_CROSS_PLANE_ISSUER_AUTHORITY_ATTESTATION_AND_RECEIPT_OWNERSHIP_ARCHITECTURE.md) defines shared issuer and consumer responsibilities for all twelve streams. W01 owns identity/policy/capability trust boundaries; W02 admission/coordination; W03 aggregate commit; W04 agent identity/delegation; W05 placement/reservation; W06 evidence/verifier semantics; W07 simulation isolation; W08 device/offline observations; W09 incident/audit/recovery; W10 domain qualification; W11 regional operations evidence; W12 ledger/settlement/governance. These are proposed ownership boundaries pending ADR decisions, not implemented services.
