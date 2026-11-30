@@ -340,3 +340,9 @@ Added [Operational Observability, Incident Authority and Recovery Evidence Archi
 - [Cross-Stream Gap Deduplication and Architecture Closure Graph](NORYX7_CROSS_STREAM_GAP_DEPENDENCY_DEDUPLICATION_AND_ARCHITECTURE_CLOSURE_GRAPH.md) defines canonical issue identity, occurrence preservation, deduplication relations, W01–W12 ownership/dependencies, closure evidence states and five-register synchronization.
 - It introduces candidate clusters C01–C12; these are not an exhaustive normalized gap inventory and must not be reported as a verified unique-gap count.
 - All W01–W12 remain PARTIAL. Architecture documentation is not integration, structural verification or operational proof.
+
+
+## Cross-plane issuer and receipt ownership — 2026-11-30
+
+- [Cross-Plane Issuer, Authority, Attestation and Receipt Ownership](NORYX7_CROSS_PLANE_ISSUER_AUTHORITY_ATTESTATION_AND_RECEIPT_OWNERSHIP_ARCHITECTURE.md) defines typed authority domains, issuer/consumer boundaries, canonical receipt families, delegation attenuation, external-effect reconciliation, evidence independence, incident/recovery and simulation/reality separation.
+- It is a proposed normative architecture target, not proof that a unified issuer registry, distributed key custody or production receipt pipeline exists. W01–W12 remain PARTIAL.
