@@ -1025,3 +1025,17 @@ Linked [Unified Cognitive–Decision–Action Lifecycle and Cross-Plane Conforma
 ## 2026-12-01 — Capability ownership and closure gaps
 
 Linked [Capability Ownership, Interface, Dependency and Closure Conformance Architecture](NORYX7_CAPABILITY_OWNERSHIP_INTERFACE_DEPENDENCY_AND_CLOSURE_CONFORMANCE_ARCHITECTURE.md). Adds cross-cutting gap classes: unowned or multiply-owned capabilities; ambiguous composition roots; missing typed dependency edges; incompatible polyglot schemas; ingress-specific principal/authorization drift; unverified provider effects; incomplete persistence/recovery contracts; specialist labels without qualification; missing domain thresholds; and closure claims lacking reproducible evidence. This is a bounded gap taxonomy, not an exhaustive populated gap inventory or deduplication. ADR-CAP-001–010 OPEN; W01–W12 PARTIAL.
+
+
+## 2026-12-01 — Current-HEAD convergence observations
+
+The new [current-head convergence reconciliation](NORYX7_CONVERGENCE_PASS_CURRENT_HEAD_RUNTIME_COGNITION_AND_CROSS_PLANE_SOURCE_RECONCILIATION.md) records bounded source-backed gap observations:
+- W01/W08: gateway HMAC session binds caller-supplied client_id, but inspected path does not bind it to enrolled device/human principal, audience, scope or durable revocation.
+- W02: Render starts `web.app`; `/api/chat` directly invokes HYPERSYNTH while `/v1/execute` traverses the gateway session; ingress-control parity remains unresolved.
+- W03: Core SQLite state journal, RuntimeEngine in-process reservation/attestation journal and encrypted dictionary-backed memory are distinct state stores; cross-store/outbox recovery is unresolved.
+- W04/W05: five agent paths have distinct semantics; AgentCoordinator truncates to max_agents and executes sequentially; provider failover lacks demonstrated stable logical operation/idempotency and unknown-effect reconciliation.
+- W06/W07/W10: caller-supplied evaluation evidence, synthetic-only cyber range and skill/role routing do not establish semantic truth, calibrated simulation or domain qualification.
+- W09/W11: local egress allow-list and heartbeat do not establish OS/socket enforcement, leased network presence, distributed membership or durable federation.
+- W12: existing financial lifecycle audit remains architecture-level; this pass does not establish an executable payment/settlement/impact path.
+
+These are scoped source observations, not vulnerability/exploitability claims or global absence assertions. Preserve and deduplicate through existing canonical gap IDs only after semantic acceptance-test equivalence is checked. W01–W12 remain PARTIAL.
