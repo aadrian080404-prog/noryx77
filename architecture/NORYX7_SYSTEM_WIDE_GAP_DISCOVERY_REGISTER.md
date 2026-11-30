@@ -1019,3 +1019,9 @@ Linked [Federated Cognition, Knowledge Provenance, Reality Bridge and Governed E
 ## 2026-11-30 — Cross-plane lifecycle conformance gaps
 
 Linked [Unified Cognitive–Decision–Action Lifecycle and Cross-Plane Conformance Architecture](NORYX7_UNIFIED_COGNITIVE_DECISION_ACTION_LIFECYCLE_AND_CROSS_PLANE_CONFORMANCE_ARCHITECTURE.md). Consolidates lifecycle-stage ownership and receipt gaps across intent provenance, canonical principal/operation identity, understanding evidence, complete task DAG, branch/dissent, plan authorization binding, worker qualification/lease, provider effect reconciliation, claim-specific verification, aggregate commit, memory admission and closure. Also defines autonomy tiers and cross-ingress conformance. This is bounded architecture synthesis, not exhaustive gap deduplication. ADR-LC-001–005 OPEN; W01–W12 PARTIAL.
+
+
+
+## 2026-12-01 — Capability ownership and closure gaps
+
+Linked [Capability Ownership, Interface, Dependency and Closure Conformance Architecture](NORYX7_CAPABILITY_OWNERSHIP_INTERFACE_DEPENDENCY_AND_CLOSURE_CONFORMANCE_ARCHITECTURE.md). Adds cross-cutting gap classes: unowned or multiply-owned capabilities; ambiguous composition roots; missing typed dependency edges; incompatible polyglot schemas; ingress-specific principal/authorization drift; unverified provider effects; incomplete persistence/recovery contracts; specialist labels without qualification; missing domain thresholds; and closure claims lacking reproducible evidence. This is a bounded gap taxonomy, not an exhaustive populated gap inventory or deduplication. ADR-CAP-001–010 OPEN; W01–W12 PARTIAL.
