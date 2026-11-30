@@ -1222,3 +1222,8 @@ Findings are limited to these source blobs and the reviewed branch snapshot; no 
 | ecosystem/global_closure.py | d4f84e5cb23a764c1a85527fb0cf101ebaf11457 | Structural module/symbol/path/browser gate, not operational or recovery proof |
 
 Added [Operational Observability, Incident Authority and Recovery Evidence Architecture](NORYX7_OPERATIONAL_OBSERVABILITY_INCIDENT_AUTHORITY_AND_RECOVERY_EVIDENCE_ARCHITECTURE.md). Findings are limited to these source blobs; no tests were run and external logging, paging, SIEM or deployment controls are not ruled out.
+
+
+## Canonical issue occurrence linkage — 2026-11-30
+
+The [Cross-Stream Gap Deduplication and Architecture Closure Graph](NORYX7_CROSS_STREAM_GAP_DEPENDENCY_DEDUPLICATION_AND_ARCHITECTURE_CLOSURE_GRAPH.md) defines the required linkage from each gap occurrence to source snapshot, path/symbol/call site, canonical issue, owner, dependency, contract and acceptance evidence. Historical IDs and source observations must be preserved; source presence remains distinct from implementation adequacy and verification. The complete occurrence-to-issue mapping has not yet been exhaustively generated.
