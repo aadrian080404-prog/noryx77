@@ -374,3 +374,9 @@ Added [Canonical Operation Identity, Retry, Timeout and Commit Reconciliation Ar
 ## 2026-11-30 — Federated capacity and agent lease architecture
 
 Added [Federated Capacity, Agent Lease, Placement and Continuity Control Architecture](NORYX7_FEDERATED_CAPACITY_AGENT_LEASE_PLACEMENT_AND_CONTINUITY_CONTROL_ARCHITECTURE.md). It reconciles the 10–1,000 agent target with device/region/federation authority, resource offers/reservations, short-lived execution leases and fencing, full-DAG scheduling, backpressure, memory custody, disconnected-by-default egress, regional failover, cost metering and staged scale qualification. ADR-FED-001–010 remain OPEN; W01–W12 remain PARTIAL.
+
+
+
+## 2026-11-30 — Federated cognition and governed evolution
+
+Added [Federated Cognition, Knowledge Provenance, Reality Bridge and Governed Evolution Architecture](NORYX7_FEDERATED_COGNITION_KNOWLEDGE_PROVENANCE_REALITY_BRIDGE_AND_GOVERNED_EVOLUTION_ARCHITECTURE.md). It defines typed claims/evidence, epistemic lifecycle, provenance/custody, branching hypotheses and dissent, contradiction/correction propagation, federated memory consistency, calibration/holdout integrity, Mirror World/Reality Bridge boundaries, authorized system reconstruction and owner-governed self-evolution with staging/rollback. ADR-KG-001–011 remain OPEN; W01–W12 remain PARTIAL.
