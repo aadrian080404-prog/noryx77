@@ -995,3 +995,9 @@ Linked [Source-Anchored Component Population and Cross-Workstream Binding Regist
 ## 2026-11-30 — Cross-ingress identity and receipt gaps
 
 Linked [Cross-Ingress Composition, Principal Binding and Runtime Parity Reconciliation](NORYX7_CROSS_INGRESS_COMPOSITION_PRINCIPAL_BINDING_AND_RUNTIME_PARITY_RECONCILIATION.md). The audit adds distinct gap classes: canonical principal/client/device binding; hosted route and gateway authentication parity; cross-runtime operation/state ownership; JARVIS facade principal provenance; typed dispatch/effect/verification/commit receipt separation; and per-ingress evidence certification. These are source-bounded findings, not exhaustive route/proxy findings or deduplicated historical gap totals. ADR-ING-001–007 remain open; W01–W12 remain PARTIAL.
+
+
+
+## 2026-11-30 — Operation/retry/commit gap reconciliation
+
+Linked [Canonical Operation Identity, Retry, Timeout and Commit Reconciliation Architecture](NORYX7_CANONICAL_OPERATION_IDENTITY_RETRY_TIMEOUT_AND_COMMIT_RECONCILIATION_ARCHITECTURE.md). The document structures unresolved gaps around stable operation/effect identity, attempt lineage, blind retry after unknown provider outcome, commit-unknown reconciliation, timeout/cancellation/compensation, local versus global commit, offline acknowledgement, stale writer fencing, memory promotion and cross-language canonical signing. This is a new bounded architecture classification, not an exhaustive historical deduplication or revised unique-gap count. ADR-OP-001–009 remain OPEN.
