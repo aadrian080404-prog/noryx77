@@ -992,3 +992,9 @@ The [Cross-Plane Issuer, Authority, Attestation and Receipt Ownership](NORYX7_CR
 ## 2026-11-30 — Component ownership and authority ADR package
 
 Added [Canonical Component Ownership, Dependency and Authority Registry](NORYX7_CANONICAL_COMPONENT_OWNERSHIP_DEPENDENCY_AND_AUTHORITY_REGISTRY.md) and proposed ADR-OWN-001–010: immutable component identity/ownership history; one writer or quorum per aggregate; typed issuer roles; composition roots and ingress parity; verifier independence; agent lease/fencing ownership; unknown provider-effect reconciliation; evidence-backed memory promotion; offline/device sovereignty and revocation freshness; and segregation of ledger/settlement/governance issuers. All ten remain proposed/open pending accountable decisions, rationale, alternatives, consequences and evidence. No ADR is ratified by this linkage.
+
+
+
+## 2026-11-30 — Source population blockers and decision inputs
+
+Added [Source-Anchored Component Population and Cross-Workstream Binding Register](NORYX7_SOURCE_ANCHORED_COMPONENT_POPULATION_AND_CROSS_WORKSTREAM_BINDING_REGISTER.md) as source-grounded input to the ownership/authority ADR package. B01–B10 require decisions/evidence on canonical ingress identity, operation/state ownership, durable agent lease authority, external effect reconciliation, independent semantic verification, distributed memory/recovery authority, device egress lease enforcement, trust-root/key custody, specialist qualification and W12 ledger/settlement/governance issuers. Source observations do not ratify an ADR or establish composition; unresolved decisions remain open.
