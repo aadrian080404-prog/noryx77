@@ -1238,3 +1238,9 @@ The [Cross-Plane Issuer, Authority, Attestation and Receipt Ownership](NORYX7_CR
 ## 2026-11-30 — Component ownership and authority registry linkage
 
 Added [Canonical Component Ownership, Dependency and Authority Registry](NORYX7_CANONICAL_COMPONENT_OWNERSHIP_DEPENDENCY_AND_AUTHORITY_REGISTRY.md) as the cross-reference for component identity, source ownership, composition roots, state authority, issuer roles, dependency contracts and evidence status. Existing source anchors remain bounded observations and must be rechecked at the exact source commit before implementation claims. The registry does not upgrade source evidence to composed or operationally verified status; exhaustive callsite population remains open.
+
+
+
+## 2026-11-30 — Source-anchored component population
+
+Added [Source-Anchored Component Population and Cross-Workstream Binding Register](NORYX7_SOURCE_ANCHORED_COMPONENT_POPULATION_AND_CROSS_WORKSTREAM_BINDING_REGISTER.md). It records the inspected source blob SHAs for identity, runtime, hosted ingress, local state journal, agent fabric/coordination, resource routing, verification/reasoning, offline, audit, specialist, global-fabric and global-scale primitives. These are bounded source observations, not evidence of full composition or production deployment. Refresh each blob SHA and inspect the relevant callsites before making a new implementation claim.
