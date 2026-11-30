@@ -233,3 +233,8 @@ Implementation, integration and operational verification remain separate gates a
 - W01–W12 remain **PARTIAL**.
 - No runtime behavior, active agent concurrency, distributed authority, external receipt issuer or global deployment is newly claimed as implemented or verified.
 - Architecture-only scope remains in force.
+
+
+## Current-head authority and dependency registry delta — 2026-12-01
+
+The current-head convergence document adds source-backed composition and authority edges without changing primary ownership: Render → `web.app` → OperationalNORYXRuntime; `/api/chat` direct HYPERSYNTH ingress vs gateway-session `/v1/execute`; caller-provided client_id vs Core Ed25519 agent identity; Core SQLite StateStore vs RuntimeEngine process-local StateJournal; native AgentFabric vs OperationalAgentFabric vs AgentCoordinator vs AgentMesh vs AgentRuntime; ProviderRouter/ResilientProviderExecutor vs agent selection; local egress/memory stores vs federation requirements. These are separate components until a contract and migration decision explicitly unifies them. No composition root, issuer, state owner or ADR is silently promoted. W01–W12 remain PARTIAL.
