@@ -1295,3 +1295,32 @@ Polyglot representative anchors at this exact snapshot:
 - Python runtime comparison anchors: `core/runtime.py` SHA `454f90e6b06ca6f013e325640a16d349b18797ae`, `noryx7_runtime/engine.py` SHA `128e0522cb2234e115ae2b2e770279374a633a4d`, `gateway/runtime_adapter.py` SHA `6661fbc150c77ba79d3b1f16cc0f66742b20f935`.
 
 This snapshot confirms that the current Go/Rust surfaces are minimal and that Kotlin is split across Browser/device bridge paths. It does not establish a unified cross-language protocol. The canonical capability and polyglot contract specification remains [Capability Ownership, Interface, Dependency and Closure Conformance Architecture](NORYX7_CAPABILITY_OWNERSHIP_INTERFACE_DEPENDENCY_AND_CLOSURE_CONFORMANCE_ARCHITECTURE.md); the detailed wire/offline audit remains [Polyglot Canonical Wire Protocol, Offline Commit and Session Binding Audit](NORYX7_POLYGLOT_CANONICAL_WIRE_PROTOCOL_OFFLINE_COMMIT_AND_SESSION_BINDING_AUDIT.md).
+
+
+## Current-head source anchors — 2026-12-01 — HEAD 34d96b35b5d4407fcae8ec0665e3e3ac59f24e55
+
+| Path | Blob SHA | Scope |
+|---|---|---|
+| `render.yaml` | `5d0b53c9578eb3d0cedc955cdee834faf31cb6ac` | Render starts `uvicorn web.app:app` |
+| `web/app.py` | `a03d012d6f9f2fdbfb8a5e64397511e5ac692360` | Runtime composition and distinct ingress handlers |
+| `gateway/auth.py` | `fa456172c99b183dcb2acd0ec99303ec540d2583` | HMAC session with caller-provided client_id, exp and nonce |
+| `gateway/server.py` | `b434cdbe118ecea48029adcd2c954fa1ac14461c` | Gateway session and execution delegation |
+| `core/operational_runtime.py` | `0106879b43b8de90a87a11ca9c361be72ab37072` | Operational runtime composes Core runtime and operational agent fabric |
+| `core/identity.py` | `e6e8e5b03135251baca489643f86c7d81a755a08` | Ed25519 agent identity primitives |
+| `core/state.py` | `f1dd791359038d799a63852ea850ce7f3d738148` | Optional journal-backed state commit |
+| `core/state_journal.py` | `4ea3419cb05a4edbb228966ea2584894197caa83` | SQLite WAL/FULL commit journal |
+| `noryx7_runtime/engine.py` | `128e0522cb2234e115ae2b2e770279374a633a4d` | Separate sequential action runtime and lifecycle |
+| `noryx7_runtime/state.py` | `444aba1fb92a4bb70ee2ee31b23d3946680bb630` | Separate in-process reservation/attestation journal |
+| `core/agent_fabric.py` | `3704dd7bf66815274cc319c9583c45ae575f3d36` | Native identity/skill/principal-authorized fabric |
+| `core/agent_mesh.py` | `25c9162750708e53742862f9f413fdf5200ca08f` | Role-only lexicographic first-match mesh |
+| `core/coordination.py` | `c5743872a5b50765db04e4a42739e9ad238ad983` | Sequential ActionGate-backed agent coordination |
+| `core/provider_resilience.py` | `a678329d5b29a184a7b26ca9bc71ff0a232df136` | Bounded provider failover |
+| `core/secure_storage.py` | `0fd726f2bad1ff6e133b46c04039ae2c943d350f` | Ciphertext in process-local dictionary |
+| `core/cyber_range.py` | `2896f5b5fc95d7e2653d380fa40c4f0dc772e4be` | Synthetic sandbox-only cyber-range contract |
+| `core/egress.py` | `e50095f8a0265adfcac4812aa06778cece58fe83` | In-process egress allow-list primitive |
+| `jarvis/runtime_facade.py` | `b1a50f1c8c6566804151f81daf93114205f2afb9` | Literal `user` request principal |
+| `noryx-browser/.../NoryxGatewayClient.kt` | `c759625005c13cc706f36aa91160267bff25b8ca` | Android Browser gateway client |
+| `services/jarvis-gateway-go/main.go` | `1d9baa84b229ad8056be69f3a0955ead3d1f981e` | Minimal health/body digest handler |
+| `services/jarvis-runtime-rs/src/lib.rs` | `035960c0d08f1db5825f01a78ce314f7055516c0` | Small JSON execution envelope/digest helper |
+
+Recursive tree at this commit: 595 entries / 514 blobs, `truncated=false`. These anchors prove source presence and the described local behavior only. See the convergence document for the bounded interpretation and W01–W12 mapping.
