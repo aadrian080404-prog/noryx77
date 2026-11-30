@@ -1034,8 +1034,3 @@ Added [Unified Cognitive–Decision–Action Lifecycle and Cross-Plane Conforman
 ## 2026-12-01 — Capability conformance ADR package
 
 Added [Capability Ownership, Interface, Dependency and Closure Conformance Architecture](NORYX7_CAPABILITY_OWNERSHIP_INTERFACE_DEPENDENCY_AND_CLOSURE_CONFORMANCE_ARCHITECTURE.md) and proposed ADR-CAP-001–010: canonical capability record; single logical owner and overlap taxonomy; typed dependency graph/cycle policy; language-neutral schema and conformance vectors; ingress parity/principal binding; authority and receipt separation; evidence-level closure gates; specialist qualification/revocation; retirement/migration compatibility; and architecture-completion packet/integration authorization. All remain OPEN pending named owners, explicit decisions, populated inventory and evidence-backed acceptance.
-
-
-## 10. System-wide capability and polyglot contract closure — 2026-12-01
-
-The new [capability ownership, polyglot contracts and continuity closure](NORYX7_SYSTEM_WIDE_CAPABILITY_OWNERSHIP_POLYGLOT_CONTRACTS_AND_CONTINUITY_CLOSURE.md) records the exact recursive tree at HEAD `918b79c9e5aed9a8ec2146d1510a6fceded6a85f` (594 entries / 513 blobs; 331 Python, 13 Kotlin, one Go and one Rust source file), bounded representative source findings, common handoff envelope, cross-language conformance vectors, federated continuity, specialist binding and objective W01–W12 gates. This is a source-tree inventory and architecture proposal, not proof of composition or operational capability. No new ADR family is created; existing ADR-OP/OWN/ING/FED/KG and B-series decisions retain their owners/status. All W01–W12 remain PARTIAL.
