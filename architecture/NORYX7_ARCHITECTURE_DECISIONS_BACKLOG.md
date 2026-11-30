@@ -1010,3 +1010,9 @@ Added [Cross-Ingress Composition, Principal Binding and Runtime Parity Reconcili
 ## 2026-11-30 — Operation lifecycle ADR package
 
 Added [Canonical Operation Identity, Retry, Timeout and Commit Reconciliation Architecture](NORYX7_CANONICAL_OPERATION_IDENTITY_RETRY_TIMEOUT_AND_COMMIT_RECONCILIATION_ARCHITECTURE.md) and proposed ADR-OP-001–009: canonical operation/effect identity; operation-versus-attempt lineage; provider idempotency/reconciliation; timeout/cancellation/compensation; aggregate writer and commit levels; durable outbox/inbox; trusted temporal profile; polyglot canonical encoding; and memory/downstream receipt gates. All remain OPEN pending named owners, risk decisions and acceptance evidence.
+
+
+
+## 2026-11-30 — Federated scale ADR package
+
+Added [Federated Capacity, Agent Lease, Placement and Continuity Control Architecture](NORYX7_FEDERATED_CAPACITY_AGENT_LEASE_PLACEMENT_AND_CONTINUITY_CONTROL_ARCHITECTURE.md) and proposed ADR-FED-001–010: federation membership/cells; atomic resource admission; execution leases/fencing; placement/residency/attestation; durable queue/backpressure/fairness; replica custody/promotion/deletion; network presence lease enforcement; verifier independence/failure domains; metering/device compensation; and scale qualification gates. All remain OPEN pending named owners, implementation mapping, risk acceptance and measured evidence.
