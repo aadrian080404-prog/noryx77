@@ -380,3 +380,9 @@ Added [Federated Capacity, Agent Lease, Placement and Continuity Control Archite
 ## 2026-11-30 — Federated cognition and governed evolution
 
 Added [Federated Cognition, Knowledge Provenance, Reality Bridge and Governed Evolution Architecture](NORYX7_FEDERATED_COGNITION_KNOWLEDGE_PROVENANCE_REALITY_BRIDGE_AND_GOVERNED_EVOLUTION_ARCHITECTURE.md). It defines typed claims/evidence, epistemic lifecycle, provenance/custody, branching hypotheses and dissent, contradiction/correction propagation, federated memory consistency, calibration/holdout integrity, Mirror World/Reality Bridge boundaries, authorized system reconstruction and owner-governed self-evolution with staging/rollback. ADR-KG-001–011 remain OPEN; W01–W12 remain PARTIAL.
+
+
+
+## 2026-11-30 — Unified cognitive–decision–action lifecycle
+
+Added [Unified Cognitive–Decision–Action Lifecycle and Cross-Plane Conformance Architecture](NORYX7_UNIFIED_COGNITIVE_DECISION_ACTION_LIFECYCLE_AND_CROSS_PLANE_CONFORMANCE_ARCHITECTURE.md). It binds intent, normalization, understanding, DAG decomposition, deliberation, planning, authorization, admission, reservation, dispatch, external effect reconciliation, verification, commit, learning admission and closure. Defines cross-ingress parity, autonomy tiers, stop/unknown semantics and operational/epistemic/evolution loops. ADR-LC-001–005 OPEN; W01–W12 PARTIAL.
