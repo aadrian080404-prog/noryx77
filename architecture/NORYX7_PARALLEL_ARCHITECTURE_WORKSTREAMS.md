@@ -929,3 +929,9 @@ Use [Cross-Ingress Composition, Principal Binding and Runtime Parity Reconciliat
 ## Cross-stream operation consistency — 2026-11-30
 
 Use [Canonical Operation Identity, Retry, Timeout and Commit Reconciliation Architecture](NORYX7_CANONICAL_OPERATION_IDENTITY_RETRY_TIMEOUT_AND_COMMIT_RECONCILIATION_ARCHITECTURE.md) as the operation-level contract proposal for W01–W12. It assigns per-stream closure obligations for identity, lifecycle, durable journal, agent fencing, provider effects, independent verification, Reality Bridge, offline sync, issuer/audit, specialist qualification, federation and settlement. It does not replace existing temporal, lifecycle, issuer or recovery documents. ADR-OP-001–009 remain OPEN; all streams remain PARTIAL.
+
+
+
+## Federated scale and continuity control — 2026-11-30
+
+Use [Federated Capacity, Agent Lease, Placement and Continuity Control Architecture](NORYX7_FEDERATED_CAPACITY_AGENT_LEASE_PLACEMENT_AND_CONTINUITY_CONTROL_ARCHITECTURE.md) as the cross-stream scale contract. W04 owns agent instance/lease lifecycle; W05 resource offers, reservations, provider quotas and usage receipts; W11 federation/cells/failover; W03 memory custody and durable state; W08 device/offline/network leases; W09 trust, attestation and egress; W06 independence and evidence; W12 budget/settlement. It explicitly distinguishes registered, qualified, live, attested, reserved, leased, active, provider-invoked, verified and committed counts. ADR-FED-001–010 OPEN; all streams PARTIAL.
