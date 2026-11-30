@@ -972,3 +972,8 @@ These are proposed architecture closure requirements, not verified defects or ac
 ## Canonical normalization and duplicate-preservation policy — 2026-11-30
 
 See [Cross-Stream Gap Deduplication and Architecture Closure Graph](NORYX7_CROSS_STREAM_GAP_DEPENDENCY_DEDUPLICATION_AND_ARCHITECTURE_CLOSURE_GRAPH.md). Original gap IDs remain immutable occurrences. Normalize only when invariant, failure mode, authority/data boundary, observable consequence and closure test are equivalent. Record SAME_ISSUE, PARENT_CHILD, SHARED_PREREQUISITE, INTERSECTING_SCOPE, CONFLICTING_PROPOSAL, SUPERSEDED or NOT_DUPLICATE. Do not publish a unique-gap count until all in-scope occurrences are enumerated and classified; report raw occurrences, canonical issues, unresolved normalization and superseded occurrences separately.
+
+
+## Cross-plane authority and receipt ownership gap family — 2026-11-30
+
+See [Cross-Plane Issuer, Authority, Attestation and Receipt Ownership](NORYX7_CROSS_PLANE_ISSUER_AUTHORITY_ATTESTATION_AND_RECEIPT_OWNERSHIP_ARCHITECTURE.md). Discovery must distinguish identity, policy, capability, admission, dispatch, external effect, verification, aggregate commit, audit custody, incident authority, recovery release, simulation and settlement issuers. Similar booleans or generic success records are not interchangeable. Each occurrence must identify its issuer, authority scope, consumer, causal binding, freshness/revocation contract and falsifiable closure test.
