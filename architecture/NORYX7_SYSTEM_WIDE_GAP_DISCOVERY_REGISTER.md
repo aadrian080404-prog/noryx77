@@ -1025,17 +1025,3 @@ Linked [Unified Cognitive–Decision–Action Lifecycle and Cross-Plane Conforma
 ## 2026-12-01 — Capability ownership and closure gaps
 
 Linked [Capability Ownership, Interface, Dependency and Closure Conformance Architecture](NORYX7_CAPABILITY_OWNERSHIP_INTERFACE_DEPENDENCY_AND_CLOSURE_CONFORMANCE_ARCHITECTURE.md). Adds cross-cutting gap classes: unowned or multiply-owned capabilities; ambiguous composition roots; missing typed dependency edges; incompatible polyglot schemas; ingress-specific principal/authorization drift; unverified provider effects; incomplete persistence/recovery contracts; specialist labels without qualification; missing domain thresholds; and closure claims lacking reproducible evidence. This is a bounded gap taxonomy, not an exhaustive populated gap inventory or deduplication. ADR-CAP-001–010 OPEN; W01–W12 PARTIAL.
-
-
-## 2026-12-01 — capability, polyglot and continuity gaps
-
-The current source-tree pass records the following bounded gap observations (not new independent ADRs):
-- Python runtime/composition overlap remains unresolved across `core/runtime.py`, `noryx7_runtime/engine.py`, gateway/JARVIS/operational adapters (W02).
-- Kotlin gateway client identifiers are not proof of enrolled principal/device identity; session and device binding remain W01/W08 work.
-- The Go gateway digest endpoint and Rust JSON digest helper do not establish a shared canonical signed protocol or authenticated effect receipt (W05/W09).
-- Cross-language canonicalization, version negotiation, strict error semantics and shared conformance vectors remain unspecified/untested (W02/W05/W08/W09).
-- Complete component call-site ownership, composition roots, store/journal inventories and recovery consumers remain incomplete (W02/W03/W11).
-- Federated node/region commit, network presence lease, offline rejoin and durable effect reconciliation remain architecture requirements (W03/W08/W11).
-- Specialist qualification and W12 settlement/impact evidence remain separate from cognitive routing and task completion (W06/W10/W12).
-
-Map these observations to existing canonical clusters C01–C12 and the existing B0/B1/ADR-OP/OWN/ING/FED/KG families. Preserve source occurrences; do not create duplicate issue or ADR identities solely because this pass uses new wording. All W01–W12 remain PARTIAL.
