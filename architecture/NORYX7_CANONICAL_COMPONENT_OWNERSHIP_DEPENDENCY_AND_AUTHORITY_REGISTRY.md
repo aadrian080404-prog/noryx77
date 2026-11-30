@@ -238,3 +238,13 @@ Implementation, integration and operational verification remain separate gates a
 ## Current-head authority and dependency registry delta — 2026-12-01
 
 The current-head convergence document adds source-backed composition and authority edges without changing primary ownership: Render → `web.app` → OperationalNORYXRuntime; `/api/chat` direct HYPERSYNTH ingress vs gateway-session `/v1/execute`; caller-provided client_id vs Core Ed25519 agent identity; Core SQLite StateStore vs RuntimeEngine process-local StateJournal; native AgentFabric vs OperationalAgentFabric vs AgentCoordinator vs AgentMesh vs AgentRuntime; ProviderRouter/ResilientProviderExecutor vs agent selection; local egress/memory stores vs federation requirements. These are separate components until a contract and migration decision explicitly unifies them. No composition root, issuer, state owner or ADR is silently promoted. W01–W12 remain PARTIAL.
+
+
+## 2026-12-01 — Offline, context and provider effect ownership refinement
+
+- OfflineSyncQueue is a local encrypted staging/outbox primitive, not a durable commit authority. W03 owns persistence/acknowledgement; W01/W08 bind principal and device identity; W11 owns replicated rejoin; W09 owns authenticated remote receipts.
+- ContextManager is a cognitive context assembler, not a memory authority. W02 owns context lifecycle; W03 owns memory scope/retention; W06 owns source/evidence lineage. execution_id propagation and explicit unavailable/degraded states are required.
+- ProviderExecutionGateway/ResilientProviderExecutor are execution adapters, not operation authorities. W02 owns operation identity; W05 owns routing/attempt semantics; W03 owns effect reconciliation/outbox; W09 owns provider receipt authenticity.
+- AuditLog and KeyLifecycle are local integrity/metadata primitives, not external audit or key-custody authorities. W09 owns external trust/key boundaries; W11 owns replicated durable custody.
+
+No local adapter is promoted to global owner. Exact source evidence and bounded findings are in the current-head convergence addendum. W01–W12 remain PARTIAL.
