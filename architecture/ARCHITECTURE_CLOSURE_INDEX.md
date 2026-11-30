@@ -368,3 +368,9 @@ Added [Cross-Ingress Composition, Principal Binding and Runtime Parity Reconcili
 ## 2026-11-30 — Canonical operation identity and retry/commit semantics
 
 Added [Canonical Operation Identity, Retry, Timeout and Commit Reconciliation Architecture](NORYX7_CANONICAL_OPERATION_IDENTITY_RETRY_TIMEOUT_AND_COMMIT_RECONCILIATION_ARCHITECTURE.md). It defines distinct request/intent/operation/attempt/effect/aggregate/receipt identities, an append-only operation lifecycle, safe retry and unknown-outcome reconciliation, timeout/cancellation/compensation, commit levels, memory admission, partition/rejoin and polyglot encoding requirements. ADR-OP-001–009 remain OPEN; W01–W12 remain PARTIAL.
+
+
+
+## 2026-11-30 — Federated capacity and agent lease architecture
+
+Added [Federated Capacity, Agent Lease, Placement and Continuity Control Architecture](NORYX7_FEDERATED_CAPACITY_AGENT_LEASE_PLACEMENT_AND_CONTINUITY_CONTROL_ARCHITECTURE.md). It reconciles the 10–1,000 agent target with device/region/federation authority, resource offers/reservations, short-lived execution leases and fencing, full-DAG scheduling, backpressure, memory custody, disconnected-by-default egress, regional failover, cost metering and staged scale qualification. ADR-FED-001–010 remain OPEN; W01–W12 remain PARTIAL.
