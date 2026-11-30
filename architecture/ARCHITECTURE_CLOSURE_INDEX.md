@@ -346,3 +346,7 @@ Added [Operational Observability, Incident Authority and Recovery Evidence Archi
 
 - [Cross-Plane Issuer, Authority, Attestation and Receipt Ownership](NORYX7_CROSS_PLANE_ISSUER_AUTHORITY_ATTESTATION_AND_RECEIPT_OWNERSHIP_ARCHITECTURE.md) defines typed authority domains, issuer/consumer boundaries, canonical receipt families, delegation attenuation, external-effect reconciliation, evidence independence, incident/recovery and simulation/reality separation.
 - It is a proposed normative architecture target, not proof that a unified issuer registry, distributed key custody or production receipt pipeline exists. W01–W12 remain PARTIAL.
+
+## 2026-11-30 — Canonical component ownership and authority registry
+
+Added [Canonical Component Ownership, Dependency and Authority Registry](NORYX7_CANONICAL_COMPONENT_OWNERSHIP_DEPENDENCY_AND_AUTHORITY_REGISTRY.md). It establishes a canonical component-record schema; separates domain/source ownership, composition roots, state/policy/issuer authority, operator and independent verifier; maps primary accountability and dependencies across W01–W12; defines single-writer, typed-issuer, ingress-parity, lifecycle, failure and architecture-completion gates; and opens ADR-OWN-001–010. Inventory is explicitly bounded, proposed decisions remain unratified, and all W01–W12 remain PARTIAL. No runtime, test or deployment changes.
