@@ -998,3 +998,9 @@ Added [Canonical Component Ownership, Dependency and Authority Registry](NORYX7_
 ## 2026-11-30 — Source population blockers and decision inputs
 
 Added [Source-Anchored Component Population and Cross-Workstream Binding Register](NORYX7_SOURCE_ANCHORED_COMPONENT_POPULATION_AND_CROSS_WORKSTREAM_BINDING_REGISTER.md) as source-grounded input to the ownership/authority ADR package. B01–B10 require decisions/evidence on canonical ingress identity, operation/state ownership, durable agent lease authority, external effect reconciliation, independent semantic verification, distributed memory/recovery authority, device egress lease enforcement, trust-root/key custody, specialist qualification and W12 ledger/settlement/governance issuers. Source observations do not ratify an ADR or establish composition; unresolved decisions remain open.
+
+
+
+## 2026-11-30 — Ingress parity ADR package
+
+Added [Cross-Ingress Composition, Principal Binding and Runtime Parity Reconciliation](NORYX7_CROSS_INGRESS_COMPOSITION_PRINCIPAL_BINDING_AND_RUNTIME_PARITY_RECONCILIATION.md) and proposed ADR-ING-001–007: canonical PrincipalRef/client-device binding; hosted route authentication parity; shared operation envelope/idempotency; JARVIS identity/state authority binding; typed dispatch/effect/verification/commit receipts; ingress parity certification; and agent lease/fencing semantics. All decisions remain OPEN pending route/proxy inspection, accountable approval and evidence. No global ingress parity is claimed.
