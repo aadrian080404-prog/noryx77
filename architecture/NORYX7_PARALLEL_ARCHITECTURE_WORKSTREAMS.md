@@ -953,3 +953,8 @@ Use [Unified Cognitive–Decision–Action Lifecycle and Cross-Plane Conformance
 ## Capability ownership and closure conformance — 2026-12-01
 
 Use [Capability Ownership, Interface, Dependency and Closure Conformance Architecture](NORYX7_CAPABILITY_OWNERSHIP_INTERFACE_DEPENDENCY_AND_CLOSURE_CONFORMANCE_ARCHITECTURE.md) as the cross-workstream conformance layer. W01 owns principal and policy authority; W02 composition roots and lifecycle; W03 durable state/memory; W04 agent qualification and leases; W05 provider effects/placement; W06 evidence and semantic evaluation; W07 reality/simulation; W08 surface parity; W09 trust/audit/release; W10 specialist qualification; W11 federation/continuity; W12 ledger/governance/impact. ADR-CAP-001–010 OPEN; every stream remains PARTIAL. The registry still requires exhaustive population from the canonical 18-plane map and source tree.
+
+
+## Capability ownership and interface-closure pass — 2026-12-01
+
+The capability/ownership/polyglot closure document adds a shared capability-record schema, single-primary-owner rule, explicit compatibility-adapter lifecycle, common versioned handoff envelope, cross-language canonicalization vectors, operation/attempt/effect/verification/commit receipt bindings, and separate device/edge/regional/cloud/federation authority. It does not select or freeze a runtime composition root. All W01–W12 remain PARTIAL; source inventory does not imply integration readiness.
