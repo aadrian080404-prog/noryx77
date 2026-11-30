@@ -1280,3 +1280,18 @@ Added [Unified Cognitive–Decision–Action Lifecycle and Cross-Plane Conforman
 ## 2026-12-01 — Capability ownership and closure source anchors
 
 Added [Capability Ownership, Interface, Dependency and Closure Conformance Architecture](NORYX7_CAPABILITY_OWNERSHIP_INTERFACE_DEPENDENCY_AND_CLOSURE_CONFORMANCE_ARCHITECTURE.md). Reviewed branch-blob anchors: `core/operational_runtime.py` (0106879b43b8de90a87a11ca9c361be72ab37072), `core/operational_fabric.py` (a2f6a46c1fdec47f3fe1f95f6c20f9848673f127), `core/planning.py` (e9dbf86b1a90ce6d9e8a7af8445ddb73cbcaedd5), `core/reasoning.py` (7bf5d905f07b4805e3505e13408a685d81f7842b), `core/verification.py` (ca80253776bd66a1c0ff4ef32f019c85bf510927), `core/memory.py` (1fc3ca97ab6239d045964b55c3d13f2fc7e6d9cd), `core/identity.py` (e6e8e5b03135251baca489643f86c7d81a755a08), `core/agent_fabric.py` (3704dd7bf66815274cc319c9583c45ae575f3d36), `ecosystem/runtime_dispatch.py` (9f4f628c322aabb571fce64d54c3d6740cb142fd), `ecosystem/front_runtime.py` (e8594cd69b271070691137ed752fc65027cb5d30), `jarvis/runtime_facade.py` (b1a50f1c8c6566804151f81daf93114205f2afb9), `gateway/server.py` (b434cdbe118ecea48029adcd2c954fa1ac14461c), `web/app.py` (a03d012d6f9f2fdbfb8a5e64397511e5ac692360) and `core/system_fabric.py` (cf28bd8a144480467b6bd2cf3726b510a7b7924f). Source observations are bounded to these exact blobs; they do not prove complete call-site coverage, deployed topology, universal ingress parity or operational qualification.
+
+
+## Exact recursive tree inventory — HEAD 918b79c9e5aed9a8ec2146d1510a6fceded6a85f (2026-12-01)
+
+Git tree endpoint returned **594 entries / 513 blobs**, `truncated=false`. Blob extension counts: 331 `.py`, 13 `.kt`, 3 `.kts`, 1 `.go`, 1 `.rs`, 4 `.swift`, 122 `.md`, 9 `.yml`/`.yaml`, plus remaining build/config/support artifacts. Counts are file-presence evidence only; they do not prove build inclusion, source reachability, composition, integration, or deployment.
+
+Polyglot representative anchors at this exact snapshot:
+- `services/jarvis-gateway-go/main.go` — blob SHA `1d9baa84b229ad8056be69f3a0955ead3d1f981e`; minimal `/health` and POST `/digest` handlers.
+- `services/jarvis-runtime-rs/src/lib.rs` — blob SHA `035960c0d08f1db5825f01a78ce314f7055516c0`; three-field `ExecutionEnvelope`, serde JSON digest and deny-by-default helper.
+- `noryx-browser/app/src/main/java/com/noryx/browser/NoryxGatewayClient.kt` — blob SHA `c759625005c13cc706f36aa91160267bff25b8ca`; bootstrap-token/client-ID session and bearer execution client.
+- `noryx-browser/app/src/main/java/com/noryx/browser/NavigationPolicy.kt` — blob SHA `d1fb80964f4319929a6054742101c996ea8abf53`; main-frame HTTPS/host/userinfo admission.
+- `android/noryx7-jarvis-bridge/src/main/kotlin/com/noryx/jarvis/AudioWakeBridge.kt` — blob SHA `8aaddb910f122f60df8a8cdce87d0b91a735f87b`; device-side audio callback interface.
+- Python runtime comparison anchors: `core/runtime.py` SHA `454f90e6b06ca6f013e325640a16d349b18797ae`, `noryx7_runtime/engine.py` SHA `128e0522cb2234e115ae2b2e770279374a633a4d`, `gateway/runtime_adapter.py` SHA `6661fbc150c77ba79d3b1f16cc0f66742b20f935`.
+
+This snapshot confirms that the current Go/Rust surfaces are minimal and that Kotlin is split across Browser/device bridge paths. It does not establish a unified cross-language protocol. The canonical capability and polyglot contract specification remains [Capability Ownership, Interface, Dependency and Closure Conformance Architecture](NORYX7_CAPABILITY_OWNERSHIP_INTERFACE_DEPENDENCY_AND_CLOSURE_CONFORMANCE_ARCHITECTURE.md); the detailed wire/offline audit remains [Polyglot Canonical Wire Protocol, Offline Commit and Session Binding Audit](NORYX7_POLYGLOT_CANONICAL_WIRE_PROTOCOL_OFFLINE_COMMIT_AND_SESSION_BINDING_AUDIT.md).
