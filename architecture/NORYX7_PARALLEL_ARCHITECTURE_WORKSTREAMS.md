@@ -895,3 +895,8 @@ The [Operational Observability, Incident Authority and Recovery Evidence Archite
 - W11: per-region readiness, replication lag, partition detection, SLOs and disaster-recovery evidence.
 - W12: ledger reconciliation alerts, approval lineage, settlement uncertainty and impact assurance.
 Twelve gaps proposed for cross-register deduplication. W01–W12 remain PARTIAL; architecture only.
+
+
+## Cross-stream issue ownership and dependency graph — 2026-11-30
+
+The [Cross-Stream Gap Deduplication and Architecture Closure Graph](NORYX7_CROSS_STREAM_GAP_DEPENDENCY_DEDUPLICATION_AND_ARCHITECTURE_CLOSURE_GRAPH.md) adds one accountable owner per canonical issue, preserved historical occurrences, explicit duplicate/overlap relations and a dependency graph across W01–W12. All streams continue discovery in parallel; decision freeze follows shared prerequisites (W01→W02→W03, then W04/W05 and evidence/security contracts). Candidate clusters C01–C12 are organizing hypotheses, not a completed deduplication result. Every stream remains PARTIAL until its own acceptance evidence is met.
