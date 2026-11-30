@@ -941,3 +941,9 @@ Use [Federated Capacity, Agent Lease, Placement and Continuity Control Architect
 ## Federated cognition and governed evolution — 2026-11-30
 
 Use [Federated Cognition, Knowledge Provenance, Reality Bridge and Governed Evolution Architecture](NORYX7_FEDERATED_COGNITION_KNOWLEDGE_PROVENANCE_REALITY_BRIDGE_AND_GOVERNED_EVOLUTION_ARCHITECTURE.md) as the cross-stream epistemic/evolution contract. W03 owns canonical memory/knowledge custody; W06 claim evidence, verification, calibration and falsification; W07 Mirror World and Reality Bridge; W09 provenance/cryptography/rollback; W10 specialist scope and qualification; W11 federation/causal reconciliation; W12 decision impact/governance. W01/W02/W04/W05/W08 provide authority, orchestration, agent lineage, acquisition and device custody. ADR-KG-001–011 OPEN; all streams PARTIAL.
+
+
+
+## Unified cognitive–decision–action lifecycle — 2026-11-30
+
+Use [Unified Cognitive–Decision–Action Lifecycle and Cross-Plane Conformance Architecture](NORYX7_UNIFIED_COGNITIVE_DECISION_ACTION_LIFECYCLE_AND_CROSS_PLANE_CONFORMANCE_ARCHITECTURE.md) as the lifecycle conformance layer across W01–W12. It assigns stage ownership, typed receipts, preconditions, failure/unknown states and cross-ingress requirements. It consolidates rather than replaces ADR-OP, ADR-OWN, ADR-ING, ADR-FED and ADR-KG; new ADR-LC-001–005 remain OPEN. All workstreams remain PARTIAL.
