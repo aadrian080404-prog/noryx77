@@ -1007,3 +1007,9 @@ Linked [Canonical Operation Identity, Retry, Timeout and Commit Reconciliation A
 ## 2026-11-30 — Federated scale and placement gaps
 
 Linked [Federated Capacity, Agent Lease, Placement and Continuity Control Architecture](NORYX7_FEDERATED_CAPACITY_AGENT_LEASE_PLACEMENT_AND_CONTINUITY_CONTROL_ARCHITECTURE.md). It consolidates unresolved architecture areas: federation membership/authority discovery; atomic capacity reservation; worker lease/fencing; full-DAG scheduling and backpressure; attested placement/data residency; durable memory replica custody/promotion; network presence enforcement; verifier failure-domain independence; metering/voluntary device compensation; and measured 10→1,000 qualification. This is bounded classification, not exhaustive historical gap deduplication or proof of a deployed vulnerability. ADR-FED-001–010 OPEN; W01–W12 PARTIAL.
+
+
+
+## 2026-11-30 — Epistemic consistency and governed evolution gaps
+
+Linked [Federated Cognition, Knowledge Provenance, Reality Bridge and Governed Evolution Architecture](NORYX7_FEDERATED_COGNITION_KNOWLEDGE_PROVENANCE_REALITY_BRIDGE_AND_GOVERNED_EVOLUTION_ARCHITECTURE.md). It consolidates unresolved areas: canonical claim/evidence ontology; scoped epistemic status; acquisition and multimodal custody; branch lineage/dissent; contradiction and correction propagation; federated memory consistency; deletion/derived-index lifecycle; independent evaluation and calibration; simulation/Reality Bridge evidence; controlled self-evolution and rollback; decision impact traceability. This is a bounded architecture classification, not an exhaustive historical gap deduplication. ADR-KG-001–011 OPEN; W01–W12 PARTIAL.
