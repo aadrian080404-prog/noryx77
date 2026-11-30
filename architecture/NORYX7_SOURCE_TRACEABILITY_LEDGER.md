@@ -1256,3 +1256,9 @@ Added [Cross-Ingress Composition, Principal Binding and Runtime Parity Reconcili
 ## 2026-11-30 — Operation lifecycle source reconciliation
 
 Added [Canonical Operation Identity, Retry, Timeout and Commit Reconciliation Architecture](NORYX7_CANONICAL_OPERATION_IDENTITY_RETRY_TIMEOUT_AND_COMMIT_RECONCILIATION_ARCHITECTURE.md). It references the bounded source anchors already recorded in the lifecycle audit: noryx7_runtime contracts/lifecycle/engine/state/attestation; core actions/contracts/coordination/state/state_journal; ecosystem dispatch contract/runtime dispatch/global scale. Those anchors show local primitives, not global operation identity, provider idempotency, distributed outbox, fenced global commit or polyglot canonical signing. Reverify source SHAs at integration time.
+
+
+
+## 2026-11-30 — Federated capacity source anchors
+
+Added [Federated Capacity, Agent Lease, Placement and Continuity Control Architecture](NORYX7_FEDERATED_CAPACITY_AGENT_LEASE_PLACEMENT_AND_CONTINUITY_CONTROL_ARCHITECTURE.md) with current branch blob anchors for `core/agent_fabric.py` (3704dd7bf66815274cc319c9583c45ae575f3d36), `core/coordination.py` (c5743872a5b50765db04e4a42739e9ad238ad983), `core/agent_mesh.py` (25c9162750708e53742862f9f413fdf5200ca08f), `core/resource_router.py` (4f7bf28200edd05f1236d9779437e4aa43bba8ab), `ecosystem/global_scale.py` (7393cda34d4b57e2310d20cafccc0489a1ab813e), `ecosystem/global_fabric.py` (d0f10d09cc739616f88f3e24966e3302e4aadb30), `core/egress.py` (e50095f8a0265adfcac4812aa06778cece58fe83) and `core/device.py` (4f7d82ec5a1e40b595c4c341ab7d3ed551f3ac14). Findings are bounded to those blobs: local registry/routing and in-process control primitives do not prove global scheduling, leases, durable replicas or OS-enforced egress.
