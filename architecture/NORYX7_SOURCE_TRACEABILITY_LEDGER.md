@@ -1324,3 +1324,25 @@ This snapshot confirms that the current Go/Rust surfaces are minimal and that Ko
 | `services/jarvis-runtime-rs/src/lib.rs` | `035960c0d08f1db5825f01a78ce314f7055516c0` | Small JSON execution envelope/digest helper |
 
 Recursive tree at this commit: 595 entries / 514 blobs, `truncated=false`. These anchors prove source presence and the described local behavior only. See the convergence document for the bounded interpretation and W01–W12 mapping.
+
+
+## Additional exact-HEAD anchors — offline, context, provider effects and audit custody (2026-12-01; inspected HEAD 9f06235f4ffb65550f746f05e13c337a76559420)
+
+| Path | Blob SHA | Scope |
+|---|---|---|
+| `core/offline.py` | `6d0c5a76134fa679279406da1a514e628240debd` | Encrypted process-local outbox; broad exception handler acknowledges/removes record after execution/verification/commit/recovery failures, including potentially ambiguous post-dispatch effects |
+| `core/context.py` | `cb144c19ac92c1526c548889b716abdb87b49b62` | Accepts execution_id but memory hydration calls unfiltered list(); errors collapse to empty context |
+| `core/memory.py` | `1fc3ca97ab6239d045964b55c3d13f2fc7e6d9cd` | MemoryStore supports execution_id filtering; process-local storage |
+| `core/provider_execution.py` | `93e63c085321e2b4413dbcf4878a4c4f6a82953e` | Provider action ID deterministic per principal/provider/capability; no operation/attempt identity |
+| `core/provider_router.py` | `9bd085ddaf660ac53039dd80eb6c822cb9226eba` | Registration-order resolution and generic-exception failover |
+| `core/secure_storage.py` | `0fd726f2bad1ff6e133b46c04039ae2c943d350f` | Ciphertext dictionary; snapshot is backend handoff, not persistence |
+| `core/secure_memory.py` | `27727ce69802f3ad4f082bf4b9bc4ef013fa7812` | Encrypted MemoryItem adapter over process-local encrypted store |
+| `core/audit.py` | `61deb17b4e9afba8b2b5a582de79d8089d3b51b8` | In-process audit chain and HMAC checkpoint primitives |
+| `core/key_lifecycle.py` | `9cdb83a93dc75df6b1fc9041f75894cf960328a5` | Local key lifecycle metadata and external KMS/HSM interface |
+| `core/http_provider.py` | `d40c9e4ffb9c830dc3307fe8a9b4c7bcf34c307f` | HTTPS, redirect rejection, timeout/response bounds; no DNS/IP/socket enforcement proven |
+| `core/tool_protocol.py` | `1c529fbbf5352469be8ab6633edc48113da8a3bf` | Local ToolSpec/ToolResult registry and caller-supplied authorization |
+| `core/verification.py` | `ca80253776bd66a1c0ff4ef32f019c85bf510927` | Structural task/output verification helpers |
+| `core/evaluation_campaign.py` | `44db107096abf02f0cde62ba0393f87eda465753` | Deterministic generated cases/holdout manifest, not proof of executed evaluation |
+| `core/execution_trace.py` | `19396327126a6e9692c71adbb77417adf4015ca1` | Per-execution in-memory hash chain |
+
+See the current-head convergence document addendum for failure semantics and acceptance gates. These anchors prove source presence/local behavior only. W01–W12 remain PARTIAL.
