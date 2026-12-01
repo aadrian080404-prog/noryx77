@@ -388,3 +388,25 @@ The wave labels above count **scan slots**, not proven unique source documents. 
 - Cumulative scan-slot count: **35** (27 prior slots + 8 in this audit). This is a slot count, not a unique-document count. The previous distinct-path bound must not be increased without reconciling the exact earlier source manifest.
 - The canonical register remains at **234 distinct identifier strings** in the inspected snapshot. The 19 occurrences rechecked in this audit all match identifiers already present in the canonical register; this does not establish semantic deduplication or closure.
 - Semantic SAME_ISSUE determinations remain **0**. Do not merge issues on name similarity alone.
+
+
+## Additional coverage audit — eight further architecture paths (batch 2)
+
+**Audit date:** 2026-12-01. Exact literal scan for `GAP-[A-Z0-9][A-Z0-9_-]*` against current branch blobs.
+
+| Source path | Blob SHA | Lines | GAP tokens | Result |
+|---|---|---:|---:|---|
+| `NORYX7_CANONICAL_HANDOFF_SCHEMAS_VERSIONING_FAILURE_AND_OWNERSHIP_CATALOG.md` | `64689eb55b7de86addff7faa706512eb58517e38` | 372 | 0 | Zero-token scan |
+| `NORYX7_CAPABILITY_OWNERSHIP_INTERFACE_DEPENDENCY_AND_CLOSURE_CONFORMANCE_ARCHITECTURE.md` | `f71b0cf10b6e3ecc023934b019408b78c326feb9` | 284 | 0 | Zero-token scan |
+| `NORYX7_DATA_PROVENANCE_VERSIONING.md` | `73f2c0cd59fe8ff688d4f1e80f897ebbfe19b92f` | 188 | 0 | Zero-token scan |
+| `NORYX7_CONTROL_AUTHORITY_LIFECYCLE.md` | `e89f765aa085da1ab4ba4d19ba25410491b50798` | 229 | 0 | Zero-token scan |
+| `NORYX7_OPERATIONAL_LIFECYCLE_AND_TRUST_ARCHITECTURE.md` | `ea77412cf92217b3b22afabb98bce0c874fcf37b` | 197 | 0 | Zero-token scan |
+| `NORYX7_CROSS_PLANE_ISSUER_AUTHORITY_ATTESTATION_AND_RECEIPT_OWNERSHIP_ARCHITECTURE.md` | `978b3801a47588daee1aecc403e7b207fc5f2bea` | 296 | 0 | Zero-token scan |
+| `NORYX7_GLOBAL_TEMPORAL_CONSISTENCY_CAUSAL_ORDER_AND_VERSION_AUTHORITY_ARCHITECTURE.md` | `5883b1577f0b654235206006ab93c3cfeeafec33` | 220 | 0 | Zero-token scan |
+| `NORYX7_FEDERATED_CONTINUITY_PARTITION_RECOVERY_REJOIN_AND_AUTHORITY_HANDOFF_ARCHITECTURE.md` | `80d3f8a6ecb3574614f3993a30a2b49dc9c38c29` | 290 | 15 | All 15 occurrences already in the earlier occurrence table, lines 237–251; no new rows |
+
+- Additional scan slots: 8; new occurrences: 0; new identifiers: 0.
+- The 15 federated-continuity occurrences match the prior source path/line records and all identifiers are present in the canonical register.
+- Seven zero-token scans are coverage observations only, not semantic completeness evidence.
+- Cumulative scan-slot count: 43. This is not a unique-document count; source-manifest overlap reconciliation remains open.
+- Canonical register remains at 234 distinct identifier strings in the inspected snapshot. Semantic SAME_ISSUE determinations remain 0.
