@@ -1351,3 +1351,8 @@ See the current-head convergence document addendum for failure semantics and acc
 ## 2026-12-01 — Ingress/action-class conformance mapping
 
 The new [Ingress × Action-Class Lifecycle Conformance Matrix](NORYX7_INGRESS_ACTION_CLASS_LIFECYCLE_CONFORMANCE_MATRIX.md) consolidates the bounded ingress evidence already mapped in the cross-ingress composition audit with the S00–S13 lifecycle contracts. It does not add source implementation claims. Source anchors remain in the current-head convergence pass, cross-ingress composition/principal parity audit, execution-plane ownership audit, issuer/receipt ownership architecture and disconnected-by-default network architecture. Each source anchor must be revalidated by blob SHA before implementation acceptance. W01–W12 remain PARTIAL.
+
+
+## 2026-12-01 — Canonical register occurrence ledger
+
+The canonical gap register's 234 identifier occurrences are now source-indexed in `NORYX7_CANONICAL_GAP_REGISTER_OCCURRENCE_LEDGER.md`, tied to register blob `c683815bbf77462d624c4a705bb56d07884df1ca`. This provides line/section traceability for that register only. Cross-document occurrences, semantic normalization, owner confirmation and closure evidence remain pending.
