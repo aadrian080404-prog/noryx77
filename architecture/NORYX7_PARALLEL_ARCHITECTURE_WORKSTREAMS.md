@@ -958,3 +958,8 @@ Use [Capability Ownership, Interface, Dependency and Closure Conformance Archite
 ## Current-head convergence pass — 2026-12-01
 
 Use [Current-HEAD Runtime, Cognition and Cross-Plane Source Reconciliation](NORYX7_CONVERGENCE_PASS_CURRENT_HEAD_RUNTIME_COGNITION_AND_CROSS_PLANE_SOURCE_RECONCILIATION.md) as the latest bounded source delta at HEAD `34d96b35b5d4407fcae8ec0665e3e3ac59f24e55`. It distinguishes the deployed Render `web.app` composition, direct `/api/chat` ingress and gateway `/v1/session`/`/v1/execute`; records separate Core and RuntimeEngine state authorities; distinguishes AgentFabric, OperationalAgentFabric, AgentCoordinator, AgentMesh and AgentRuntime; and maps provider unknown-effect, memory durability, specialist, MIRROR WORLD, federation and W12 boundaries. All W01–W12 remain PARTIAL. No ADR is ratified and no integration is authorized.
+
+
+## Ingress × action-class conformance — 2026-12-01
+
+The [Ingress × Action-Class Lifecycle Conformance Matrix](NORYX7_INGRESS_ACTION_CLASS_LIFECYCLE_CONFORMANCE_MATRIX.md) is now the cross-stream binding aid for W01–W12. It treats each (ingress, action class, policy profile, runtime composition, receipt chain) as a separate conformance unit. No ingress inherits a privileged capability merely because another ingress supports it. The matrix maps principal parity (W01), intent/operation identity (W02), durable state and learning admission (W03), qualification/delegation (W04), effect certainty and idempotency (W05), provenance (W06), independent verification (W07), surface/offline parity (W08), network lease and recovery (W09), domain/simulation assurance (W10), release/incident evidence (W11), and ledger/governance/impact receipts (W12). All streams remain PARTIAL.
