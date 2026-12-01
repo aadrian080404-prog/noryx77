@@ -423,3 +423,7 @@ The [Canonical Gap Register Occurrence Ledger](NORYX7_CANONICAL_GAP_REGISTER_OCC
 ## 2026-12-01 — Bounded cross-document occurrence ledger
 
 Added [NORYX7_CROSS_DOCUMENT_GAP_OCCURRENCE_LEDGER.md](NORYX7_CROSS_DOCUMENT_GAP_OCCURRENCE_LEDGER.md), a source-indexed literal extraction from 16 high-priority documents: 70 GAP-token occurrences across 70 distinct identifiers, with file, line, nearest section and same-line stream tags where present. This is a bounded set, not all 92 changed paths; zero semantic SAME_ISSUE determinations have been made. No normalized defect count or workstream closure is claimed.
+
+## Cross-document occurrence ledger refresh — 2026-12-01
+
+The bounded cross-document GAP occurrence ledger now includes a second extraction wave. Current coverage is **23 architecture documents**, **128 literal GAP-token occurrences**, and **100 distinct identifiers** across the two bounded waves. The second wave adds 7 documents, 58 occurrences and 30 identifiers not observed in the initial 16-document set. All 58 second-wave identifiers were found in this canonical register snapshot; no orphan identifiers were found in that wave. This remains a bounded extraction, not a scan of all PR paths, and no semantic deduplication has been completed. See `NORYX7_CROSS_DOCUMENT_GAP_OCCURRENCE_LEDGER.md` for source SHAs and exact line occurrences. W01–W12 remain PARTIAL.
