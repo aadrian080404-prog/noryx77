@@ -427,3 +427,7 @@ Added [NORYX7_CROSS_DOCUMENT_GAP_OCCURRENCE_LEDGER.md](NORYX7_CROSS_DOCUMENT_GAP
 ## Cross-document occurrence ledger refresh — 2026-12-01
 
 The bounded cross-document GAP occurrence ledger now includes a second extraction wave. Current coverage is **23 architecture documents**, **128 literal GAP-token occurrences**, and **100 distinct identifiers** across the two bounded waves. The second wave adds 7 documents, 58 occurrences and 30 identifiers not observed in the initial 16-document set. All 58 second-wave identifiers were found in this canonical register snapshot; no orphan identifiers were found in that wave. This remains a bounded extraction, not a scan of all PR paths, and no semantic deduplication has been completed. See `NORYX7_CROSS_DOCUMENT_GAP_OCCURRENCE_LEDGER.md` for source SHAs and exact line occurrences. W01–W12 remain PARTIAL.
+
+## Cross-document extraction — third-wave refresh (2026-12-01)
+
+The linked ledger now covers **27 bounded architecture documents**, **171 literal GAP-token occurrences** and **143 distinct identifiers**. The latest wave adds four documents and 43 previously unobserved identifiers; all 43 match entries in the canonical register snapshot. Coverage is still not exhaustive across the 93 PR paths, and no semantic deduplication or workstream closure is claimed. W01–W12 remain PARTIAL.
