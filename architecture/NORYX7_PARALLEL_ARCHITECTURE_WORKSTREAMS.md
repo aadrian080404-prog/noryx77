@@ -977,3 +977,7 @@ Added `NORYX7_CANONICAL_GAP_REGISTER_OCCURRENCE_LEDGER.md`, a literal scan of th
 ## 2026-12-01 — Cross-document inventory checkpoint
 
 The cross-document occurrence ledger indexes 70 GAP-token occurrences from 16 selected architecture documents. It records source paths/lines and nearest section headings; semantic deduplication and full-corpus coverage remain pending. The 70 identifiers are not 70 confirmed unique defects.
+
+## Cross-document occurrence ledger refresh — 2026-12-01
+
+The linked cross-document ledger now covers two bounded waves: 23 architecture documents, 128 literal GAP-token occurrences and 100 distinct identifiers. The second wave adds 7 source documents, 58 occurrences and 30 identifiers beyond the initial 16-document set; all 58 are present in the canonical register snapshot. This is not exhaustive of the remaining architecture paths, and 0 semantic SAME_ISSUE determinations have been made. Repeated identifiers are references, not proof of duplicate defects. W01–W12 remain PARTIAL.
