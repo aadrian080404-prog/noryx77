@@ -361,3 +361,30 @@ The cumulative **143** distinct IDs are only literal identifiers in a bounded do
 ## Counting correction — document overlap across extraction waves
 
 The wave labels above count **scan slots**, not proven unique source documents. The initial 16-document scan included documents with zero GAP tokens, so its complete source roster cannot be reconstructed from occurrence rows alone. The second wave fetched 7 documents, 3 of which are confirmed to overlap with source documents represented in the initial occurrence table; the third wave fetched 4 more documents. Therefore the accurate aggregate is **27 document-scan slots**, with **at least 20 and at most 24 distinct source documents** pending exact reconciliation against the full initial 16-file manifest. The token counts remain unchanged: **171 occurrences / 143 distinct identifiers**. Do not describe 27 as a confirmed unique-document count.
+
+## Additional coverage audit — eight further architecture paths
+
+**Audit date:** 2026-12-01  
+**Method:** exact literal scan for `GAP-[A-Z0-9][A-Z0-9_-]*` in the current PR-branch blobs. The scan records the current blob SHA and line count for reproducibility. A zero-token result means only that no literal GAP identifier was found; it is not evidence that the document has no unresolved architectural issue.
+
+| Source path | Blob SHA | Lines | Literal GAP tokens | Result |
+|---|---|---:|---:|---|
+| `NORYX7_CROSS_STREAM_GAP_DEPENDENCY_DEDUPLICATION_AND_ARCHITECTURE_CLOSURE_GRAPH.md` | `7345f48fa6662b14a9e39127057180feb207ec52` | 235 | 0 | Zero-token scan |
+| `NORYX7_CROSS_WORKSTREAM_DEPENDENCY_AND_CANONICAL_OWNERSHIP_RECONCILIATION.md` | `dd9f6bc233d08683bd5d138b51b50068f069f519` | 288 | 0 | Zero-token scan |
+| `NORYX7_SINGLE_CYCLE_W01_W12_END_TO_END_ARCHITECTURE_RECONCILIATION.md` | `1bb1b060c5f6bf8f0f202702ebc7e6ef53b3810d` | 141 | 0 | Zero-token scan |
+| `NORYX7_UNIFIED_COGNITIVE_DECISION_ACTION_LIFECYCLE_AND_CROSS_PLANE_CONFORMANCE_ARCHITECTURE.md` | `d3af92ff20145509f25ec7cdb35901e7fd11a17f` | 322 | 0 | Zero-token scan |
+| `NORYX7_SOURCE_LEVEL_AUTHORITY_STATE_AND_EFFECT_CONFLICT_RECONCILIATION.md` | `a938555840fa5717d4c927bacf407ae8178f7809` | 188 | 0 | Zero-token scan |
+| `NORYX7_CANONICAL_CROSS_PLANE_OPERATION_PROTOCOL_AND_CONTRACT_UNIFICATION_ARCHITECTURE.md` | `53fec96a033547b5a95671a5df4ac93bc09e7fe1` | 256 | 12 | All 12 occurrences already present in the earlier occurrence table (lines 208–219); no new rows |
+| `NORYX7_CANONICAL_OPERATION_IDENTITY_RETRY_TIMEOUT_AND_COMMIT_RECONCILIATION_ARCHITECTURE.md` | `bbe29d33856eca2f75e766f373f4b97a8f1fe25c` | 284 | 0 | Zero-token scan |
+| `NORYX7_DISCONNECTED_BY_DEFAULT_NETWORK_PRESENCE_LEASE_AND_EGRESS_ARCHITECTURE.md` | `922031b7e5debff75e8c33fdd52177979f0eda4a` | 215 | 7 | All 7 occurrences already present in the earlier occurrence table (lines 202–208); no new rows |
+
+### Count and deduplication effect
+
+- Additional scan slots: **8**.
+- New literal occurrences added to the cumulative occurrence ledger: **0**.
+- New distinct identifiers added: **0**.
+- Repeated-source check: the 12 protocol-contract rows and 7 network-presence rows were already represented with matching source paths and line numbers. They are confirmations, not additional occurrences.
+- The six zero-token files remain coverage-only observations. Their architectural content has not been semantically certified by this lexical scan.
+- Cumulative scan-slot count: **35** (27 prior slots + 8 in this audit). This is a slot count, not a unique-document count. The previous distinct-path bound must not be increased without reconciling the exact earlier source manifest.
+- The canonical register remains at **234 distinct identifier strings** in the inspected snapshot. The 19 occurrences rechecked in this audit all match identifiers already present in the canonical register; this does not establish semantic deduplication or closure.
+- Semantic SAME_ISSUE determinations remain **0**. Do not merge issues on name similarity alone.
