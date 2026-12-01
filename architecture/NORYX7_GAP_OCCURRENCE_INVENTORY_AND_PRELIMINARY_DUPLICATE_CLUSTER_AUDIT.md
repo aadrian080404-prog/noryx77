@@ -95,3 +95,8 @@ The same issue may have several occurrences and affected streams, but exactly on
 ## 7. Disposition
 
 This is a bounded inventory and preliminary overlap audit, not a completed deduplication. The 234 identifiers are not 234 confirmed unique defects; the 106 numeric decision references are not 106 accepted ADRs. B105/B106 remain consolidation candidates. No issue is marked closed by this report. W01–W12 remain **PARTIAL**. No source code, tests, workflows, dependencies or deployment are changed.
+
+
+## 2026-12-01 — Register-level full occurrence extraction
+
+The new [Canonical Gap Register Occurrence Ledger](NORYX7_CANONICAL_GAP_REGISTER_OCCURRENCE_LEDGER.md) scans every line of the canonical system-wide gap register at blob `c683815bbf77462d624c4a705bb56d07884df1ca`. It preserves **234 token occurrences across 234 distinct identifier strings**, with register line, nearest preceding section heading and same-line W01–W12 tags where explicitly present. This is a complete extraction of the canonical register at that blob, but **not** a complete cross-document corpus inventory and not semantic deduplication. No SAME_ISSUE classification or unique canonical defect count is asserted; all dispositions remain PENDING.
