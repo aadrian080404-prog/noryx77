@@ -431,3 +431,7 @@ The bounded cross-document GAP occurrence ledger now includes a second extractio
 ## Cross-document extraction — third-wave refresh (2026-12-01)
 
 The linked ledger now covers **27 bounded architecture documents**, **171 literal GAP-token occurrences** and **143 distinct identifiers**. The latest wave adds four documents and 43 previously unobserved identifiers; all 43 match entries in the canonical register snapshot. Coverage is still not exhaustive across the 93 PR paths, and no semantic deduplication or workstream closure is claimed. W01–W12 remain PARTIAL.
+
+## Counting correction — cross-document scan coverage
+
+The ledger currently represents 27 document-scan slots across three waves, not 27 proven unique files. Three overlaps between the initial occurrence-bearing source set and the second wave are confirmed; the initial 16-file manifest also included zero-token documents whose identities are not enumerated in the occurrence table. The unique-document count is therefore bounded at **20–24 pending manifest reconciliation**. The stable extraction totals are **171 token occurrences / 143 distinct identifiers**. Semantic dedup remains incomplete.
