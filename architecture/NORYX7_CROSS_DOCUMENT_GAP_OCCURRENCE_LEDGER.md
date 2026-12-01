@@ -107,4 +107,4 @@ Expand the extraction to every remaining in-scope architecture path, preserve or
 
 ## Status guardrails
 
-The ledger is a traceability artifact, not proof that any capability exists or is operational. All W01–W12 remain PARTIAL. The 234 identifiers in the canonical register and the [object Set] identifiers here are not counts of confirmed unique defects. No implementation, tests, workflows, dependencies or deployment are changed by this ledger.
+The ledger is a traceability artifact, not proof that any capability exists or is operational. All W01–W12 remain PARTIAL. The 234 identifiers in the canonical register and the 70 identifiers here are not counts of confirmed unique defects. No implementation, tests, workflows, dependencies or deployment are changed by this ledger.
