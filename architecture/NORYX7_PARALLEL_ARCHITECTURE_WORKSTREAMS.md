@@ -985,3 +985,7 @@ The linked cross-document ledger now covers two bounded waves: 23 architecture d
 ## Cross-document extraction — third-wave refresh (2026-12-01)
 
 Current bounded ledger coverage: **27 documents / 171 token occurrences / 143 distinct identifiers**. The latest four-document wave contributes 43 new identifiers, all present in the canonical register snapshot. This is literal occurrence reconciliation only; semantic SAME_ISSUE classification remains zero. Continue remaining document extraction and owner/dependency/proof mapping; W01–W12 remain PARTIAL.
+
+## Counting correction — cross-document scan coverage
+
+Treat 27 as document-scan slots, not a confirmed distinct-file count. The initial 16-file scan included zero-token sources that are not listed in the occurrence table; 3 overlaps with the second wave are confirmed. Exact distinct source-file coverage remains bounded at **20–24 pending full manifest reconciliation**. The canonical token totals remain 171 occurrences and 143 distinct identifiers; this is not a unique-defect count.
