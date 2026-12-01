@@ -227,3 +227,8 @@ This reconciliation layer is ready for use only when:
 This document defines the method and candidate clusters. It does **not** claim that the full historical gap corpus has been exhaustively enumerated, deduplicated or counted. The next architecture-only pass must parse every gap ID from all in-scope documents, preserve occurrence provenance, compare semantic acceptance tests, build the normalized issue table and validate the dependency graph. Only then can unique counts and critical-path completion percentages be reported.
 
 The current W01–W12 stream statuses remain **PARTIAL**. Integration, comprehensive tests, fault injection and operational assurance remain later phases after architecture decisions and explicit freeze approval.
+
+
+## 2026-12-01 — Bounded occurrence inventory checkpoint
+
+The [Gap Occurrence Inventory and Preliminary Duplicate-Cluster Audit](NORYX7_GAP_OCCURRENCE_INVENTORY_AND_PRELIMINARY_DUPLICATE_CLUSTER_AUDIT.md) records a bounded scan of all 90 architecture paths changed in PR #212 at HEAD `094a995a66a6e7a6a6c1edc18c459df140344f74`. The canonical gap register contains 234 distinct `GAP-...` tokens; this is not a normalized issue count. The decision backlog references B01–B106, with B105/B106 explicitly only consolidation candidates for ADR-B70 and ADR-B72/B78. Eight candidate overlap clusters have been identified but not deduplicated. This does not satisfy the full-corpus occurrence-table acceptance criterion: every occurrence still needs source section/line, blob SHA, invariant, trigger, authority/data boundary, consequence, owner and closure proof. No unique canonical issue count or closure percentage is asserted.
