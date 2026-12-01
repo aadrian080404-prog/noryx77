@@ -981,3 +981,7 @@ The cross-document occurrence ledger indexes 70 GAP-token occurrences from 16 se
 ## Cross-document occurrence ledger refresh — 2026-12-01
 
 The linked cross-document ledger now covers two bounded waves: 23 architecture documents, 128 literal GAP-token occurrences and 100 distinct identifiers. The second wave adds 7 source documents, 58 occurrences and 30 identifiers beyond the initial 16-document set; all 58 are present in the canonical register snapshot. This is not exhaustive of the remaining architecture paths, and 0 semantic SAME_ISSUE determinations have been made. Repeated identifiers are references, not proof of duplicate defects. W01–W12 remain PARTIAL.
+
+## Cross-document extraction — third-wave refresh (2026-12-01)
+
+Current bounded ledger coverage: **27 documents / 171 token occurrences / 143 distinct identifiers**. The latest four-document wave contributes 43 new identifiers, all present in the canonical register snapshot. This is literal occurrence reconciliation only; semantic SAME_ISSUE classification remains zero. Continue remaining document extraction and owner/dependency/proof mapping; W01–W12 remain PARTIAL.
