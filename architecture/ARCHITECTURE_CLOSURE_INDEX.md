@@ -419,3 +419,7 @@ Newly sharpened gates: (1) offline outbox records must survive ambiguous post-di
 ## 2026-12-01 — Occurrence ledger dependency
 
 The [Canonical Gap Register Occurrence Ledger](NORYX7_CANONICAL_GAP_REGISTER_OCCURRENCE_LEDGER.md) now records all 234 gap-token occurrences in the canonical register, preserving source line and nearest section heading. This is register-level extraction only; cross-document source occurrences, semantic relation classification and canonical issue assignment remain open. No workstream status is upgraded.
+
+## 2026-12-01 — Bounded cross-document occurrence ledger
+
+Added [NORYX7_CROSS_DOCUMENT_GAP_OCCURRENCE_LEDGER.md](NORYX7_CROSS_DOCUMENT_GAP_OCCURRENCE_LEDGER.md), a source-indexed literal extraction from 16 high-priority documents: 70 GAP-token occurrences across 70 distinct identifiers, with file, line, nearest section and same-line stream tags where present. This is a bounded set, not all 92 changed paths; zero semantic SAME_ISSUE determinations have been made. No normalized defect count or workstream closure is claimed.
