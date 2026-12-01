@@ -968,3 +968,8 @@ The [Ingress × Action-Class Lifecycle Conformance Matrix](NORYX7_INGRESS_ACTION
 ## Cross-workstream gap occurrence inventory — 2026-12-01
 
 The [Gap Occurrence Inventory and Preliminary Duplicate-Cluster Audit](NORYX7_GAP_OCCURRENCE_INVENTORY_AND_PRELIMINARY_DUPLICATE_CLUSTER_AUDIT.md) provides the next shared reconciliation layer for W01–W12. It scans the 90 architecture paths changed in PR #212, counts 234 distinct gap identifier tokens in the governing gap register and records eight candidate overlap clusters. The clusters deliberately distinguish duplicates from parent/child decomposition, shared prerequisites and intersecting scopes. W01/W02 ingress identity, W02/W03/W05 effect idempotency, W03/W08 offline commit, W03/W06 memory/evidence admission, W08/W09 egress, W03/W09 audit custody, W06/W07 verification and W09/W11 release assurance all receive explicit cross-stream ownership and future closure proofs. No gap is closed by lexical matching; W01–W12 remain PARTIAL.
+
+
+## 2026-12-01 — Register occurrence extraction checkpoint
+
+Added `NORYX7_CANONICAL_GAP_REGISTER_OCCURRENCE_LEDGER.md`, a literal scan of the canonical gap register (blob `c683815bbf77462d624c4a705bb56d07884df1ca`): 234 token occurrences, 234 distinct identifiers, with source line/section and same-line stream tags where present. It does not claim semantic deduplication, canonical defect count or cross-document corpus completeness. All rows remain PENDING.
