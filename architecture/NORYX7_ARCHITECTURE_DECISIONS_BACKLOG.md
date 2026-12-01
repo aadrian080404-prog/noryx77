@@ -1034,3 +1034,10 @@ Added [Unified Cognitive–Decision–Action Lifecycle and Cross-Plane Conforman
 ## 2026-12-01 — Capability conformance ADR package
 
 Added [Capability Ownership, Interface, Dependency and Closure Conformance Architecture](NORYX7_CAPABILITY_OWNERSHIP_INTERFACE_DEPENDENCY_AND_CLOSURE_CONFORMANCE_ARCHITECTURE.md) and proposed ADR-CAP-001–010: canonical capability record; single logical owner and overlap taxonomy; typed dependency graph/cycle policy; language-neutral schema and conformance vectors; ingress parity/principal binding; authority and receipt separation; evidence-level closure gates; specialist qualification/revocation; retirement/migration compatibility; and architecture-completion packet/integration authorization. All remain OPEN pending named owners, explicit decisions, populated inventory and evidence-backed acceptance.
+
+
+## 2026-12-01 — Decision identifier normalization and alias control
+
+The bounded inventory in [Gap Occurrence Inventory and Preliminary Duplicate-Cluster Audit](NORYX7_GAP_OCCURRENCE_INVENTORY_AND_PRELIMINARY_DUPLICATE_CLUSTER_AUDIT.md) confirms that the backlog references numeric slots B01–B106. The canonical independent decision range remains ADR-B01–B104. B105 and B106 are not additional independent decision authorities: B105 is a consolidation candidate under ADR-B70; B106 is a consolidation candidate under ADR-B72 and ADR-B78. Keep their references as historical aliases/proposals until an owner-reviewed disposition reconciles scope and acceptance evidence. Do not assign new numbers or create parallel ADRs.
+
+Normalize shorthand references B56/B62 to canonical ADR-B56/ADR-B62 in future edits. This is a spelling/traceability rule, not a decision change. The 234 GAP tokens counted in the canonical gap register are occurrences/identifiers, not a normalized defect count. All decisions remain open unless this backlog records an explicit approved disposition; W01–W12 remain PARTIAL.
