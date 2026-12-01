@@ -1067,3 +1067,8 @@ The new conformance matrix binds existing gap families; it does not create a dup
 7. failure injection and exact-final-commit CI/release evidence.
 
 No ingress/action pair inherits a PASS from another pair. A read-only local path does not authorize an external read; an external read does not authorize a write; a simulation receipt does not prove a real-world effect; a provider response does not prove settlement; a local commit does not prove federated commit. Missing evidence leaves the pair PARTIAL/BLOCKED. Existing authority, ingress parity, effect/idempotency, offline continuity, network lease, verification, release and W12 ledger/impact gap families remain OPEN. W01–W12 remain PARTIAL.
+
+
+## 2026-12-01 — Bounded gap occurrence inventory and overlap audit
+
+See [Gap Occurrence Inventory and Preliminary Duplicate-Cluster Audit](NORYX7_GAP_OCCURRENCE_INVENTORY_AND_PRELIMINARY_DUPLICATE_CLUSTER_AUDIT.md). At PR #212 source HEAD `094a995a66a6e7a6a6c1edc18c459df140344f74`, the 90 changed architecture paths were enumerated and content-scanned. The canonical register contains 234 distinct `GAP-...` identifier tokens; this is a token count, not a count of normalized defects. Eight candidate overlap clusters are identified for ingress identity, external effect/idempotency, offline outbox, memory custody, egress, audit/key custody, verification/evaluation and release assurance. No candidate is auto-merged; each requires invariant, trigger, authority/data boundary, consequence and closure-proof equivalence. B105/B106 remain consolidation candidates (B105→B70; B106→B72/B78), not independent ADRs. W01–W12 remain PARTIAL.
