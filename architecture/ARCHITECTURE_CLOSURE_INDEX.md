@@ -414,3 +414,8 @@ Newly sharpened gates: (1) offline outbox records must survive ambiguous post-di
 ## 2026-12-01 — Gap occurrence inventory checkpoint
 
 [Gap Occurrence Inventory and Preliminary Duplicate-Cluster Audit](NORYX7_GAP_OCCURRENCE_INVENTORY_AND_PRELIMINARY_DUPLICATE_CLUSTER_AUDIT.md) records the bounded scan of the 90 PR #212 architecture paths at HEAD `094a995a66a6e7a6a6c1edc18c459df140344f74`. It counts 234 distinct `GAP-...` tokens in the canonical gap register and B01–B106 references in the backlog, while distinguishing B105/B106 as consolidation candidates rather than independent ADRs. Eight candidate overlap clusters are listed for controlled semantic reconciliation. This is not a complete historical-corpus deduplication and reports no canonical issue total or closure percentage. W01–W12 remain PARTIAL.
+
+
+## 2026-12-01 — Occurrence ledger dependency
+
+The [Canonical Gap Register Occurrence Ledger](NORYX7_CANONICAL_GAP_REGISTER_OCCURRENCE_LEDGER.md) now records all 234 gap-token occurrences in the canonical register, preserving source line and nearest section heading. This is register-level extraction only; cross-document source occurrences, semantic relation classification and canonical issue assignment remain open. No workstream status is upgraded.
