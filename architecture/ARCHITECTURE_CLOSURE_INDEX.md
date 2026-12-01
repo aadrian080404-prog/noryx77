@@ -409,3 +409,8 @@ Newly sharpened gates: (1) offline outbox records must survive ambiguous post-di
 ## 2026-12-01 — Ingress × action-class lifecycle conformance
 
 [Ingress × Action-Class Lifecycle Conformance Matrix](NORYX7_INGRESS_ACTION_CLASS_LIFECYCLE_CONFORMANCE_MATRIX.md) binds the canonical S00–S13 lifecycle to hosted web/API, gateway, JARVIS, Browser/device, offline, internal agent/tool/provider and polyglot ingress classes. It defines ten action classes from local reads through irreversible effects, data movement, agent delegation, simulation, privileged device/network actions and financial/governance operations. Every ingress/action pair remains unavailable for privileged production use until its own principal, authority, effect, verification, commit, recovery and release evidence packet is satisfied. W01–W12 remain PARTIAL; no ADR accepted or implementation claimed.
+
+
+## 2026-12-01 — Gap occurrence inventory checkpoint
+
+[Gap Occurrence Inventory and Preliminary Duplicate-Cluster Audit](NORYX7_GAP_OCCURRENCE_INVENTORY_AND_PRELIMINARY_DUPLICATE_CLUSTER_AUDIT.md) records the bounded scan of the 90 PR #212 architecture paths at HEAD `094a995a66a6e7a6a6c1edc18c459df140344f74`. It counts 234 distinct `GAP-...` tokens in the canonical gap register and B01–B106 references in the backlog, while distinguishing B105/B106 as consolidation candidates rather than independent ADRs. Eight candidate overlap clusters are listed for controlled semantic reconciliation. This is not a complete historical-corpus deduplication and reports no canonical issue total or closure percentage. W01–W12 remain PARTIAL.
