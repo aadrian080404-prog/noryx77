@@ -356,3 +356,8 @@ This wave targets composition-root/authority topology, cross-plane degraded-mode
 ### Interpretation
 
 The cumulative **143** distinct IDs are only literal identifiers in a bounded document set. Similar themes are not automatically duplicates: the composition-root issue, authority/state ownership, recovery fencing, knowledge merge and evidence admission can share prerequisites while retaining separate triggers and closure proofs. The register match is lexical only; it does not certify canonical issue ownership or semantic completeness. Continue extraction against remaining PR architecture files before global deduplication.
+
+
+## Counting correction — document overlap across extraction waves
+
+The wave labels above count **scan slots**, not proven unique source documents. The initial 16-document scan included documents with zero GAP tokens, so its complete source roster cannot be reconstructed from occurrence rows alone. The second wave fetched 7 documents, 3 of which are confirmed to overlap with source documents represented in the initial occurrence table; the third wave fetched 4 more documents. Therefore the accurate aggregate is **27 document-scan slots**, with **at least 20 and at most 24 distinct source documents** pending exact reconciliation against the full initial 16-file manifest. The token counts remain unchanged: **171 occurrences / 143 distinct identifiers**. Do not describe 27 as a confirmed unique-document count.
