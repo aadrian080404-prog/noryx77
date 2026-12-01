@@ -1081,3 +1081,7 @@ A bounded extraction from 16 priority architecture documents is recorded in `NOR
 ## Cross-document extraction update — 2026-12-01
 
 The cross-document ledger has expanded from 16 to 23 bounded architecture documents. Across both waves it records 128 literal GAP-token occurrences and 100 distinct identifiers; the second wave contributes 58 occurrences, of which 30 identifiers were not observed in the first wave. All second-wave identifiers match tokens in this canonical register snapshot; no orphan IDs were found in that wave. This does not establish semantic uniqueness, and no IDs are merged or removed. Remaining architecture paths are not yet exhaustively scanned; W01–W12 remain PARTIAL.
+
+## Cross-document extraction — third-wave refresh (2026-12-01)
+
+The linked cross-document ledger now contains 27 bounded documents, 171 GAP-token occurrences and 143 distinct identifiers. A four-document third wave contributed 43 newly observed IDs, all already represented in this register snapshot. This does not imply 143 unique defects, semantic deduplication, or exhaustive PR coverage. No register IDs were merged or deleted. W01–W12 remain PARTIAL.
