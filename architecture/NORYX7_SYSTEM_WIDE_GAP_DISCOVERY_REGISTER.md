@@ -1085,3 +1085,7 @@ The cross-document ledger has expanded from 16 to 23 bounded architecture docume
 ## Cross-document extraction — third-wave refresh (2026-12-01)
 
 The linked cross-document ledger now contains 27 bounded documents, 171 GAP-token occurrences and 143 distinct identifiers. A four-document third wave contributed 43 newly observed IDs, all already represented in this register snapshot. This does not imply 143 unique defects, semantic deduplication, or exhaustive PR coverage. No register IDs were merged or deleted. W01–W12 remain PARTIAL.
+
+## Counting correction — cross-document scan coverage
+
+The three extraction waves total 27 document-scan slots, but not 27 proven unique files. Because the initial 16-file manifest included zero-token documents not enumerated in the occurrence table, and three second-wave overlaps are confirmed, distinct-file coverage is currently bounded at 20–24 pending exact manifest reconciliation. Token totals remain 171 occurrences and 143 distinct identifiers; semantic dedup is not complete.
