@@ -1052,3 +1052,18 @@ Refine existing gap clusters; do not create duplicate ADR authorities.
 5. **Evidence/test adequacy** — inspected tests do not exercise ambiguous post-effect provider failures or cross-execution context hydration. Acceptance: explicit failure-injection tests and independent proof artifacts; tests must run at the exact final commit before any pass claim. Owners W02/W03/W05/W06/W09.
 
 These are source-backed refinements of existing gap families, not new ADRs. W01–W12 remain PARTIAL.
+
+
+## 2026-12-01 — Ingress × action-class conformance gates
+
+The new conformance matrix binds existing gap families; it does not create a duplicate ADR series or declare historical gaps deduplicated. A conformance unit is the tuple (ingress, action class, policy profile, runtime composition, receipt chain). Required acceptance evidence includes:
+
+1. authenticated principal/actor/session mapping and revocation for the exact ingress;
+2. canonical envelope and stable operation identity with unique attempt identity;
+3. policy decision, attenuated delegation, human/domain approval and resource/network lease where applicable;
+4. dispatch attempt plus issuer-authenticated effect receipt or explicit UNKNOWN_OUTCOME;
+5. independent semantic/domain verification and authoritative commit receipt;
+6. durable recovery, memory/learning admission, retention/deletion and remote-sync evidence;
+7. failure injection and exact-final-commit CI/release evidence.
+
+No ingress/action pair inherits a PASS from another pair. A read-only local path does not authorize an external read; an external read does not authorize a write; a simulation receipt does not prove a real-world effect; a provider response does not prove settlement; a local commit does not prove federated commit. Missing evidence leaves the pair PARTIAL/BLOCKED. Existing authority, ingress parity, effect/idempotency, offline continuity, network lease, verification, release and W12 ledger/impact gap families remain OPEN. W01–W12 remain PARTIAL.
