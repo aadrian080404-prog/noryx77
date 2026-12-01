@@ -1072,3 +1072,8 @@ No ingress/action pair inherits a PASS from another pair. A read-only local path
 ## 2026-12-01 — Bounded gap occurrence inventory and overlap audit
 
 See [Gap Occurrence Inventory and Preliminary Duplicate-Cluster Audit](NORYX7_GAP_OCCURRENCE_INVENTORY_AND_PRELIMINARY_DUPLICATE_CLUSTER_AUDIT.md). At PR #212 source HEAD `094a995a66a6e7a6a6c1edc18c459df140344f74`, the 90 changed architecture paths were enumerated and content-scanned. The canonical register contains 234 distinct `GAP-...` identifier tokens; this is a token count, not a count of normalized defects. Eight candidate overlap clusters are identified for ingress identity, external effect/idempotency, offline outbox, memory custody, egress, audit/key custody, verification/evaluation and release assurance. No candidate is auto-merged; each requires invariant, trigger, authority/data boundary, consequence and closure-proof equivalence. B105/B106 remain consolidation candidates (B105→B70; B106→B72/B78), not independent ADRs. W01–W12 remain PARTIAL.
+
+
+## 2026-12-01 — Cross-document occurrence inventory
+
+A bounded extraction from 16 priority architecture documents is recorded in `NORYX7_CROSS_DOCUMENT_GAP_OCCURRENCE_LEDGER.md`: 70 token occurrences, 70 distinct identifier strings, no repeated identical IDs within this selected set. This does not imply semantic uniqueness and is not an exhaustive scan of the PR corpus.
