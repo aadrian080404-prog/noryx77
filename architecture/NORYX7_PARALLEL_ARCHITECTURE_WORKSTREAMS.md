@@ -973,3 +973,7 @@ The [Gap Occurrence Inventory and Preliminary Duplicate-Cluster Audit](NORYX7_GA
 ## 2026-12-01 — Register occurrence extraction checkpoint
 
 Added `NORYX7_CANONICAL_GAP_REGISTER_OCCURRENCE_LEDGER.md`, a literal scan of the canonical gap register (blob `c683815bbf77462d624c4a705bb56d07884df1ca`): 234 token occurrences, 234 distinct identifiers, with source line/section and same-line stream tags where present. It does not claim semantic deduplication, canonical defect count or cross-document corpus completeness. All rows remain PENDING.
+
+## 2026-12-01 — Cross-document inventory checkpoint
+
+The cross-document occurrence ledger indexes 70 GAP-token occurrences from 16 selected architecture documents. It records source paths/lines and nearest section headings; semantic deduplication and full-corpus coverage remain pending. The 70 identifiers are not 70 confirmed unique defects.
