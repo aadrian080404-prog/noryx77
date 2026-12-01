@@ -1077,3 +1077,7 @@ See [Gap Occurrence Inventory and Preliminary Duplicate-Cluster Audit](NORYX7_GA
 ## 2026-12-01 — Cross-document occurrence inventory
 
 A bounded extraction from 16 priority architecture documents is recorded in `NORYX7_CROSS_DOCUMENT_GAP_OCCURRENCE_LEDGER.md`: 70 token occurrences, 70 distinct identifier strings, no repeated identical IDs within this selected set. This does not imply semantic uniqueness and is not an exhaustive scan of the PR corpus.
+
+## Cross-document extraction update — 2026-12-01
+
+The cross-document ledger has expanded from 16 to 23 bounded architecture documents. Across both waves it records 128 literal GAP-token occurrences and 100 distinct identifiers; the second wave contributes 58 occurrences, of which 30 identifiers were not observed in the first wave. All second-wave identifiers match tokens in this canonical register snapshot; no orphan IDs were found in that wave. This does not establish semantic uniqueness, and no IDs are merged or removed. Remaining architecture paths are not yet exhaustively scanned; W01–W12 remain PARTIAL.
