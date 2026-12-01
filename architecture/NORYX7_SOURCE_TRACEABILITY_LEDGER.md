@@ -1346,3 +1346,8 @@ Recursive tree at this commit: 595 entries / 514 blobs, `truncated=false`. These
 | `core/execution_trace.py` | `19396327126a6e9692c71adbb77417adf4015ca1` | Per-execution in-memory hash chain |
 
 See the current-head convergence document addendum for failure semantics and acceptance gates. These anchors prove source presence/local behavior only. W01–W12 remain PARTIAL.
+
+
+## 2026-12-01 — Ingress/action-class conformance mapping
+
+The new [Ingress × Action-Class Lifecycle Conformance Matrix](NORYX7_INGRESS_ACTION_CLASS_LIFECYCLE_CONFORMANCE_MATRIX.md) consolidates the bounded ingress evidence already mapped in the cross-ingress composition audit with the S00–S13 lifecycle contracts. It does not add source implementation claims. Source anchors remain in the current-head convergence pass, cross-ingress composition/principal parity audit, execution-plane ownership audit, issuer/receipt ownership architecture and disconnected-by-default network architecture. Each source anchor must be revalidated by blob SHA before implementation acceptance. W01–W12 remain PARTIAL.
