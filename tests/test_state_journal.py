@@ -152,3 +152,24 @@ def test_encrypted_journal_fails_closed_without_key_or_with_wrong_key(tmp_path):
 def test_state_journal_requires_cipher_and_key_id_as_a_pair(tmp_path):
     with pytest.raises(ValueError, match="cipher_and_key_id_required_together"):
         StateJournal(str(tmp_path / "invalid.db"), key_id="orphaned-key-id")
+
+
+def test_encrypted_journal_authenticates_commit_metadata(tmp_path):
+    path = str(tmp_path / "metadata-bound.db")
+    key = b"c" * 32
+    journal = StateJournal(
+        path, cipher=AuthenticatedCipher(InMemoryKeyProvider({"journal-key": key})),
+        key_id="journal-key",
+    )
+    StateStore(journal=journal).commit(
+        make_state(), execution_id="bound-exec", task_id="bound-task",
+        verification_valid=True, verification_stage="runtime_result",
+        principal_id="bound-principal", principal_key_fingerprint="9" * 64,
+    )
+    journal._db.execute(
+        "UPDATE state_commits SET principal_id=? WHERE execution_id=?",
+        ("forged-principal", "bound-exec"),
+    )
+    with pytest.raises(RuntimeError, match="identity_binding_failed"):
+        journal.recover()
+    journal.close()
