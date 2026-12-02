@@ -443,3 +443,24 @@ A second provider path, `ProviderRouter.execute()`, also had generic exception-d
 - `NORYX7 Runner Smoke`: **passed**.
 - `NORYX7 Foundation Verification`: still in progress at snapshot time; no success claim.
 - The latest PR head after this code snapshot is documentation-only; the code verified at the stated SHA includes encrypted runtime memory, commit-before-memory ordering, SQLite specialist qualification and the time-bounded egress lease enforced by the platform adapter.
+
+
+
+## 17. W07 / W11 — calibrated-claim boundary and federation vote validation
+
+### W07 — FINCH forecast semantics
+- `Forecast` now explicitly carries `calibration_status="uncalibrated"` and `score_semantics="heuristic_severity_mean_not_probability"`.
+- The existing severity-mean output is therefore identified as a bounded heuristic score, not a statistically calibrated probability or validated real-world forecast.
+- Added a regression assertion to `core/test_finch.py`.
+- Still open: trusted historical datasets, train/validation separation, calibration curves, baseline comparisons, drift monitoring, uncertainty intervals and independent validation. No MIRROR WORLD calibration is claimed.
+
+### W11 — fixed-epoch majority quorum primitive
+- Added `core/federation_quorum.py` with member-bound `NodeVote` records, proposal digest binding, fixed membership epoch, caller-supplied signature verification, duplicate-vote rejection and a strict majority threshold.
+- Three or more distinct members are required. For a three-node membership, two matching valid votes are required; split or insufficient votes return `no_quorum`, never implicit approval.
+- Votes from nonmembers, duplicate nodes, stale epochs, mismatched proposal digests and invalid signatures fail closed.
+- Added `core/test_federation_quorum.py` for approval, rejection, split votes, replay/membership mismatch and signature failure.
+- Limits: this is a local vote-validation primitive only. It does not provide authenticated transport, distributed membership changes, durable vote storage, Byzantine fault-tolerant consensus, quorum reconfiguration, partition recovery or payload replication. Do not treat it as a completed federation layer.
+
+### Current verification boundary
+- The last fully observed passing code snapshot remains `a5f2fd3cd0c85a183e2b98af9962f5e4e6e6bfd9` with 827 tests in both test and Core Verification workflows.
+- The FINCH and federation-quorum additions are newer than that snapshot and require a fresh completed CI run before they can be called verified.
