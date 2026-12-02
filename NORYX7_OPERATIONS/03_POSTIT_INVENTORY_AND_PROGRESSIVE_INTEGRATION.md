@@ -293,7 +293,7 @@ A second provider path, `ProviderRouter.execute()`, also had generic exception-d
 - SQLite stores ciphertext and envelope metadata. The caller-supplied `KeyProvider` remains outside the database; the database does not create, persist, or recover encryption keys.
 - `core/secure_memory.py` exposes the optional path and explicit close lifecycle. Restart recovery is possible only when the caller re-supplies the same valid key ID/key through its key authority.
 - Record IDs and namespace metadata remain visible in SQLite; only serialized memory payloads are encrypted. This is not whole-database metadata confidentiality.
-- Tests were added for restart retrieval, payload plaintext exclusion and rejecting the `:memory:` SQLite mode; they were subsequently included in the full 812-test CI run on current head, which passed.
+- Tests were added for restart retrieval, payload plaintext exclusion and rejecting the `:memory:` SQLite mode. An earlier 812-test CI result applies only to its recorded historical SHA; it is not evidence that these later additions passed.
 
 ### W04 / W10 / W01 — specialist qualification gate
 - New `core/skill_qualification.py` models `proposed → sandboxed → tested → approved → monitored`, with suspension and terminal revocation.
@@ -360,7 +360,8 @@ A second provider path, `ProviderRouter.execute()`, also had generic exception-d
 - Supported states are `prepared`, `dispatched`, `succeeded`, `not_applied`, `indeterminate`, `reconciled_not_applied` and `reconciled_applied`.
 - Reusing an operation ID with a different principal, capability, target or canonical payload is rejected. A dispatched/indeterminate/succeeded operation cannot be blindly dispatched again.
 - `ResilientProviderExecutor` accepts the ledger as an optional dependency and persists the transition before/after provider execution. Generic exceptions are recorded as `indeterminate`; explicit `not_applied` is the only ordinary failure state that permits another attempt.
-- An indeterminate operation can be reconciled only through a configured independent-reconciler callback and a 64-character receipt digest. A reconciled-applied operation is terminal; reconciled-not-applied can resume under the same logical operation identity.
+- An indeterminate or crash-left `dispatched` operation can be reconciled only through a configured independent-reconciler callback and a 64-character receipt digest. This covers a process crash after dispatch but before recording the provider response. A reconciled-applied operation is terminal; reconciled-not-applied can resume under the same logical operation identity.
 - Added `tests/test_provider_operation_ledger.py` for restart persistence, operation-ID conflict, replay fencing, independent reconciliation, executor state recording and safe failover.
+- Authorization is evaluated before the ledger marks an attempt dispatched, so a denied action is not confused with a provider-side `PermissionError`; provider-side permission failures after dispatch are treated as indeterminate effects.
 - Limits: the ledger is optional and is not yet wired into every runtime/provider entrypoint; receipt digests bind evidence references but do not authenticate the external provider; no provider status-query adapter, settlement workflow, double-entry financial ledger, external key management or cross-database atomic transaction is claimed.
 - Tests have been added but have **not** been executed in this cycle. No current-green status is inferred.
