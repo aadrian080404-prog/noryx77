@@ -316,3 +316,8 @@ flowchart TD
 - A downstream document cannot promote a dependency to operational status merely by referencing its contract.
 - Shared prerequisites do not imply that two GAP identifiers are the same issue. Semantic dedup still requires invariant, trigger/failure mode, authority/data boundary, observable consequence and closure-proof equivalence.
 - All W01–W12 remain PARTIAL. The proposed graph is pending source-owner review and ADR disposition.
+
+
+## W01–W12 accountability and acceptance evidence
+
+New cross-stream matrix: [NORYX7_W01_W12_ACCOUNTABILITY_AND_ACCEPTANCE_EVIDENCE_MATRIX.md](NORYX7_W01_W12_ACCOUNTABILITY_AND_ACCEPTANCE_EVIDENCE_MATRIX.md). It binds each stream's primary design owner to upstream contracts, acceptance evidence, producer, independent verifier and non-success condition, and defines twelve bounded acceptance gates. This is a proposal only; W01–W12 remain PARTIAL. No implementation or verification status is promoted.
