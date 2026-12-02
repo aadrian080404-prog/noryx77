@@ -176,3 +176,23 @@ def test_dispatched_operation_can_be_reconciled_after_process_restart(tmp_path):
     reopened.begin_attempt("op-crash", "secondary")
     assert reopened.get("op-crash").attempt_count == 2
     reopened.close()
+
+
+def test_provider_permission_error_after_dispatch_is_indeterminate(tmp_path):
+    ledger = ProviderOperationLedger(str(tmp_path / "operations.sqlite"))
+    calls = []
+    executor = ResilientProviderExecutor(operation_ledger=ledger, max_attempts=2)
+    executor.register(
+        Provider("primary", frozenset({"payment"}), lambda payload: (_ for _ in ()).throw(PermissionError("provider rejected after dispatch")))
+    )
+    executor.register(Provider("secondary", frozenset({"payment"}), lambda payload: calls.append(payload) or "charged"))
+
+    with pytest.raises(ProviderOutcomeIndeterminate) as raised:
+        executor.execute(
+            "payment", {"amount": 125}, principal_id="principal",
+            logical_target="merchant:1", authorize=lambda *_: True, operation_id="permission-effect",
+        )
+    assert raised.value.effect_status == "unknown"
+    assert ledger.get("permission-effect").status == "indeterminate"
+    assert calls == []
+    ledger.close()
