@@ -7,6 +7,7 @@ identity and ActionGate policy checks.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import sqlite3
 from threading import RLock
 from typing import Callable
 import re
@@ -37,10 +38,37 @@ class SkillQualificationRegistry:
         self,
         *,
         authorize_approver: Callable[[str, str, str, str], bool] | None = None,
+        sqlite_path: str | None = None,
     ) -> None:
+        if sqlite_path is not None and (
+            not isinstance(sqlite_path, str) or not sqlite_path.strip() or sqlite_path == ":memory:"
+        ):
+            raise ValueError("durable_skill_qualification_path_required")
         self._authorize_approver = authorize_approver
         self._records: dict[tuple[str, str, str], SkillQualification] = {}
         self._lock = RLock()
+        self._closed = False
+        self._db = None
+        if sqlite_path is not None:
+            self._db = sqlite3.connect(sqlite_path, timeout=30, isolation_level=None, check_same_thread=False)
+            self._db.execute("PRAGMA journal_mode=WAL")
+            self._db.execute("PRAGMA synchronous=FULL")
+            self._db.execute(
+                "CREATE TABLE IF NOT EXISTS skill_qualifications ("
+                "agent_id TEXT NOT NULL, skill_name TEXT NOT NULL, version TEXT NOT NULL, "
+                "status TEXT NOT NULL, evidence_digest TEXT NOT NULL, actor_id TEXT NOT NULL, "
+                "revision INTEGER NOT NULL, PRIMARY KEY(agent_id, skill_name, version))"
+            )
+            for row in self._db.execute(
+                "SELECT agent_id, skill_name, version, status, evidence_digest, actor_id, revision "
+                "FROM skill_qualifications"
+            ):
+                record = SkillQualification(*row)
+                self._records[(record.agent_id, record.skill_name, record.version)] = record
+
+    def _ensure_open(self) -> None:
+        if self._closed:
+            raise RuntimeError("skill_qualification_registry_closed")
 
     @staticmethod
     def _valid_text(value: str, limit: int = 256) -> bool:
@@ -55,9 +83,19 @@ class SkillQualificationRegistry:
             raise ValueError("invalid_skill_qualification_identity")
         key = (agent_id, skill_name, version)
         with self._lock:
+            self._ensure_open()
             if key in self._records:
                 raise ValueError("skill_qualification_already_exists")
             record = SkillQualification(agent_id, skill_name, version, "proposed", "", proposer_id, 1)
+            if self._db is not None:
+                try:
+                    self._db.execute(
+                        "INSERT INTO skill_qualifications VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        (record.agent_id, record.skill_name, record.version, record.status,
+                         record.evidence_digest, record.actor_id, record.revision),
+                    )
+                except sqlite3.IntegrityError as exc:
+                    raise ValueError("skill_qualification_already_exists") from exc
             self._records[key] = record
             return record
 
@@ -107,6 +145,7 @@ class SkillQualificationRegistry:
 
         key = (agent_id, skill_name, version)
         with self._lock:
+            self._ensure_open()
             current = self._records.get(key)
             if current is None:
                 raise KeyError("skill_qualification_not_found")
@@ -116,14 +155,44 @@ class SkillQualificationRegistry:
                 agent_id, skill_name, version, new_status,
                 evidence_digest, actor_id, current.revision + 1,
             )
+            if self._db is not None:
+                self._db.execute("BEGIN IMMEDIATE")
+                try:
+                    cursor = self._db.execute(
+                        "UPDATE skill_qualifications SET status=?, evidence_digest=?, actor_id=?, revision=? "
+                        "WHERE agent_id=? AND skill_name=? AND version=? AND status=? AND revision=?",
+                        (updated.status, updated.evidence_digest, updated.actor_id, updated.revision,
+                         agent_id, skill_name, version, expected_status, current.revision),
+                    )
+                    if cursor.rowcount != 1:
+                        raise RuntimeError("skill_qualification_persistent_state_conflict")
+                    self._db.execute("COMMIT")
+                except Exception:
+                    self._db.execute("ROLLBACK")
+                    raise
             self._records[key] = updated
             return updated
 
     def get(self, agent_id: str, skill_name: str, version: str) -> SkillQualification | None:
         with self._lock:
+            self._ensure_open()
             return self._records.get((agent_id, skill_name, version))
 
     def is_eligible(self, agent_id: str, skill_name: str, version: str = "1") -> bool:
         record = self.get(agent_id, skill_name, version)
         return record is not None and record.status in {"approved", "monitored"}
 
+
+    def close(self) -> None:
+        """Close the optional durable qualification registry."""
+        with self._lock:
+            if self._db is not None and not self._closed:
+                self._db.close()
+            self._closed = True
+
+    def __enter__(self) -> "SkillQualificationRegistry":
+        self._ensure_open()
+        return self
+
+    def __exit__(self, exc_type, exc, traceback) -> None:
+        self.close()
