@@ -378,3 +378,31 @@ A second provider path, `ProviderRouter.execute()`, also had generic exception-d
 - `NORYX7 Foundation Verification`: **pending**; no pass is claimed.
 - The 820-test run includes the provider operation ledger tests added in this cycle, including restart recovery, operation-ID conflict, replay fencing, independent reconciliation, failover gating and provider-side permission-error classification.
 - These results apply only to the stated head. They do not prove that the optional ledger is wired into all production entrypoints, that external provider idempotency is honored, or that W12 settlement/double-entry accounting is complete.
+
+
+
+## 13. W01–W04 / W06 / W10 — persistent qualification and commit-before-memory integration
+
+### W03 / W06 — memory follows verified commit
+- `NORYXRuntime` now accepts an explicitly configured encrypted persistent memory backend through `memory_store_path`, `memory_store_cipher` and `memory_store_key_id`. If a path is supplied without a cipher and key ID, initialization fails closed. The default remains the in-memory `MemoryStore` for compatibility.
+- `EncryptedMemoryStore` now exposes the runtime's `put/get/list/delete/len` memory contract, binds reads to `execution_id`, and can use a constructor-bound key ID so runtime writes do not bypass encryption.
+- Removed pre-commit memory writes from `Hypersynth.run`. `NORYXRuntime.run_hypersynth` now persists memory only after `StateStore.commit` and the orchestration transition to `COMMITTED` succeed. Offline execution follows the same order inside its commit callback.
+- If memory persistence fails after a valid state commit, the state commit remains authoritative; the runtime records `memory_post_commit_persistence_failure` and returns `memory_persisted=false`. Memory failure cannot retroactively invalidate or silently erase an already durable state commit.
+- Added `core/test_runtime_memory.py` for encrypted runtime persistence/restart, execution isolation, required key material and an assertion that memory writes observe an already committed state.
+
+### W01 / W04 / W10 — durable specialist qualification
+- `SkillQualificationRegistry` now optionally persists its lifecycle in SQLite WAL with `synchronous=FULL`; default in-memory behavior remains compatible.
+- State transitions use a persistent compare-and-swap on both expected status and revision. A stale writer cannot overwrite a concurrent transition.
+- Eligibility reads refresh the durable record, so a separate registry instance observes suspension/revocation rather than continuing to rely on stale process-local state.
+- Added tests for restart recovery, revision preservation, stale transitions and cross-instance suspension visibility.
+- Limits: SQLite persistence is not a distributed consensus protocol; approval callbacks remain caller-supplied; reviewer evidence digests are not signed attestations; no KMS/HSM, cross-node authority or hardware-rooted identity is claimed.
+
+### W02 / W03 / W06 — cycle invariant
+- Runtime state commit is the authoritative boundary for the completed result. Memory persistence is a subsequent effect and cannot precede the commit.
+- This is not a single atomic transaction across state journal and memory database. A crash between state commit and memory write may leave a committed result without its memory projection; recovery must treat the state journal as authoritative and memory as rebuildable derived state.
+- W05/W12 provider ledger remains optional and not yet injected into every canonical runtime entrypoint.
+- W07 calibrated simulation, W08 OS/network enforcement, W09 external key custody and runtime egress enforcement, and W11 federated quorum/payload durability remain open. No implementation claim is added for those boundaries.
+
+### Verification status for this cycle
+- Code changes on this cycle triggered a fresh CI run at the current branch head. The test, Core Verification, JARVIS Polyglot and Source Secrecy jobs were still in progress at the time this note was written; Runner Smoke had completed successfully; Foundation Verification was pending.
+- No new passing test count is claimed until the full workflow has completed.
