@@ -74,8 +74,6 @@ class EncryptedMemoryStoreTests(unittest.TestCase):
             self.store.put(MemoryItem("m3", 3), key_id="memory-key")
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
     def test_sqlite_backend_survives_store_restart_with_external_key(self):
@@ -129,3 +127,7 @@ if __name__ == "__main__":
                 AuthenticatedCipher(InMemoryKeyProvider({"memory-key": b"r" * 32})),
                 sqlite_path=":memory:",
             )
+
+
+if __name__ == "__main__":
+    unittest.main()
