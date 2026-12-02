@@ -176,7 +176,20 @@ class SkillQualificationRegistry:
     def get(self, agent_id: str, skill_name: str, version: str) -> SkillQualification | None:
         with self._lock:
             self._ensure_open()
-            return self._records.get((agent_id, skill_name, version))
+            key = (agent_id, skill_name, version)
+            if self._db is not None:
+                row = self._db.execute(
+                    "SELECT agent_id, skill_name, version, status, evidence_digest, actor_id, revision "
+                    "FROM skill_qualifications WHERE agent_id=? AND skill_name=? AND version=?",
+                    key,
+                ).fetchone()
+                if row is None:
+                    self._records.pop(key, None)
+                    return None
+                record = SkillQualification(*row)
+                self._records[key] = record
+                return record
+            return self._records.get(key)
 
     def is_eligible(self, agent_id: str, skill_name: str, version: str = "1") -> bool:
         record = self.get(agent_id, skill_name, version)
