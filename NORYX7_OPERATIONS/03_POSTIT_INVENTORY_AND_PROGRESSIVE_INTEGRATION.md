@@ -57,7 +57,7 @@ Each Post-it should ultimately be split to the smallest independently testable c
 | Post-it | Snapshot evidence | State | Next action |
 |---|---|---|---|
 | W03-01 Working memory | `core/memory.py`: bounded in-process store with execution isolation | PARTIAL | Define lifecycle, eviction, process-restart expectations and tenant/principal isolation. |
-| W03-02 Encrypted memory persistence | `core/secure_memory.py` wraps `EncryptedRecordStore`, whose current backing map is in-process; `InMemoryKeyProvider` is test-only | PARTIAL | Add durable ciphertext backend only with externally managed stable keys, then prove restart recovery and rotation. |
+| W03-02 Encrypted memory persistence | `core/secure_memory.py` can now use an optional file-backed SQLite ciphertext store with WAL/FULL durability; caller supplies the key provider and key ID | PARTIAL | Wire this backend into the canonical runtime lifecycle, use an external stable key authority, and test crash/rotation/backup recovery. |
 | W03-03 State journal | `core/state_journal.py`: SQLite WAL/FULL, digest checks and recovery | PARTIAL | Verify crash consistency, protected storage roots, migrations, backup/restore and concurrent writers. |
 | W03-04 Memory-after-commit invariant | State and memory APIs exist; full atomic cross-store guarantee not established | PARTIAL | Define outbox/transaction protocol so unverified or uncommitted results never enter durable memory. |
 | W03-05 External side-effect ledger | No complete shared effect ledger established here | NOT_FOUND / GAP | Introduce operation IDs, idempotency keys, indeterminate status and reconciliation receipts. |
@@ -69,7 +69,7 @@ Each Post-it should ultimately be split to the smallest independently testable c
 | W04-01 Agent identity and skills | `core/agent_fabric.py`, `core/agent_skills.py`, `core/agent_runtime.py` | PARTIAL | Build initial small trusted cohort and verify capability-to-skill-to-authority mapping. |
 | W04-02 Agent mesh routing | `core/agent_mesh.py` now uses thread-safe per-role round-robin among matching agents | PARTIAL | Add health/load-aware selection, leases, fencing, concurrency and auditable scheduling policy. |
 | W04-03 Task assignment | `core/coordination.py` retains every plan step while limiting the distinct agent pool | PARTIAL | Add DAG dependency readiness, bounded parallel execution, leases, fencing and cancellation. |
-| W04-04 Native AgentFabric dispatch | `core/agent_fabric.py` validates skill/trust/principal and now round-robins eligible agents | PARTIAL | Add health/load-aware policy, result aggregation and independent verification. |
+| W04-04 Native AgentFabric dispatch | `core/agent_fabric.py` can optionally require an approved/monitored qualification record for the explicitly requested skill before dispatch | PARTIAL | Persist qualification decisions, bind approvals to signed reviewer attestations, and connect the gate to production authority. |
 | W04-05 Skill qualification | Registry supports declarative skill registration; default handler is a no-op | PARTIAL | Separate declared, implemented, tested, benchmarked and authorized skill states. |
 | W04-06 Agent scaling | Capacity constants allow large bounds; capacity is not demonstrated concurrency | NOT VERIFIED | Benchmark 2 → 4 → 8 → 16 → 32 agents before 90/250/1000 scale claims. |
 
@@ -114,7 +114,7 @@ Each Post-it should ultimately be split to the smallest independently testable c
 
 | Post-it | Snapshot evidence | State | Next action |
 |---|---|---|---|
-| W09-01 Cryptographic primitives | `core/crypto.py`, identity and secure storage | PARTIAL | Audit key source, rotation, revocation, zeroization, backup and hardware-backed options. |
+| W09-01 Cryptographic primitives | `core/crypto.py` plus optional SQLite encrypted-record backing retain key material outside the database; the SQLite backend stores envelope metadata and ciphertext | PARTIAL | Integrate external KMS/HSM, key rotation/revocation, protected DB paths, backup and recovery. |
 | W09-02 Audit and incident path | `core/audit.py`, alerting, observability and security integration | PARTIAL | Test tamper resistance, external anchoring, retention and incident replay. |
 | W09-03 Supply chain | `core/supply_chain.py`, CI workflows | PARTIAL | Verify SBOM, build provenance, signed release artifacts, dependency pinning and approval gates. |
 | W09-04 Cyber range | Synthetic-only bounded simulation exists | PARTIAL | Add repeatable defensive scenarios and regression gates without touching real third-party targets. |
@@ -124,7 +124,7 @@ Each Post-it should ultimately be split to the smallest independently testable c
 
 | Post-it | Snapshot evidence | State | Next action |
 |---|---|---|---|
-| W10-01 Skill registry | `core/agent_skills.py` | PARTIAL | Add capability evidence and versioned skill contracts. |
+| W10-01 Skill registry | `core/agent_skills.py` plus `core/skill_qualification.py` now separate declared skills from evidence-gated qualification states | PARTIAL | Add version-bound signed evidence, durable qualification history and monitored capability benchmarks. |
 | W10-02 Specialist qualification | Agent roles and domain/cyber-range docs exist; no end-to-end qualification authority identified | NOT_FOUND / GAP | Create qualification lifecycle: proposed → sandboxed → tested → approved → monitored → suspended/revoked. |
 | W10-03 Capability acquisition | No verified safe self-expansion loop established | NOT_FOUND / GAP | Require proposal, sandbox, test corpus, independent review, signed approval and rollback before activation. |
 
@@ -284,3 +284,29 @@ A second provider path, `ProviderRouter.execute()`, also had generic exception-d
 - The offline state no longer assigns confidence `1.0` to a structural non-empty-output check; confidence is left at `0.0` because no calibrated confidence estimate is produced. The final state uses the accepted `completed` lifecycle value before the StateStore applies its commit transition.
 - `tests/test_runtime_offline.py` now asserts the recorded evidence and uncalibrated confidence value; the existing opaque-object rejection test continues to cover fail-closed behavior.
 - Scope: this improves truthful evidence at the commit boundary; it does **not** make `VerificationEngine.verify_output` a semantic/independent verifier. That remains a W06 requirement. Tests have been edited but not executed on this branch.
+
+
+## 7. Implementation addendum — durable encrypted memory and specialist qualification
+
+### W03 / W09 — optional durable encrypted record backend
+- `core/secure_storage.py` now supports an optional file-backed SQLite backend using WAL and `synchronous=FULL`; the in-memory backend remains the compatibility default.
+- SQLite stores ciphertext and envelope metadata. The caller-supplied `KeyProvider` remains outside the database; the database does not create, persist, or recover encryption keys.
+- `core/secure_memory.py` exposes the optional path and explicit close lifecycle. Restart recovery is possible only when the caller re-supplies the same valid key ID/key through its key authority.
+- Record IDs and namespace metadata remain visible in SQLite; only serialized memory payloads are encrypted. This is not whole-database metadata confidentiality.
+- Tests were added for restart retrieval, payload plaintext exclusion and rejecting the `:memory:` SQLite mode; they have not been executed.
+
+### W04 / W10 / W01 — specialist qualification gate
+- New `core/skill_qualification.py` models `proposed → sandboxed → tested → approved → monitored`, with suspension and terminal revocation.
+- Testing requires an explicit passing-test assertion and evidence digest. Approval requires a configured approver callback and a reviewer distinct from the agent.
+- `AgentFabric` can optionally require an approved/monitored record for the exact requested skill; missing qualification, omitted skill, suspension or revocation fails closed. Existing deployments without the optional registry preserve their prior behavior.
+- Qualification is not authorization: principal authorization, trusted agent identity and downstream ActionGate checks remain necessary.
+- The registry is currently in-process and its evidence digest is a reference/integrity identifier, not a cryptographic reviewer signature. Durable signed qualification, version lifecycle and authority federation remain open.
+- Focused tests cover lifecycle transitions, reviewer separation, stale-state conflicts and dispatch gating; tests have not been executed.
+
+### Remaining cross-segment gates
+- W02/W06: the offline verifier still proves output presence/shape, not semantic correctness or independent corroboration.
+- W05/W12: provider operation IDs are stable across attempts, but there is no durable shared operation ledger or provider settlement reconciliation yet.
+- W07: no calibrated general-purpose simulation model has been established.
+- W08: egress allow-list is not yet enforced at DNS/socket/redirect boundaries; network-on-demand remains a device-controller design gap.
+- W11: federation membership, quorum and distributed payload durability remain unimplemented.
+- No new tests or CI checks are claimed as passing in this addendum.
