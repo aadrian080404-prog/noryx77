@@ -406,3 +406,22 @@ A second provider path, `ProviderRouter.execute()`, also had generic exception-d
 ### Verification status for this cycle
 - Code changes on this cycle triggered a fresh CI run at the current branch head. The test, Core Verification, JARVIS Polyglot and Source Secrecy jobs were still in progress at the time this note was written; Runner Smoke had completed successfully; Foundation Verification was pending.
 - No new passing test count is claimed until the full workflow has completed.
+
+
+
+## 14. W08 — default-closed, time-bounded network authorization
+
+- `EgressPolicy` now supports an explicit on-demand network lease. Egress authorization requires both an exact component/host/port/protocol allow rule and a currently valid lease; no lease means deny.
+- A lease has a bounded identity and absolute expiry, can be closed immediately, and cannot authorize traffic after expiry. Opening/closing the lease changes policy authorization only.
+- Updated `core/test_egress.py` for default-closed behavior, explicit lease activation, expiry, immediate closure, protocol/port binding and malformed lease rejection.
+- Important boundary: this is a policy primitive, not an OS network switch or a socket firewall. Until platform adapters enforce it at DNS resolution, address validation, redirect handling and socket creation, it does not physically disconnect a device or prevent all network paths. Those enforcement adapters remain open under W08/W09.
+
+## 15. Cross-segment integration state
+
+- W01/W10 persistent specialist lifecycle and W04 dispatch qualification now share a durable qualification source when the SQLite registry is configured. W04 still uses explicit skill names and rejects unqualified agents.
+- W02/W03/W06 now have a stronger commit boundary: verified runtime state is committed first; memory is a subsequent, rebuildable projection. A memory failure is audited and reported without pretending the state commit was rolled back.
+- W05/W12 use the optional durable provider-operation ledger for replay fencing and effect-state reconciliation; runtime-wide dependency injection and settlement accounting remain open.
+- W07 MIRROR WORLD still lacks calibration against trusted real-world datasets and independent model validation. Simulation output must remain a hypothesis, not an authoritative forecast.
+- W11 still lacks distributed membership, quorum intersection proofs, signed node attestations, durable payload replication and partition/recovery tests. The local SQLite qualification ledger is not federation.
+- W09 still needs external key custody, revocation/recovery, durable security event delivery and enforced egress at the platform boundary.
+- Current code CI has been triggered again after the test-fixture correction and W08 lease tests. The latest run is in progress; no pass count is claimed in this section.
