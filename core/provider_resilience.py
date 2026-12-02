@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from core.execution_fabric import ExecutionFabric, ProposedAction
 from core.provider_router import ProviderRouter, Provider
+from core.provider_operation_ledger import ProviderOperationLedger
 
 
 @dataclass(frozen=True)
@@ -60,11 +61,17 @@ class ProviderOutcomeIndeterminate(RuntimeError):
 
 
 class ResilientProviderExecutor:
-    def __init__(self, router: ProviderRouter | None = None, *, max_attempts: int = 3) -> None:
+    def __init__(
+        self, router: ProviderRouter | None = None, *, max_attempts: int = 3,
+        operation_ledger: ProviderOperationLedger | None = None,
+    ) -> None:
         if isinstance(max_attempts, bool) or not isinstance(max_attempts, int) or max_attempts < 1:
             raise ValueError("invalid_max_attempts")
+        if operation_ledger is not None and not isinstance(operation_ledger, ProviderOperationLedger):
+            raise TypeError("invalid_provider_operation_ledger")
         self.router = router or ProviderRouter()
         self.max_attempts = max_attempts
+        self.operation_ledger = operation_ledger
 
     def register(self, provider: Provider) -> None:
         self.router.register(provider)
@@ -91,6 +98,12 @@ class ResilientProviderExecutor:
             or len(operation_id.encode("utf-8")) > 128
         ):
             raise ValueError("invalid_provider_operation_id")
+
+        if self.operation_ledger is not None:
+            self.operation_ledger.prepare(
+                operation_id, principal_id=principal_id, capability=capability,
+                logical_target=logical_target, payload=payload,
+            )
 
         excluded: set[str] = set()
         attempts: list[ProviderAttempt] = []
@@ -128,14 +141,24 @@ class ResilientProviderExecutor:
                     return provider.handler(parameters)
 
             fabric.register(Adapter())
+            if self.operation_ledger is not None:
+                self.operation_ledger.begin_attempt(operation_id, provider.name)
             try:
                 output = fabric.execute(action)
             except PermissionError:
+                if self.operation_ledger is not None:
+                    self.operation_ledger.finish(operation_id, "not_applied", provider=provider.name)
                 raise
             except ProviderExecutionFailure as exc:
                 attempts.append(
                     ProviderAttempt(provider.name, attempt, False, type(exc).__name__)
                 )
+                if self.operation_ledger is not None:
+                    self.operation_ledger.finish(
+                        operation_id,
+                        "not_applied" if exc.effect_status == "not_applied" else "indeterminate",
+                        provider=provider.name,
+                    )
                 if exc.effect_status != "not_applied":
                     raise ProviderOutcomeIndeterminate(
                         provider.name, operation_id, exc.effect_status, tuple(attempts)
@@ -151,10 +174,14 @@ class ResilientProviderExecutor:
                 attempts.append(
                     ProviderAttempt(provider.name, attempt, False, type(exc).__name__)
                 )
+                if self.operation_ledger is not None:
+                    self.operation_ledger.finish(operation_id, "indeterminate", provider=provider.name)
                 raise ProviderOutcomeIndeterminate(
                     provider.name, operation_id, "unknown", tuple(attempts)
                 ) from exc
 
+            if self.operation_ledger is not None:
+                self.operation_ledger.finish(operation_id, "succeeded", provider=provider.name)
             attempts.append(ProviderAttempt(provider.name, attempt, True))
             return ResilientProviderResult(
                 output=output,
