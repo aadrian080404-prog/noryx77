@@ -46,3 +46,23 @@ def test_operational_runtime_executes_primary_secondary_primary_through_tool_mes
     events = runtime.audit.snapshot()
     assert any(event.get("event") == "agent_collaboration_completed" for event in events)
     assert runtime.agent_runtime.online is True
+
+
+def test_operational_runtime_close_stops_agents_and_closes_encrypted_journal(tmp_path):
+    import pytest
+    from core.crypto import AuthenticatedCipher, InMemoryKeyProvider
+
+    fabric = ModelFabric([FakeOperationalModel()], runtime_id="operational-close")
+    journal_path = str(tmp_path / "operational-state.db")
+    runtime = OperationalNORYXRuntime(
+        model_fabric=fabric,
+        state_journal_path=journal_path,
+        state_journal_cipher=AuthenticatedCipher(
+            InMemoryKeyProvider({"journal-key": b"j" * 32})
+        ),
+        state_journal_key_id="journal-key",
+    )
+    runtime.close()
+    assert runtime.agent_runtime.online is False
+    with pytest.raises(RuntimeError, match="state_journal_closed"):
+        runtime.state_journal.recover()
