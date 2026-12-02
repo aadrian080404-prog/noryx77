@@ -331,3 +331,12 @@ A second provider path, `ProviderRouter.execute()`, also had generic exception-d
 - `NORYXRuntime.close()` closes its durable journal; `OperationalNORYXRuntime.close()` stops hosted agents and closes inherited resources even if agent shutdown raises.
 - W07 calibrated MIRROR WORLD, W08 OS-level network-on-demand and socket/DNS/redirect egress enforcement, W11 federation quorum and payload replication, and W12 financial double-entry settlement remain open. No claims of implementation are added for those areas.
 - No new tests or CI checks are claimed as passing in this addendum.
+
+
+## 9. Provider contract correction — explicit idempotency support and timeout safety
+
+- `Provider` now declares `supports_idempotency_key` explicitly, defaulting to false for compatibility with existing handlers. The resilience adapter passes `operation_id` only to providers that opt in; legacy handlers continue receiving the original `{"payload": ...}` shape.
+- HTTP providers opt in and send the stable operation identity through the `Idempotency-Key` request header, without modifying the JSON business payload. The remote provider must actually honor that header; the header alone is not proof of deduplication.
+- Generic exceptions and HTTP timeouts remain indeterminate. They do not trigger secondary execution because the primary may already have applied the effect. Only an explicit `not_applied` classification permits failover.
+- Updated JARVIS and HTTP E2E expectations to reject generic timeout failover and preserve backward-compatible handler payloads. These updates address failures observed in the Python CI job on the preceding commit; the corrected head still requires a fresh completed run.
+- W05/W12 remain PARTIAL: there is no durable cross-process operation ledger, provider status-query reconciliation, settlement receipt or double-entry ledger yet.
