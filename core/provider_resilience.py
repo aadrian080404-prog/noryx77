@@ -81,6 +81,8 @@ class ResilientProviderExecutor:
     ) -> ResilientProviderResult:
         if not isinstance(principal_id, str) or not principal_id.strip():
             raise PermissionError("provider_principal_required")
+        if not callable(authorize):
+            raise TypeError("provider_authorizer_required")
         if operation_id is None:
             operation_id = uuid4().hex
         if (
