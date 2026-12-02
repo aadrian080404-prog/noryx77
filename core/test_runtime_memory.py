@@ -53,10 +53,6 @@ class RuntimeEncryptedMemoryTests(unittest.TestCase):
                 NORYXRuntime(memory_store_path=os.path.join(directory, "memory.sqlite"))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
     def test_runtime_persists_memory_only_after_state_commit(self):
         from .memory import MemoryStore
         from .contracts import TaskSpec
@@ -85,3 +81,7 @@ if __name__ == "__main__":
         self.assertIsNotNone(runtime.state.get("execution-post-commit"))
         self.assertEqual(len(memory.list(execution_id="execution-post-commit")), 2)
         runtime.close()
+
+
+if __name__ == "__main__":
+    unittest.main()
