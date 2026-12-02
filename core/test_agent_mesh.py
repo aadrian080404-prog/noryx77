@@ -1,6 +1,6 @@
 import pytest
 
-from core.agent_router import AgentRole, AgentNode, AgentTask, AgentMesh
+from .agent_mesh import AgentRole, AgentNode, AgentTask, AgentMesh
 
 
 def test_mesh_routes_round_robin_within_role():
