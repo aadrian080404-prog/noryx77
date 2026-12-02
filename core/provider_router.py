@@ -1,5 +1,6 @@
 """Deterministic provider routing with fail-closed capability checks."""
 from __future__ import annotations
+
 from dataclasses import dataclass
 from typing import Callable, Any
 
@@ -27,7 +28,7 @@ class ProviderRouter:
             or not callable(provider.handler)
         ):
             raise ValueError("provider_contract_invalid")
-        if any(p.name == provider.name for p in self._providers):
+        if any(existing.name == provider.name for existing in self._providers):
             raise ValueError("provider_already_registered")
         self._providers.append(provider)
 
@@ -39,13 +40,18 @@ class ProviderRouter:
                 return provider
         raise LookupError("no_authorized_provider")
 
-    def execute(self, capability: str, payload: Any, *, excluded: frozenset[str] = frozenset()) -> Any:
-        tried = set(excluded)
-        while True:
-            provider = self.resolve(capability, excluded=frozenset(tried))
-            try:
-                return provider.handler(payload)
-            except Exception:
-                tried.add(provider.name)
-                if len(tried) >= len(self._providers):
-                    raise RuntimeError("provider_failover_exhausted")
+    def execute(
+        self,
+        capability: str,
+        payload: Any,
+        *,
+        excluded: frozenset[str] = frozenset(),
+    ) -> Any:
+        """Execute once on the selected provider; never infer no-effect from exceptions.
+
+        Callers that need failover must use ResilientProviderExecutor, which
+        requires an explicit provider effect classification and stable
+        operation identity before trying another provider.
+        """
+        provider = self.resolve(capability, excluded=excluded)
+        return provider.handler(payload)
