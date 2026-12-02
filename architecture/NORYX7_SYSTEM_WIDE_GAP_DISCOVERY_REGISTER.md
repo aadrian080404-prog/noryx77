@@ -1089,3 +1089,7 @@ The linked cross-document ledger now contains 27 bounded documents, 171 GAP-toke
 ## Counting correction — cross-document scan coverage
 
 The three extraction waves total 27 document-scan slots, but not 27 proven unique files. Because the initial 16-file manifest included zero-token documents not enumerated in the occurrence table, and three second-wave overlaps are confirmed, distinct-file coverage is currently bounded at 20–24 pending exact manifest reconciliation. Token totals remain 171 occurrences and 143 distinct identifiers; semantic dedup is not complete.
+
+## Cross-document occurrence coverage pointer — 2026-12-02
+
+See [NORYX7_CROSS_DOCUMENT_GAP_OCCURRENCE_LEDGER.md](NORYX7_CROSS_DOCUMENT_GAP_OCCURRENCE_LEDGER.md), expanded 48-slot batch: 123 literal occurrences, 14 token-bearing paths and 34 zero-token paths. These are lexical scan counts only. Do not treat them as new unique gaps, semantic deduplication, or closure. Existing canonical register identifiers remain unchanged by this scan.
