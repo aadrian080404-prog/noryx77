@@ -125,7 +125,7 @@ Each Post-it should ultimately be split to the smallest independently testable c
 | Post-it | Snapshot evidence | State | Next action |
 |---|---|---|---|
 | W10-01 Skill registry | `core/agent_skills.py` plus `core/skill_qualification.py` now separate declared skills from evidence-gated qualification states | PARTIAL | Add version-bound signed evidence, durable qualification history and monitored capability benchmarks. |
-| W10-02 Specialist qualification | Agent roles and domain/cyber-range docs exist; no end-to-end qualification authority identified | NOT_FOUND / GAP | Create qualification lifecycle: proposed → sandboxed → tested → approved → monitored → suspended/revoked. |
+| W10-02 Specialist qualification | `core/skill_qualification.py` implements evidence-gated lifecycle and optional AgentFabric dispatch gate | PARTIAL | Persist qualification history, verify signed independent reviewer attestations and federate approval authority. |
 | W10-03 Capability acquisition | No verified safe self-expansion loop established | NOT_FOUND / GAP | Require proposal, sandbox, test corpus, independent review, signed approval and rollback before activation. |
 
 ### W11 — Federation, quorum and reconciliation
