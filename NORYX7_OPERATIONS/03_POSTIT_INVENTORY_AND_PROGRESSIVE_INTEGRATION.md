@@ -266,3 +266,13 @@ A further code inspection found that `AgentCoordinator.assign()` used `plan.step
 - `core/test_coordination_boundaries.py` now checks that a five-step plan remains five assignments even with a two-agent cap.
 - Execution remains sequential in this implementation. This change prevents silent plan truncation; it does not yet implement DAG scheduling or parallel workers.
 - Tests remain unexecuted pending an available CI run.
+
+
+### W05 — Canonical provider router hardening
+
+A second provider path, `ProviderRouter.execute()`, also had generic exception-driven failover. It is now single-attempt by default and propagates the provider exception. Callers needing safe failover must use `ResilientProviderExecutor`, which requires explicit proof of `not_applied` and preserves the logical operation ID.
+
+- Changed: `core/provider_router.py`.
+- Added: `tests/test_provider_router.py` for one-shot execution, no implicit failover and explicit provider exclusion.
+- Added validation that the resilient executor receives a callable authorization function before dispatch.
+- Tests are still not executed; no CI result is inferred.
