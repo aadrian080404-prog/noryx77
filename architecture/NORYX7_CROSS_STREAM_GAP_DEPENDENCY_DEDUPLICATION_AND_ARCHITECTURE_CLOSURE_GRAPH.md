@@ -237,3 +237,82 @@ The [Gap Occurrence Inventory and Preliminary Duplicate-Cluster Audit](NORYX7_GA
 ## 2026-12-01 — occurrence-ledger coverage correction
 
 The preceding 2026-12-01 checkpoint is a historical snapshot at HEAD `094a995a66a6e7a6a6c1edc18c459df140344f74`; its statement about 90 architecture paths and its coverage scope must not be read as the current PR inventory. At the later PR #212 head `96362cf703bd26dfeeaab75812881ceaf471623f`, the PR contains 93 changed paths, all under `architecture/`. The maintained [Cross-Document GAP Occurrence Ledger](NORYX7_CROSS_DOCUMENT_GAP_OCCURRENCE_LEDGER.md) now records 43 cumulative scan slots (not 43 proven unique documents), including two additional eight-path audit batches. In those two batches, 13 paths had zero literal GAP tokens and three paths reproduced 34 occurrences already recorded at the same source lines; no new identifiers were added. The canonical register still contains 234 distinct identifier strings. These are lexical counts only: the full unique-document manifest, complete corpus extraction and semantic normalization remain open; SAME_ISSUE determinations remain zero. No W01–W12 status is promoted.
+
+
+## 2026-12-02 — cross-workstream dependency order and closure proof gates (proposal)
+
+This section consolidates the recurring dependency pattern visible across the latest ingress, agent-fabric, operation-lifecycle, evidence, device/network, incident and federation source audits. It is a **proposed dependency graph for architecture review**, not an accepted ADR, implementation claim, or declaration that any workstream is complete.
+
+### Dependency graph
+
+```mermaid
+flowchart TD
+  W01["W01 Identity, principal, authority and issuer trust"]
+  W02["W02 Ingress, composition root and operation admission"]
+  W03["W03 Authoritative operation state, effects, commit and memory"]
+  W04["W04 Agent identity, delegation and DAG scheduling"]
+  W05["W05 Provider, model, resource and capacity placement"]
+  W06["W06 Evidence lineage and independent verification"]
+  W07["W07 MIRROR WORLD, simulation and reality boundary"]
+  W08["W08 Device, offline and on-demand network presence"]
+  W09["W09 Security, audit, incident and recovery"]
+  W10["W10 Specialist qualification and domain assurance"]
+  W11["W11 Federation, leases, partition and continuity"]
+  W12["W12 Financial ledger, governance and impact"]
+  W01 --> W02
+  W01 --> W04
+  W01 --> W08
+  W02 --> W03
+  W02 --> W04
+  W02 --> W05
+  W03 --> W04
+  W03 --> W05
+  W03 --> W06
+  W03 --> W08
+  W03 --> W09
+  W06 --> W07
+  W10 --> W06
+  W10 --> W07
+  W08 --> W11
+  W09 --> W11
+  W03 --> W11
+  W05 --> W11
+  W06 --> W12
+  W09 --> W12
+  W10 --> W12
+  W11 --> W12
+```
+
+### Why these edges exist
+
+| Dependency | Required contract before dependent work can be accepted |
+|---|---|
+| W01 → W02 | An ingress must resolve an authenticated principal, audience, scope, device/session binding and revocation epoch before admitting an operation |
+| W01 → W04 | Delegation must attenuate authority and bind the worker, task, capability, expiry and issuer |
+| W01 → W08 | Device/network grants must be bound to enrolled device identity, owner consent and revocable leases |
+| W02 → W03 | Every ingress must create the same canonical operation identity and enter one authoritative lifecycle |
+| W02/W03 → W04/W05 | Scheduling and provider dispatch must preserve operation ID, attempt ID, idempotency key, budget, cancellation and effect certainty |
+| W03 → W06 | A verifier must receive immutable operation/effect evidence and provenance, not merely a result string or provider boolean |
+| W10 → W06/W07 | Domain claims and simulations require a qualified, scoped reviewer and calibrated domain-validity envelope |
+| W03 → W08/W09 | Offline and network changes must be journalled, fenced and recoverable; uncertain effects cannot be erased by exception handling |
+| W03/W05/W08/W09 → W11 | Federation requires durable operation state, resource leases, device membership, revocation and partition/rejoin fencing |
+| W06/W09/W10/W11 → W12 | Financial and public-impact claims require verified source/effect evidence, incident/reversal controls, domain assurance and continuity of the authoritative ledger |
+
+### Closure proof gates
+
+1. **Identity gate:** cryptographic principal/device binding, scoped authority, issuer trust, replay protection and durable revocation evidence.
+2. **Admission gate:** canonical operation ID and policy decision tied to the exact ingress, request digest, capability and authorization epoch.
+3. **Effect gate:** durable PREPARED/DISPATCHED/UNKNOWN_OUTCOME/VERIFIED/COMMIT_PENDING/COMMITTED lifecycle; stable idempotency key; authenticated effect receipt or independently established non-dispatch.
+4. **Scheduling gate:** complete DAG coverage, dependency/cancellation semantics, per-worker leases and bounded capacity/fairness; no silent truncation of planned work.
+5. **Evidence gate:** verifier independence, source and transformation lineage, issuer/role authority, calibrated uncertainty and reproducible verification.
+6. **Reality gate:** MIRROR WORLD model manifest, assumptions/units, calibration, OOD envelope, drift/expiry and non-actuating Reality Bridge.
+7. **Network/device gate:** default-deny egress, enforceable per-device/per-process mediation, explicit network-presence lease, revocation and bypass inventory.
+8. **Recovery/federation gate:** durable journal and outbox/inbox, quorum/epoch fencing, conflict-preserving rejoin, trusted checkpoints and measured RTO/RPO.
+9. **Domain/finance gate:** qualification and jurisdiction scope, double-entry/reconciliation, unknown-settlement handling, reversals, counterfactual impact and independent assurance.
+
+### Constraints
+
+- These edges are prerequisites, not a serial implementation schedule: independent design and source review can proceed concurrently.
+- A downstream document cannot promote a dependency to operational status merely by referencing its contract.
+- Shared prerequisites do not imply that two GAP identifiers are the same issue. Semantic dedup still requires invariant, trigger/failure mode, authority/data boundary, observable consequence and closure-proof equivalence.
+- All W01–W12 remain PARTIAL. The proposed graph is pending source-owner review and ADR disposition.
