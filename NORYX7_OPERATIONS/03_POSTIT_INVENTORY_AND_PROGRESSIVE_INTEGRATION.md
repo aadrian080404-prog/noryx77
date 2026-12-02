@@ -276,3 +276,11 @@ A second provider path, `ProviderRouter.execute()`, also had generic exception-d
 - Added: `tests/test_provider_router.py` for one-shot execution, no implicit failover and explicit provider exclusion.
 - Added validation that the resilient executor receives a callable authorization function before dispatch.
 - Tests are still not executed; no CI result is inferred.
+
+
+## 6. Implementation addendum — offline verification-to-commit boundary
+
+- `core/runtime.py`: the offline commit callback now reconstructs and validates the concrete `VerificationResult` for the `runtime_result` stage before calling `StateStore.commit`. The state record stores the actual verifier stage, validity and reason rather than a hard-coded positive claim.
+- The offline state no longer assigns confidence `1.0` to a structural non-empty-output check; confidence is left at `0.0` because no calibrated confidence estimate is produced. The final state uses the accepted `completed` lifecycle value before the StateStore applies its commit transition.
+- `tests/test_runtime_offline.py` now asserts the recorded evidence and uncalibrated confidence value; the existing opaque-object rejection test continues to cover fail-closed behavior.
+- Scope: this improves truthful evidence at the commit boundary; it does **not** make `VerificationEngine.verify_output` a semantic/independent verifier. That remains a W06 requirement. Tests have been edited but not executed on this branch.
