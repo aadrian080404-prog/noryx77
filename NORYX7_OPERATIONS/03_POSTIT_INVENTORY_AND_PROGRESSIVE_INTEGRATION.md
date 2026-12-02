@@ -364,4 +364,17 @@ A second provider path, `ProviderRouter.execute()`, also had generic exception-d
 - Added `tests/test_provider_operation_ledger.py` for restart persistence, operation-ID conflict, replay fencing, independent reconciliation, executor state recording and safe failover.
 - Authorization is evaluated before the ledger marks an attempt dispatched, so a denied action is not confused with a provider-side `PermissionError`; provider-side permission failures after dispatch are treated as indeterminate effects.
 - Limits: the ledger is optional and is not yet wired into every runtime/provider entrypoint; receipt digests bind evidence references but do not authenticate the external provider; no provider status-query adapter, settlement workflow, double-entry financial ledger, external key management or cross-database atomic transaction is claimed.
-- Tests have been added but have **not** been executed in this cycle. No current-green status is inferred.
+- CI completed on head `e6e8c29a6b6e14a85a335095d5dd04458bf935c4`: the full test suite and Core Verification each report **820 passed**. JARVIS Python/Rust/Go, Source Secrecy and Runner Smoke also passed. Foundation Verification remains pending. These results apply to this exact head only.
+
+
+
+## 12. Current CI evidence — head `e6e8c29a6b6e14a85a335095d5dd04458bf935c4`
+
+- `NORYX7 tests`: **820 passed**.
+- `NORYX7 Core Verification`: **820 passed**.
+- `NORYX7 JARVIS Polyglot Verification`: Python, Rust and Go jobs **passed**.
+- `NORYX7 Source Secrecy`: **passed**.
+- `NORYX7 Runner Smoke`: **passed**.
+- `NORYX7 Foundation Verification`: **pending**; no pass is claimed.
+- The 820-test run includes the provider operation ledger tests added in this cycle, including restart recovery, operation-ID conflict, replay fencing, independent reconciliation, failover gating and provider-side permission-error classification.
+- These results apply only to the stated head. They do not prove that the optional ledger is wired into all production entrypoints, that external provider idempotency is honored, or that W12 settlement/double-entry accounting is complete.
