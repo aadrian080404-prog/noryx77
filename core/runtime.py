@@ -176,6 +176,19 @@ class NORYXRuntime:
             committed = {}
 
             def commit(execution_spec, produced) -> None:
+                # Reconstruct the concrete verifier result at the commit boundary.
+                # The offline admission adapter's boolean is not itself commit evidence.
+                verification = self.verifier.verify_output(
+                    produced,
+                    stage="runtime_result",
+                )
+                if (
+                    not verification.is_well_formed()
+                    or verification.valid is not True
+                    or verification.stage != "runtime_result"
+                ):
+                    raise PermissionError("offline_runtime_result_verification_failed")
+
                 state = NORYXState(
                     input_digest=payload_digest,
                     goal=getattr(task, "objective", ""),
@@ -184,14 +197,17 @@ class NORYXRuntime:
                     hypotheses=[],
                     verification_results=[
                         {
-                            "stage": "runtime_result",
-                            "valid": True,
-                            "reason": "offline_result_verified",
+                            "stage": verification.stage,
+                            "valid": verification.valid,
+                            "reason": verification.reason,
                         }
                     ],
-                    confidence=1.0,
-                    final_answer=str(produced),
-                    status="verified",
+                    # No calibrated confidence estimate exists for this check.
+                    confidence=0.0,
+                    final_answer=produced.decode("utf-8", errors="replace")
+                    if isinstance(produced, bytes)
+                    else str(produced),
+                    status="completed",
                 )
 
                 principal_key_fingerprint = hashlib.sha256(
@@ -202,8 +218,8 @@ class NORYXRuntime:
                     state,
                     execution_id=execution_spec.execution_id,
                     task_id=task_id,
-                    verification_valid=True,
-                    verification_stage="runtime_result",
+                    verification_valid=verification.valid,
+                    verification_stage=verification.stage,
                     principal_id=execution_spec.principal_id,
                     principal_key_fingerprint=principal_key_fingerprint,
                 )
