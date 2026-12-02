@@ -98,23 +98,24 @@ class AgentFabric:
         bound_context[_PRINCIPAL_CONTEXT_KEY] = principal_id
         bound_request = AgentInput(request.content, request.mode, bound_context)
 
-        # Advance the cursor atomically before doing potentially slow trust,
-        # authorization and execution work. Concurrent dispatches therefore
-        # start from different positions without holding the registry lock
-        # while calling agents or external policy code.
+        # Rotate among agents eligible for this skill. The cursor is advanced
+        # atomically before policy callbacks and execution, so concurrent calls
+        # don't all begin with the same lexicographically first candidate.
         with self._lock:
-            ordered_ids = tuple(sorted(self._bindings))
-            if not ordered_ids:
+            eligible_ids = tuple(sorted(
+                agent_id
+                for agent_id, binding in self._bindings.items()
+                if required_skill is None or required_skill in binding.skills
+            ))
+            if not eligible_ids:
                 raise PermissionError("no_authorized_agent")
-            start = self._next_by_skill.get(required_skill, 0) % len(ordered_ids)
-            candidate_ids = ordered_ids[start:] + ordered_ids[:start]
-            self._next_by_skill[required_skill] = (start + 1) % len(ordered_ids)
+            start = self._next_by_skill.get(required_skill, 0) % len(eligible_ids)
+            candidate_ids = eligible_ids[start:] + eligible_ids[:start]
+            self._next_by_skill[required_skill] = (start + 1) % len(eligible_ids)
             candidates = tuple(self._bindings[agent_id] for agent_id in candidate_ids)
 
         for binding in candidates:
             if binding.agent.phase is AgentPhase.FAILED:
-                continue
-            if required_skill is not None and required_skill not in binding.skills:
                 continue
             if not self._identities.is_trusted(binding.identity):
                 continue
