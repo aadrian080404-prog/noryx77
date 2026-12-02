@@ -117,11 +117,12 @@ class ResilientProviderExecutor:
                 target=logical_target,
                 parameters={"payload": payload, "operation_id": operation_id},
             )
-            fabric = ExecutionFabric(
-                authorize=lambda _action: authorize(
-                    principal_id, "provider_execute", logical_target
-                )
-            )
+            # Resolve authorization before marking an external effect dispatched.
+            # This keeps an authorization denial distinguishable from a provider-side
+            # PermissionError, which may occur after the provider has acted.
+            if authorize(principal_id, "provider_execute", logical_target) is not True:
+                raise PermissionError("execution_not_authorized")
+            fabric = ExecutionFabric(authorize=lambda _action: True)
 
             class Adapter:
                 environment = provider.name
@@ -145,10 +146,6 @@ class ResilientProviderExecutor:
                 self.operation_ledger.begin_attempt(operation_id, provider.name)
             try:
                 output = fabric.execute(action)
-            except PermissionError:
-                if self.operation_ledger is not None:
-                    self.operation_ledger.finish(operation_id, "not_applied", provider=provider.name)
-                raise
             except ProviderExecutionFailure as exc:
                 attempts.append(
                     ProviderAttempt(provider.name, attempt, False, type(exc).__name__)
