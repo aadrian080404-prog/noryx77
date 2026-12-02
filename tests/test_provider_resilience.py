@@ -21,7 +21,7 @@ def test_provider_failover_requires_proof_that_first_attempt_was_not_applied():
         )
     )
     executor.register(
-        Provider("secondary", frozenset({"chat"}), lambda p: calls.append(p) or {"ok": True})
+        Provider("secondary", frozenset({"chat"}), lambda p: calls.append(p) or {"ok": True}, supports_idempotency_key=True)
     )
 
     result = executor.execute(
