@@ -7,6 +7,7 @@ from typing import Callable
 from .agent_core import AgentCore, AgentInput, AgentPhase, AgentResponse
 from .agent_skills import AgentSkillRegistry
 from .identity import AgentIdentity, IdentityRegistry
+from .skill_qualification import SkillQualificationRegistry
 
 MAX_FABRIC_AGENTS = 1024
 _PRINCIPAL_CONTEXT_KEY = "noryx7_principal_id"
@@ -42,11 +43,13 @@ class AgentFabric:
         identities: IdentityRegistry,
         authorize_principal: Callable[[str, AgentBinding, AgentInput], bool],
         max_agents: int = MAX_FABRIC_AGENTS,
+        qualification_registry: SkillQualificationRegistry | None = None,
     ) -> None:
         if (
             not isinstance(skills, AgentSkillRegistry)
             or not isinstance(identities, IdentityRegistry)
             or not callable(authorize_principal)
+            or (qualification_registry is not None and not isinstance(qualification_registry, SkillQualificationRegistry))
         ):
             raise TypeError("invalid fabric dependencies")
         if (
@@ -59,6 +62,7 @@ class AgentFabric:
         self._skills = skills
         self._identities = identities
         self._authorize_principal = authorize_principal
+        self._qualification_registry = qualification_registry
         self._max_agents = max_agents
         self._bindings: dict[str, AgentBinding] = {}
         self._next_by_skill: dict[str | None, int] = {}
@@ -105,7 +109,20 @@ class AgentFabric:
             eligible_ids = tuple(sorted(
                 agent_id
                 for agent_id, binding in self._bindings.items()
-                if required_skill is None or required_skill in binding.skills
+                if (
+                    (required_skill is None or required_skill in binding.skills)
+                    and (
+                        self._qualification_registry is None
+                        or (
+                            self._qualification_registry.is_eligible(agent_id, required_skill)
+                            if required_skill is not None
+                            else any(
+                                self._qualification_registry.is_eligible(agent_id, skill)
+                                for skill in binding.skills
+                            )
+                        )
+                    )
+                )
             ))
             if not eligible_ids:
                 raise PermissionError("no_authorized_agent")
