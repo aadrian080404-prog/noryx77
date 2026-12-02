@@ -477,3 +477,51 @@ The wave labels above count **scan slots**, not proven unique source documents. 
 - This batch includes paths already represented in earlier waves (for example the global composition, cross-plane failure, distributed-knowledge, memory-model and global-temporal documents). Repeated scans are confirmations, not additional corpus coverage.
 - The PR currently has 93 changed paths, all under `architecture/`; this 48-slot batch is not claimed to be the remaining 48 unique files. The full 93-path manifest still requires a path-by-path scan ledger with explicit prior-wave exclusion.
 - No semantic SAME_ISSUE classification or W01–W12 closure promotion is performed by this lexical batch.
+
+
+## PR #212 — 29-path filename reconciliation and supplementary literal scan (2026-12-02)
+
+**Manifest source:** paginated GitHub changed-filename list for PR #212 at branch `architecture/system-wide-closure-mirror-world-2026-11-21`. The list contains 93 paths; all 93 are under `architecture/`. A filename comparison against this ledger found 64 PR filenames already mentioned in prior ledger material and 29 not previously mentioned by filename. The 29 paths below were fetched from the branch and scanned in this pass. This is a path-manifest reconciliation, not a claim that all 93 files were freshly re-fetched at one snapshot: prior-wave source hashes and scan dates remain attached to their original rows.
+
+**Literal method:** count occurrences matching `GAP-[A-Z0-9][A-Z0-9_-]*` in each fetched UTF-8 blob. SHA is the current fetched blob SHA; line count is the fetched text line count. The two gap ledgers and the discovery/inventory documents are meta-registers: their repeated identifiers are references, not newly discovered source defects.
+
+| PR path not previously named in ledger | Current blob SHA | Lines | Literal GAP occurrences | Distinct IDs in file |
+|---|---|---:|---:|---:|
+| `ADR-001-CANONICAL-PLANE-COUNT.md` | `06894303837f0d1b63d214ba64d10bd4872484e1` | 44 | 0 | 0 |
+| `ADR-002-CANONICAL-RUNTIME-TOPOLOGY.md` | `b76758ce473a9c5e74e5f722a44fcc5583dd7d10` | 135 | 0 | 0 |
+| `ADR-003-CANONICAL-STATE-JOURNAL-AND-RECOVERY.md` | `85560c09b7a43b93e157eb81ac1ce79e75a71c21` | 124 | 0 | 0 |
+| `ADR-004-AGENT-FABRIC-DELEGATION-AND-RESULT-ADMISSION.md` | `26e36e16f64bae77c4b324bc8e7719aff83b3255` | 105 | 0 | 0 |
+| `ADR-005-ROUTING-SCHEDULING-AND-RESOURCE-PLACEMENT.md` | `34c22fc8c7fe1522a38eb4729313711b50208de8` | 90 | 0 | 0 |
+| `ARCHITECTURE_CLOSURE_INDEX.md` | `5af2bbebedef64f6c9c1daaac9bc05120f24bbd6` | 437 | 0 | 0 |
+| `NORYX7_AGENT_EVIDENCE_MIRROR_WORLD_AND_GLOBAL_IMPACT_RECONCILIATION.md` | `e2ee98e058fe2a27f05d8f1d3b98c78403937c18` | 195 | 0 | 0 |
+| `NORYX7_ARCHITECTURE_DECISIONS_BACKLOG.md` | `5e264ee42aec536602ec6dcce49fb362c0b6e497` | 1044 | 0 | 0 |
+| `NORYX7_CANONICAL_COMPONENT_OWNERSHIP_DEPENDENCY_AND_AUTHORITY_REGISTRY.md` | `67179abec7f74a104c80f235fa6fc14fcb390f14` | 251 | 0 | 0 |
+| `NORYX7_CANONICAL_GAP_REGISTER_OCCURRENCE_LEDGER.md` | `18a37792719e4adacdae9186b6cc798468dc62c1` | 268 | 468 | 234 |
+| `NORYX7_CANONICAL_PLANE_CONTRACTS.md` | `6b3808a1a8bd52331492fc371232cfe97796c78d` | 331 | 0 | 0 |
+| `NORYX7_COGNITIVE_BRANCHING_FORMAL_EVIDENCE_MIRROR_WORLD_AND_SYSTEMS_UNDERSTANDING_RECONCILIATION.md` | `f293c4726f520b87c34865db49daf8372ba57253` | 239 | 0 | 0 |
+| `NORYX7_COGNITIVE_EVIDENCE_MIRROR_WORLD_AND_GLOBAL_SCALE_RECONCILIATION.md` | `3696cfe274d676a55020af7b2b0541e8577bb045` | 180 | 0 | 0 |
+| `NORYX7_COGNITIVE_PIPELINE_RESEARCH_ACQUISITION_GLOBAL_FABRIC_AND_EGRESS_ASSURANCE_RECONCILIATION.md` | `6d1ee942c68629c1e1c2909cca1264a538aa6128` | 141 | 0 | 0 |
+| `NORYX7_CROSS_DOCUMENT_GAP_OCCURRENCE_LEDGER.md` | `09b57564e0da474724fbb9db6a2f73db53085433` | 480 | 415 | 143 |
+| `NORYX7_DOMAIN_CALIBRATION_SPECIALIST_QUALIFICATION_CYBER_RANGE_AND_PUBLIC_IMPACT_RECONCILIATION.md` | `b3421fd266abc2654bb21a2cd321ca02ac925e3e` | 178 | 0 | 0 |
+| `NORYX7_EXECUTION_SEMANTICS_AGENT_SCHEDULING_PROVIDER_EFFECTS_AND_DISTRIBUTED_FABRIC_RECONCILIATION.md` | `f435484a484d34d78ed3c0c94b315cd9ca18a8df` | 197 | 0 | 0 |
+| `NORYX7_GAP_OCCURRENCE_INVENTORY_AND_PRELIMINARY_DUPLICATE_CLUSTER_AUDIT.md` | `3c9df31a67a6308128c8bea1dd96f9380cccba5b` | 102 | 35 | 35 |
+| `NORYX7_INGRESS_ACTION_CLASS_LIFECYCLE_CONFORMANCE_MATRIX.md` | `6b8c3e4e06530d437ca7435c9a7a04f6a687fe92` | 131 | 0 | 0 |
+| `NORYX7_INGRESS_MEMORY_OFFLINE_AND_OPERATIONAL_TRUST_RECONCILIATION.md` | `88b417fe5cb21537f86a827da8d55b8b98596ad7` | 190 | 0 | 0 |
+| `NORYX7_MEMORY_CRYPTO_MULTIMODAL_AND_GLOBAL_PLACEMENT_RECONCILIATION.md` | `86a848eee9f6ec35adc9812f73cb9d8144b3db86` | 206 | 0 | 0 |
+| `NORYX7_MIRROR_WORLD_ARCHITECTURE.md` | `61d53f8a47dd5b03e5988fc8f7888d6f337dc993` | 394 | 0 | 0 |
+| `NORYX7_NEXUS_RESEARCH_SPECIALIST_DOMAINS_AND_IMPACT_RECONCILIATION.md` | `9fad1e90f818b572d0cbe4bdfd05cf46ca483c9f` | 192 | 0 | 0 |
+| `NORYX7_OPERATIONAL_COMPOSITION_STATE_MACHINE_MEMORY_AND_SURFACE_CONTRACT_RECONCILIATION.md` | `109ee15d743e227347240fbb5f3e7bc08c9a7e39` | 263 | 0 | 0 |
+| `NORYX7_PARALLEL_ARCHITECTURE_EXPANSION_W06_W12.md` | `344e29bd8b4dfcd0abbc0b66224bd0b8bda29935` | 404 | 0 | 0 |
+| `NORYX7_PARALLEL_ARCHITECTURE_WORKSTREAMS.md` | `f8519c35a5b8d3c41abf79267761723ccf4ff8b9` | 995 | 0 | 0 |
+| `NORYX7_SOURCE_TRACEABILITY_LEDGER.md` | `dddd40c246dcf942bb8c0645fb27cfc79dd7c8f3` | 1358 | 0 | 0 |
+| `NORYX7_STRUCTURAL_GATE_SECURE_MEMORY_AUDIT_AND_PLATFORM_ASSURANCE_RECONCILIATION.md` | `92d14c0b902c43772844f7e34305417cf863f2b7` | 163 | 0 | 0 |
+| `NORYX7_SYSTEM_WIDE_GAP_DISCOVERY_REGISTER.md` | `9edd0d15c758982e2938cb6d9f575acaadb95ffa` | 1095 | 234 | 234 |
+
+### Supplementary batch interpretation
+
+- Paths fetched and scanned in this tranche: **29**.
+- Literal occurrences: **1,152**; paths with at least one literal token: **4**; zero-token paths: **25**.
+- The 1,152 count is dominated by meta-register references: canonical occurrence ledger (468), cross-document ledger (415), preliminary inventory (35), and central gap register (234). It is not a count of new defects and must not be added to the earlier 123 as if they were independent issue observations.
+- The 29 names absent from the previous ledger's filename references are now explicitly represented. Together with the 64 PR filenames already mentioned there, the PR's 93-path filename set is reconciled. This does **not** mean all 93 files were freshly scanned at one commit: earlier rows retain their own source snapshots, and initial-wave overlap ambiguity is not retroactively erased.
+- Semantic duplicate classification remains 0 for this tranche. The 234 canonical register identifiers and 143 cross-document identifiers remain lexical inventories, not normalized issue totals.
+- No W01–W12 stream is promoted; all remain PARTIAL.
