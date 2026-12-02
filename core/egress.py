@@ -31,7 +31,30 @@ class EgressPolicy:
             raise ValueError("invalid_egress_capacity")
         self._max_rules = max_rules
         self._rules: set[tuple[str, str, int, str]] = set()
+        self._network_lease_id: str | None = None
+        self._network_lease_expires_at: int | None = None
         self._lock = threading.RLock()
+
+    def open_network_lease(self, lease_id: str, *, expires_at: int) -> None:
+        """Temporarily enable policy-authorized egress; closed by default."""
+        if not isinstance(lease_id, str) or not lease_id.strip() or len(lease_id.encode("utf-8")) > 256:
+            raise ValueError("invalid_network_lease_id")
+        if isinstance(expires_at, bool) or not isinstance(expires_at, int) or expires_at < 1:
+            raise ValueError("invalid_network_lease_expiry")
+        with self._lock:
+            self._network_lease_id = lease_id
+            self._network_lease_expires_at = expires_at
+
+    def close_network_lease(self) -> None:
+        """Immediately close the network authorization window."""
+        with self._lock:
+            self._network_lease_id = None
+            self._network_lease_expires_at = None
+
+    @property
+    def network_lease_id(self) -> str | None:
+        with self._lock:
+            return self._network_lease_id
 
     def allow(self, component: str, host: str, port: int, protocol: str = "tcp") -> None:
         request = EgressRequest(component, host, port, protocol)
@@ -55,12 +78,20 @@ class EgressPolicy:
         with self._lock:
             self._rules.discard((request.component, canonical_host, request.port, request.protocol))
 
-    def authorize(self, request: EgressRequest) -> bool:
+    def authorize(self, request: EgressRequest, *, now: int | None = None) -> bool:
+        if isinstance(now, bool) or not isinstance(now, int) or now < 0:
+            return False
         try:
             canonical_host = str(ipaddress.ip_address(request.host))
         except ValueError:
             canonical_host = request.host.lower().rstrip(".")
         with self._lock:
+            if (
+                self._network_lease_id is None
+                or self._network_lease_expires_at is None
+                or now > self._network_lease_expires_at
+            ):
+                return False
             return (request.component, canonical_host, request.port, request.protocol) in self._rules
 
     def rules(self) -> tuple[tuple[str, str, int, str], ...]:
