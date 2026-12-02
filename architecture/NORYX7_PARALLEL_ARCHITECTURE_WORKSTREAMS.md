@@ -989,3 +989,7 @@ Current bounded ledger coverage: **27 documents / 171 token occurrences / 143 di
 ## Counting correction — cross-document scan coverage
 
 Treat 27 as document-scan slots, not a confirmed distinct-file count. The initial 16-file scan included zero-token sources that are not listed in the occurrence table; 3 overlaps with the second wave are confirmed. Exact distinct source-file coverage remains bounded at **20–24 pending full manifest reconciliation**. The canonical token totals remain 171 occurrences and 143 distinct identifiers; this is not a unique-defect count.
+
+## Cross-document occurrence coverage refresh — 2026-12-02
+
+The current PR #212 branch now has an expanded 48-scan-slot lexical audit recorded in [NORYX7_CROSS_DOCUMENT_GAP_OCCURRENCE_LEDGER.md](NORYX7_CROSS_DOCUMENT_GAP_OCCURRENCE_LEDGER.md): 123 literal GAP-token occurrences across 14 token-bearing paths and 34 zero-token paths. These counts are not new defects, unique documents across prior waves, semantic duplicates, or closure evidence. The scan is architecture-wide support for W01–W12 reconciliation; all workstreams remain PARTIAL. The 93-path PR manifest still needs explicit prior-wave exclusion before any claim of complete corpus coverage.
