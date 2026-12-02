@@ -62,3 +62,8 @@ class OperationalNORYXRuntime(NORYXRuntime):
 
     def shutdown_agents(self):
         self.agent_runtime.stop()
+
+    def close(self):
+        """Stop hosted agents before closing the inherited durable runtime."""
+        self.shutdown_agents()
+        super().close()
