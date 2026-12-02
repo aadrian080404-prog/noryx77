@@ -71,12 +71,12 @@ class RuntimeEncryptedMemoryTests(unittest.TestCase):
             TaskSpec(
                 task_id="post-commit-memory",
                 task_type="compute",
-                objective="Return a simple verified result",
-                input={"value": 7},
+                objective="test objective",
+                input="input",
                 execution_id="execution-post-commit",
             )
         )
-        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["status"], "completed", result)
         self.assertTrue(result["memory_persisted"])
         self.assertIsNotNone(runtime.state.get("execution-post-commit"))
         self.assertEqual(len(memory.list(execution_id="execution-post-commit")), 2)
