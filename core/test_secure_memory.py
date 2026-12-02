@@ -90,7 +90,7 @@ class EncryptedMemoryStoreTests(unittest.TestCase):
                 sqlite_path=database,
             )
             first.put(item, key_id="memory-key")
-            first._store.close()
+            first.close()
 
             reopened = EncryptedMemoryStore(
                 AuthenticatedCipher(InMemoryKeyProvider({"memory-key": key})),
@@ -102,7 +102,7 @@ class EncryptedMemoryStoreTests(unittest.TestCase):
                 item,
             )
             self.assertEqual(len(reopened), 1)
-            reopened._store.close()
+            reopened.close()
 
     def test_sqlite_backend_never_persists_plaintext(self):
         import os
@@ -116,7 +116,7 @@ class EncryptedMemoryStoreTests(unittest.TestCase):
                 sqlite_path=database,
             )
             store.put(MemoryItem("secret-id", {"secret": "plaintext-marker"}), key_id="memory-key")
-            store._store.close()
+            store.close()
             with open(database, "rb") as handle:
                 raw = handle.read()
             self.assertNotIn(b"plaintext-marker", raw)
