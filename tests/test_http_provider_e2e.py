@@ -6,7 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from core.http_provider import HttpProviderConfig, build_http_provider
 from core.provider_router import Provider
-from core.provider_resilience import ResilientProviderExecutor
+from core.provider_resilience import ResilientProviderExecutor, ProviderOutcomeIndeterminate
 
 
 @contextmanager
@@ -70,8 +70,9 @@ def test_http_provider_executes_json_through_resilience_boundary():
         assert received == [{"message": "NORYX7-HTTP-E2E"}]
 
 
-def test_http_provider_timeout_is_bounded_and_failover_reaches_secondary():
-    with _json_server(response={"reply": "too-late"}, delay=0.25) as (endpoint, _received):
+def test_http_provider_timeout_is_indeterminate_and_never_fails_over():
+    secondary_calls = []
+    with _json_server(response={"reply": "too-late"}, delay=0.25) as (endpoint, received):
         runtime = ResilientProviderExecutor(max_attempts=2)
         runtime.register(
             build_http_provider(
@@ -84,24 +85,27 @@ def test_http_provider_timeout_is_bounded_and_failover_reaches_secondary():
             Provider(
                 "secondary",
                 frozenset({"chat"}),
-                lambda parameters: {"reply": parameters["payload"]["message"]},
+                lambda parameters: secondary_calls.append(parameters) or {"reply": "secondary"},
             )
         )
 
-        result = runtime.execute(
-            "chat",
-            {"message": "NORYX7-TIMEOUT-E2E"},
-            principal_id="user",
-            logical_target="provider:chat",
-            authorize=_authorize,
-        )
+        import pytest
+        with pytest.raises(ProviderOutcomeIndeterminate) as raised:
+            runtime.execute(
+                "chat",
+                {"message": "NORYX7-TIMEOUT-E2E"},
+                principal_id="user",
+                logical_target="provider:chat",
+                authorize=_authorize,
+                operation_id="timeout-operation-1",
+            )
 
-        assert result.provider == "secondary"
-        assert result.output == {"reply": "NORYX7-TIMEOUT-E2E"}
-        assert tuple((a.provider, a.attempt, a.success, a.error) for a in result.attempts) == (
-            ("http-primary", 1, False, "RuntimeError"),
-            ("secondary", 2, True, None),
-        )
+        assert raised.value.provider == "http-primary"
+        assert raised.value.operation_id == "timeout-operation-1"
+        assert raised.value.effect_status == "unknown"
+        # The request reached the primary. Retrying could duplicate its side effect.
+        assert received == [{"message": "NORYX7-TIMEOUT-E2E"}]
+        assert secondary_calls == []
 
 
 def test_http_provider_does_not_accept_credentials_in_endpoint():
