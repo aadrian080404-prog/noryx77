@@ -110,6 +110,7 @@ class EncryptedRecordStore:
         envelope = self.cipher.encrypt(plaintext, key_id=key_id, aad=self._aad(record_id))
         stored = StoredCiphertext(record_id, envelope)
         with self._lock:
+            self._ensure_open()
             if self._db is None:
                 if record_id not in self._records and len(self._records) >= self.max_records:
                     raise MemoryError("storage_capacity_exceeded")
@@ -154,6 +155,7 @@ class EncryptedRecordStore:
         if not self._valid_id(record_id, self.MAX_RECORD_ID_BYTES):
             return None
         with self._lock:
+            self._ensure_open()
             if self._db is None:
                 stored = self._records.get(record_id)
                 if stored is None:
@@ -179,6 +181,7 @@ class EncryptedRecordStore:
         if not self._valid_id(record_id, self.MAX_RECORD_ID_BYTES):
             return False
         with self._lock:
+            self._ensure_open()
             if self._db is None:
                 return self._records.pop(record_id, None) is not None
             cursor = self._db.execute(
@@ -190,6 +193,7 @@ class EncryptedRecordStore:
     def __len__(self) -> int:
         self._ensure_open()
         with self._lock:
+            self._ensure_open()
             if self._db is None:
                 return len(self._records)
             return self._db.execute(
@@ -201,6 +205,7 @@ class EncryptedRecordStore:
         self._ensure_open()
         """Return ciphertext records for a persistence backend; no plaintext is exposed."""
         with self._lock:
+            self._ensure_open()
             if self._db is None:
                 return tuple(self._records.values())
             rows = self._db.execute(
