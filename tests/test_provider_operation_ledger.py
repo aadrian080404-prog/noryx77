@@ -152,3 +152,27 @@ def test_executor_ledger_allows_failover_only_after_confirmed_no_effect(tmp_path
     assert ledger.get("chat-2").attempt_count == 2
     assert calls == [{"payload": {"message": "hello"}}]
     ledger.close()
+
+
+def test_dispatched_operation_can_be_reconciled_after_process_restart(tmp_path):
+    path = str(tmp_path / "operations.sqlite")
+    first = ProviderOperationLedger(path)
+    first.prepare(
+        "op-crash", principal_id="principal", capability="payment",
+        logical_target="merchant:1", payload={"amount": 125},
+    )
+    first.begin_attempt("op-crash", "primary")
+    first.close()  # Simulate a crash after dispatch, before recording a response.
+
+    reopened = ProviderOperationLedger(
+        path, authorize_reconciler=lambda actor, operation: actor == "auditor",
+    )
+    assert reopened.get("op-crash").status == "dispatched"
+    recovered = reopened.reconcile(
+        "op-crash", actor_id="auditor", outcome="not_applied",
+        receipt_digest=_receipt("crash-reconciliation"),
+    )
+    assert recovered.status == "reconciled_not_applied"
+    reopened.begin_attempt("op-crash", "secondary")
+    assert reopened.get("op-crash").attempt_count == 2
+    reopened.close()
