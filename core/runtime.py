@@ -262,6 +262,42 @@ class NORYXRuntime:
                     principal_key_fingerprint=principal_key_fingerprint,
                 )
                 committed["state_commit"] = state_commit
+                # Offline memory follows the same invariant: commit first, persist second.
+                committed["memory_persisted"] = True
+                try:
+                    final_text = (
+                        produced.decode("utf-8", errors="replace")
+                        if isinstance(produced, bytes)
+                        else str(produced)
+                    )
+                    self.memory.put(
+                        MemoryItem(
+                            "task:" + execution_spec.execution_id + ":" + task_id,
+                            final_text,
+                            kind="working",
+                            source=task_id,
+                            importance=0.5,
+                            execution_id=execution_spec.execution_id,
+                        )
+                    )
+                    self.memory.put(
+                        MemoryItem(
+                            "execution:" + execution_spec.execution_id + ":final",
+                            final_text,
+                            kind="working",
+                            source=task_id,
+                            importance=0.7,
+                            execution_id=execution_spec.execution_id,
+                        )
+                    )
+                except Exception as memory_error:
+                    committed["memory_persisted"] = False
+                    self.audit.record(
+                        "memory_post_commit_persistence_failure",
+                        task_id=task_id,
+                        execution_id=execution_spec.execution_id,
+                        error=type(memory_error).__name__,
+                    )
 
             sync_envelope = self._offline.execute(
                 execution=execution,
@@ -275,6 +311,7 @@ class NORYXRuntime:
                 "task_id": task_id,
                 "execution_id": execution_id,
                 "state_commit": committed["state_commit"],
+                "memory_persisted": committed.get("memory_persisted", False),
                 "sync_envelope": sync_envelope,
             }
 
