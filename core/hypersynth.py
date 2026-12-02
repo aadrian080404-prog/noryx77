@@ -294,15 +294,6 @@ class Hypersynth:
         metacognitive_check, reflection = self.metacognition.reflect(routed_task, plan, hypotheses, simulations, tuple(results), output_check)
         if not isinstance(metacognitive_check, VerificationResult) or not metacognitive_check.is_well_formed() or not metacognitive_check.valid: return self._reject("metacognition", routed_task, metacognitive_check if isinstance(metacognitive_check, VerificationResult) else VerificationResult(False, "metacognition", "invalid_metacognition_result"), results=tuple(results), hypotheses=hypotheses, simulations=simulations)
         if metacognitive_check.stage != "metacognition": return self._reject("metacognition", routed_task, VerificationResult(False, "metacognition", "metacognition_stage_mismatch"), results=tuple(results), hypotheses=hypotheses, simulations=simulations)
-        if self.memory is not None:
-            try:
-                from .memory import MemoryItem
-                memory_key = "task:" + routed_task.execution_id + ":" + routed_task.task_id
-                self.memory.put(MemoryItem(memory_key, final_output, kind="working", source=routed_task.task_id, importance=0.5, execution_id=routed_task.execution_id))
-                execution_key = "execution:" + routed_task.execution_id + ":final"
-                self.memory.put(MemoryItem(execution_key, final_output, kind="working", source=routed_task.task_id, importance=0.7, execution_id=routed_task.execution_id))
-            except Exception:
-                return self._reject("verification", routed_task, VerificationResult(False, "memory", "memory_persistence_failure"), results=tuple(results), hypotheses=hypotheses, simulations=simulations)
         if self.recovery is not None:
             try: self.recovery.require_normal(expected_epoch=recovery_epoch)
             except PermissionError as exc: return self._reject("metacognition", routed_task, VerificationResult(False, "recovery", str(exc)), results=tuple(results), hypotheses=hypotheses, simulations=simulations)
