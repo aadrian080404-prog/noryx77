@@ -27,6 +27,8 @@ class MachineInspiredTests(unittest.TestCase):
         self.assertEqual(result[0].subject, "x")
         self.assertEqual(result[0].evidence, ("a", "b"))
         self.assertLessEqual(result[0].likelihood, 1.0)
+        self.assertEqual(result[0].calibration_status, "uncalibrated")
+        self.assertEqual(result[0].score_semantics, "heuristic_severity_mean_not_probability")
 
     def test_graph_digest_is_deterministic(self):
         graph = EventGraph(max_events=4)
