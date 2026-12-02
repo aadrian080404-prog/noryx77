@@ -18,6 +18,7 @@ from .interaction_context import InteractionContext, build_interaction_context
 from .user_understanding import UnderstandingConsent, UserContent, UserUnderstandingEngine
 from .limits import RuntimeLimits
 from .memory import MemoryStore
+from .secure_memory import EncryptedMemoryStore
 from .offline import OfflineExecution, OfflineRuntime, OfflineSnapshot
 from .offline_adapters import BoundAuthenticatedCipher, PolicyOfflineAdapter, VerificationOfflineAdapter
 from .orchestration import OrchestrationCoordinator, OrchestrationEnvelope, OrchestrationStage
@@ -40,6 +41,9 @@ class NORYXRuntime:
         state_journal_path: str | None = None,
         state_journal_cipher: AuthenticatedCipher | None = None,
         state_journal_key_id: str | None = None,
+        memory_store_path: str | None = None,
+        memory_store_cipher: AuthenticatedCipher | None = None,
+        memory_store_key_id: str | None = None,
         model_fabric=None,
         user_understanding: UserUnderstandingEngine | None = None,
     ):
@@ -53,7 +57,22 @@ class NORYXRuntime:
         self.recovery = RecoveryController()
         self.security = SecurityBoundary(self.policy, self.verifier, recovery=self.recovery)
         self.action_gate = ActionGate(self.policy, self.security, self.limits)
-        self.memory = MemoryStore(max_items=self.limits.max_memory_items)
+        if memory_store_path is None and (memory_store_cipher is not None or memory_store_key_id is not None):
+            raise ValueError("memory_store_path_required_for_encryption")
+        if memory_store_path is not None:
+            if not isinstance(memory_store_cipher, AuthenticatedCipher):
+                raise TypeError("memory_store_cipher_required")
+            if not isinstance(memory_store_key_id, str) or not memory_store_key_id.strip():
+                raise ValueError("memory_store_key_id_required")
+            self.memory = EncryptedMemoryStore(
+                memory_store_cipher,
+                namespace="runtime-memory",
+                max_items=self.limits.max_memory_items,
+                sqlite_path=memory_store_path,
+                key_id=memory_store_key_id,
+            )
+        else:
+            self.memory = MemoryStore(max_items=self.limits.max_memory_items)
         if state_journal_path is None and (state_journal_cipher is not None or state_journal_key_id is not None):
             raise ValueError("state_journal_path_required_for_encryption")
         self.state_journal = (
@@ -129,6 +148,8 @@ class NORYXRuntime:
         """Close durable runtime resources; safe to call more than once."""
         if self.state_journal is not None:
             self.state_journal.close()
+        if isinstance(self.memory, EncryptedMemoryStore):
+            self.memory.close()
 
     def install_offline_snapshot(self, snapshot: OfflineSnapshot) -> None:
         if self._offline is None:
