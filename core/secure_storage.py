@@ -1,13 +1,13 @@
 """Encrypted storage boundary for sensitive NORYX7 records.
 
-The store keeps ciphertext, never plaintext, and authenticates the namespace and
-record identity as associated data. A production backend can replace the
-in-memory dictionary without changing the cryptographic contract.
+The store persists authenticated ciphertext only. The optional SQLite backend
+stores envelope metadata and ciphertext; key material remains in the caller's
+KeyProvider and is never written to this database.
 """
-
 from __future__ import annotations
 
 from dataclasses import dataclass
+import sqlite3
 from threading import RLock
 
 from .crypto import AuthenticatedCipher, EncryptedEnvelope
@@ -20,12 +20,20 @@ class StoredCiphertext:
 
 
 class EncryptedRecordStore:
-    """Bounded encrypted record store; plaintext exists only at the API boundary."""
+    """Bounded encrypted record store with in-memory or SQLite ciphertext backing."""
 
     MAX_RECORD_ID_BYTES = 256
     MAX_KEY_ID_BYTES = 256
+    MAX_DATABASE_PATH_BYTES = 4096
 
-    def __init__(self, cipher: AuthenticatedCipher, *, namespace: str, max_records: int = 10_000):
+    def __init__(
+        self,
+        cipher: AuthenticatedCipher,
+        *,
+        namespace: str,
+        max_records: int = 10_000,
+        sqlite_path: str | None = None,
+    ):
         if not isinstance(cipher, AuthenticatedCipher):
             raise ValueError("cipher_required")
         if not isinstance(namespace, str) or not namespace.strip():
@@ -34,11 +42,39 @@ class EncryptedRecordStore:
             raise ValueError("max_records must be a positive integer")
         if len(namespace.encode("utf-8")) > self.MAX_RECORD_ID_BYTES:
             raise ValueError("namespace_too_large")
+        if sqlite_path is not None:
+            if (
+                not isinstance(sqlite_path, str)
+                or not sqlite_path.strip()
+                or sqlite_path == ":memory:"
+                or len(sqlite_path.encode("utf-8")) > self.MAX_DATABASE_PATH_BYTES
+            ):
+                raise ValueError("durable_sqlite_path_required")
         self.cipher = cipher
         self.namespace = namespace
         self.max_records = max_records
         self._records: dict[str, StoredCiphertext] = {}
         self._lock = RLock()
+        self._db: sqlite3.Connection | None = None
+        if sqlite_path is not None:
+            self._db = sqlite3.connect(sqlite_path, check_same_thread=False, isolation_level=None)
+            self._db.execute("PRAGMA journal_mode=WAL")
+            self._db.execute("PRAGMA synchronous=FULL")
+            self._db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS encrypted_records (
+                    namespace TEXT NOT NULL,
+                    record_id TEXT NOT NULL,
+                    key_id TEXT NOT NULL,
+                    nonce BLOB NOT NULL,
+                    ciphertext BLOB NOT NULL,
+                    aad BLOB NOT NULL,
+                    version INTEGER NOT NULL,
+                    algorithm TEXT NOT NULL,
+                    PRIMARY KEY(namespace, record_id)
+                )
+                """
+            )
 
     @classmethod
     def _valid_id(cls, value: str, limit: int) -> bool:
@@ -46,6 +82,17 @@ class EncryptedRecordStore:
 
     def _aad(self, record_id: str) -> bytes:
         return f"noryx7/{self.namespace}/v1/{record_id}".encode("utf-8")
+
+    @staticmethod
+    def _envelope(row) -> EncryptedEnvelope:
+        return EncryptedEnvelope(
+            key_id=row[0],
+            nonce=bytes(row[1]),
+            ciphertext=bytes(row[2]),
+            aad=bytes(row[3]),
+            version=row[4],
+            algorithm=row[5],
+        )
 
     def put(self, record_id: str, plaintext: bytes, *, key_id: str) -> None:
         if not self._valid_id(record_id, self.MAX_RECORD_ID_BYTES):
@@ -55,33 +102,117 @@ class EncryptedRecordStore:
         if not self._valid_id(key_id, self.MAX_KEY_ID_BYTES):
             raise ValueError("key_id_required")
         envelope = self.cipher.encrypt(plaintext, key_id=key_id, aad=self._aad(record_id))
+        stored = StoredCiphertext(record_id, envelope)
         with self._lock:
-            if record_id not in self._records and len(self._records) >= self.max_records:
-                raise MemoryError("storage_capacity_exceeded")
-            self._records[record_id] = StoredCiphertext(record_id, envelope)
+            if self._db is None:
+                if record_id not in self._records and len(self._records) >= self.max_records:
+                    raise MemoryError("storage_capacity_exceeded")
+                self._records[record_id] = stored
+                return
+
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                exists = self._db.execute(
+                    "SELECT 1 FROM encrypted_records WHERE namespace=? AND record_id=?",
+                    (self.namespace, record_id),
+                ).fetchone()
+                count = self._db.execute(
+                    "SELECT COUNT(*) FROM encrypted_records WHERE namespace=?",
+                    (self.namespace,),
+                ).fetchone()[0]
+                if exists is None and count >= self.max_records:
+                    raise MemoryError("storage_capacity_exceeded")
+                self._db.execute(
+                    """
+                    INSERT INTO encrypted_records
+                    (namespace, record_id, key_id, nonce, ciphertext, aad, version, algorithm)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(namespace, record_id) DO UPDATE SET
+                        key_id=excluded.key_id,
+                        nonce=excluded.nonce,
+                        ciphertext=excluded.ciphertext,
+                        aad=excluded.aad,
+                        version=excluded.version,
+                        algorithm=excluded.algorithm
+                    """,
+                    (self.namespace, record_id, envelope.key_id, envelope.nonce,
+                     envelope.ciphertext, envelope.aad, envelope.version, envelope.algorithm),
+                )
+                self._db.execute("COMMIT")
+            except Exception:
+                self._db.execute("ROLLBACK")
+                raise
 
     def get(self, record_id: str) -> bytes | None:
         if not self._valid_id(record_id, self.MAX_RECORD_ID_BYTES):
             return None
         with self._lock:
-            stored = self._records.get(record_id)
-            if stored is None:
-                return None
-            if stored.envelope.aad != self._aad(record_id):
+            if self._db is None:
+                stored = self._records.get(record_id)
+                if stored is None:
+                    return None
+                envelope = stored.envelope
+            else:
+                row = self._db.execute(
+                    """
+                    SELECT key_id, nonce, ciphertext, aad, version, algorithm
+                    FROM encrypted_records WHERE namespace=? AND record_id=?
+                    """,
+                    (self.namespace, record_id),
+                ).fetchone()
+                if row is None:
+                    return None
+                envelope = self._envelope(row)
+            if envelope.aad != self._aad(record_id):
                 raise ValueError("storage_metadata_integrity_failed")
-            return self.cipher.decrypt(stored.envelope)
+            return self.cipher.decrypt(envelope)
 
     def delete(self, record_id: str) -> bool:
         if not self._valid_id(record_id, self.MAX_RECORD_ID_BYTES):
             return False
         with self._lock:
-            return self._records.pop(record_id, None) is not None
+            if self._db is None:
+                return self._records.pop(record_id, None) is not None
+            cursor = self._db.execute(
+                "DELETE FROM encrypted_records WHERE namespace=? AND record_id=?",
+                (self.namespace, record_id),
+            )
+            return cursor.rowcount > 0
 
     def __len__(self) -> int:
         with self._lock:
-            return len(self._records)
+            if self._db is None:
+                return len(self._records)
+            return self._db.execute(
+                "SELECT COUNT(*) FROM encrypted_records WHERE namespace=?",
+                (self.namespace,),
+            ).fetchone()[0]
 
     def snapshot_ciphertext(self) -> tuple[StoredCiphertext, ...]:
         """Return ciphertext records for a persistence backend; no plaintext is exposed."""
         with self._lock:
-            return tuple(self._records.values())
+            if self._db is None:
+                return tuple(self._records.values())
+            rows = self._db.execute(
+                """
+                SELECT record_id, key_id, nonce, ciphertext, aad, version, algorithm
+                FROM encrypted_records WHERE namespace=? ORDER BY record_id
+                """,
+                (self.namespace,),
+            ).fetchall()
+            return tuple(
+                StoredCiphertext(row[0], self._envelope(row[1:]))
+                for row in rows
+            )
+
+    def close(self) -> None:
+        with self._lock:
+            if self._db is not None:
+                self._db.close()
+                self._db = None
+
+    def __enter__(self) -> "EncryptedRecordStore":
+        return self
+
+    def __exit__(self, exc_type, exc, traceback) -> None:
+        self.close()
