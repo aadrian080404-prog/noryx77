@@ -68,6 +68,8 @@ class Forecast:
     likelihood: float
     horizon: float
     evidence: tuple[str, ...]
+    calibration_status: str = "uncalibrated"
+    score_semantics: str = "heuristic_severity_mean_not_probability"
 
 
 @dataclass(frozen=True)
