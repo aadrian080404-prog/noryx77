@@ -26,7 +26,8 @@ class RuntimeAdapter:
         if len(text.encode("utf-8")) > 8192:
             raise ValueError("browser_input_too_large")
 
-        execution_id = execution_id or uuid4().hex
+        if execution_id is None:
+            execution_id = uuid4().hex
         if (
             not isinstance(execution_id, str)
             or not execution_id.strip()
