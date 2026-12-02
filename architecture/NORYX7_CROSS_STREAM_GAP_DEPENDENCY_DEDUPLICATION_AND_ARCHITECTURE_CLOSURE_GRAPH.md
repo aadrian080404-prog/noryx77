@@ -326,3 +326,7 @@ New cross-stream matrix: [NORYX7_W01_W12_ACCOUNTABILITY_AND_ACCEPTANCE_EVIDENCE_
 ## Accountability and proof-gate binding — 2026-12-02
 
 See [NORYX7_W01_W12_ACCOUNTABILITY_AND_ACCEPTANCE_EVIDENCE_MATRIX.md](NORYX7_W01_W12_ACCOUNTABILITY_AND_ACCEPTANCE_EVIDENCE_MATRIX.md) for the source-aligned single-owner map, typed operation identity contract, nine closure proof gates and bootstrap resolution for trust-root/principal/federation dependencies. This matrix operationalizes the candidate clusters C01–C12 as accountable workstream responsibilities without merging their GAP occurrences. The dependency graph remains a proposal pending owner review and ADR disposition; all streams remain PARTIAL.
+
+## Cross-contract interoperability audit — 2026-12-02
+
+See [NORYX7_CROSS_CONTRACT_STATE_IDENTITY_RECEIPT_AND_AUTHORITY_INTEROPERABILITY_AUDIT.md](NORYX7_CROSS_CONTRACT_STATE_IDENTITY_RECEIPT_AND_AUTHORITY_INTEROPERABILITY_AUDIT.md) for the state-vocabulary alias proposal, operation/effect/attempt identity separation, receipt issuer matrix and twelve unresolved contract joins. This is a design review artifact only; no ADR is accepted and W01–W12 remain PARTIAL. The latest PR #212 compare reports 95 changed paths; the prior 93-filename ledger reconciliation is not same-head complete coverage.
