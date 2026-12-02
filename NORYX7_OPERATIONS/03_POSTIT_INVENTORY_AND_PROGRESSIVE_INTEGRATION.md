@@ -256,3 +256,13 @@ The initial board above describes the `main` snapshot. The following changes wer
 - `ProviderOutcomeIndeterminate` exposes the unresolved operation and attempt evidence; no settlement reconciler or financial ledger is implemented by this change.
 - No current-green claim is made. GitHub Actions workflow runs for the latest branch head have not appeared in the connector result at the time of this update.
 - The remaining W01–W12 gaps and priority order remain open. No files on `main` or the frozen baseline were changed.
+
+
+### W04 — Plan completeness correction
+
+A further code inspection found that `AgentCoordinator.assign()` used `plan.steps[:max_agents]`, silently omitting every planned step after the agent cap. This confused the number of participating agents with the number of tasks.
+
+- `core/coordination.py` now assigns **every** plan step across a bounded pool of at most `max_agents` agents.
+- `core/test_coordination_boundaries.py` now checks that a five-step plan remains five assignments even with a two-agent cap.
+- Execution remains sequential in this implementation. This change prevents silent plan truncation; it does not yet implement DAG scheduling or parallel workers.
+- Tests remain unexecuted pending an available CI run.
