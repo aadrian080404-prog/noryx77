@@ -12,11 +12,13 @@ from core.provider_resilience import ResilientProviderExecutor, ProviderOutcomeI
 @contextmanager
 def _json_server(*, response, delay=0.0):
     received = []
+    received_idempotency_keys = []
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
             length = int(self.headers.get("Content-Length", "0"))
             received.append(json.loads(self.rfile.read(length)))
+            received_idempotency_keys.append(self.headers.get("Idempotency-Key"))
             if delay:
                 time.sleep(delay)
             body = json.dumps(response).encode("utf-8")
@@ -33,7 +35,7 @@ def _json_server(*, response, delay=0.0):
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        yield f"http://127.0.0.1:{server.server_port}/provider", received
+        yield f"http://127.0.0.1:{server.server_port}/provider", received, received_idempotency_keys
     finally:
         server.shutdown()
         server.server_close()
@@ -45,7 +47,7 @@ def _authorize(principal, capability, target):
 
 
 def test_http_provider_executes_json_through_resilience_boundary():
-    with _json_server(response={"reply": "HTTP-OK"}) as (endpoint, received):
+    with _json_server(response={"reply": "HTTP-OK"}) as (endpoint, received, idempotency_keys):
         runtime = ResilientProviderExecutor(max_attempts=2)
         runtime.register(
             build_http_provider(
@@ -68,11 +70,13 @@ def test_http_provider_executes_json_through_resilience_boundary():
         assert len(result.attempts) == 1
         assert result.attempts[0].success is True
         assert received == [{"message": "NORYX7-HTTP-E2E"}]
+        assert len(idempotency_keys) == 1
+        assert isinstance(idempotency_keys[0], str) and idempotency_keys[0]
 
 
 def test_http_provider_timeout_is_indeterminate_and_never_fails_over():
     secondary_calls = []
-    with _json_server(response={"reply": "too-late"}, delay=0.25) as (endpoint, received):
+    with _json_server(response={"reply": "too-late"}, delay=0.25) as (endpoint, received, idempotency_keys):
         runtime = ResilientProviderExecutor(max_attempts=2)
         runtime.register(
             build_http_provider(
@@ -105,6 +109,7 @@ def test_http_provider_timeout_is_indeterminate_and_never_fails_over():
         assert raised.value.effect_status == "unknown"
         # The request reached the primary. Retrying could duplicate its side effect.
         assert received == [{"message": "NORYX7-TIMEOUT-E2E"}]
+        assert idempotency_keys == ["timeout-operation-1"]
         assert secondary_calls == []
 
 
