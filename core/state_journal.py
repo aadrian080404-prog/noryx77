@@ -1,8 +1,10 @@
 """Durable, crash-recoverable journal for verified NORYX7 state commits.
 
-The journal stores only canonical JSON state snapshots and identity metadata.
+The journal stores canonical state snapshots and identity metadata. State
+payloads are encrypted only when a caller supplies an AuthenticatedCipher and
+stable key ID; legacy callers without them retain plaintext compatibility.
 SQLite provides transactional durability; the application remains responsible
-for choosing a storage location with the required OS/filesystem protections.
+for key custody and OS/filesystem protections.
 """
 from __future__ import annotations
 
