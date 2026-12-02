@@ -435,3 +435,7 @@ The linked ledger now covers **27 bounded architecture documents**, **171 litera
 ## Counting correction — cross-document scan coverage
 
 The ledger currently represents 27 document-scan slots across three waves, not 27 proven unique files. Three overlaps between the initial occurrence-bearing source set and the second wave are confirmed; the initial 16-file manifest also included zero-token documents whose identities are not enumerated in the occurrence table. The unique-document count is therefore bounded at **20–24 pending manifest reconciliation**. The stable extraction totals are **171 token occurrences / 143 distinct identifiers**. Semantic dedup remains incomplete.
+
+## W01–W12 accountability and acceptance evidence
+
+New cross-stream matrix: [NORYX7_W01_W12_ACCOUNTABILITY_AND_ACCEPTANCE_EVIDENCE_MATRIX.md](NORYX7_W01_W12_ACCOUNTABILITY_AND_ACCEPTANCE_EVIDENCE_MATRIX.md). It binds each stream's primary design owner to upstream contracts, acceptance evidence, producer, independent verifier and non-success condition, and defines twelve bounded acceptance gates. This is a proposal only; W01–W12 remain PARTIAL. No implementation or verification status is promoted.
