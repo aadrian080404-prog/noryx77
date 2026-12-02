@@ -138,6 +138,10 @@ def test_qualification_registry_blocks_unqualified_specialist_dispatch():
 
     with pytest.raises(PermissionError, match="no_authorized_agent"):
         fabric.dispatch("owner", AgentInput("hello"), "general")
+    # A qualified skill must be explicitly named; an unspecified capability
+    # cannot inherit qualification from some other skill.
+    with pytest.raises(PermissionError, match="no_authorized_agent"):
+        fabric.dispatch("owner", AgentInput("hello"))
 
     qualification.propose("agent-qualified", "general", "1", proposer_id="owner")
     qualification.transition("agent-qualified", "general", "1", expected_status="proposed",
