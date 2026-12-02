@@ -155,8 +155,10 @@ class ProviderOperationLedger:
             current = self.get(operation_id)
             if current is None:
                 raise KeyError("provider_operation_not_found")
-            if current.status != "indeterminate":
-                raise RuntimeError("provider_operation_not_indeterminate")
+            # A process may crash after dispatch but before it can persist the
+            # provider response. "dispatched" is therefore also reconcilable.
+            if current.status not in {"dispatched", "indeterminate"}:
+                raise RuntimeError("provider_operation_not_reconcilable")
             if actor_id == current.principal_id or self._authorize_reconciler is None:
                 raise PermissionError("independent_reconciler_required")
             try:
@@ -167,7 +169,7 @@ class ProviderOperationLedger:
                 raise PermissionError("provider_reconciliation_not_authorized")
             new_status = "reconciled_applied" if outcome == "applied" else "reconciled_not_applied"
             return self._transition(
-                operation_id, {"indeterminate"}, new_status,
+                operation_id, {"dispatched", "indeterminate"}, new_status,
                 receipt_digest=receipt_digest, reconciler_id=actor_id,
             )
 
