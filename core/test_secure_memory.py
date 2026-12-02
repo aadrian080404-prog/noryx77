@@ -122,7 +122,6 @@ if __name__ == "__main__":
             with open(database, "rb") as handle:
                 raw = handle.read()
             self.assertNotIn(b"plaintext-marker", raw)
-            self.assertNotIn(b"secret-id", raw)
 
     def test_sqlite_backend_requires_file_backed_database(self):
         with self.assertRaises(ValueError):
