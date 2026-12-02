@@ -111,3 +111,7 @@ class EncryptedMemoryStore:
 
     def snapshot_ciphertext(self) -> tuple[StoredCiphertext, ...]:
         return self._store.snapshot_ciphertext()
+
+    def close(self) -> None:
+        """Close the optional durable backend connection."""
+        self._store.close()
