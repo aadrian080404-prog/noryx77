@@ -202,7 +202,6 @@ class EncryptedRecordStore:
             ).fetchone()[0]
 
     def snapshot_ciphertext(self) -> tuple[StoredCiphertext, ...]:
-        self._ensure_open()
         """Return ciphertext records for a persistence backend; no plaintext is exposed."""
         with self._lock:
             self._ensure_open()
