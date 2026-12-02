@@ -56,6 +56,7 @@ class EncryptedRecordStore:
         self._records: dict[str, StoredCiphertext] = {}
         self._lock = RLock()
         self._db: sqlite3.Connection | None = None
+        self._closed = False
         if sqlite_path is not None:
             self._db = sqlite3.connect(sqlite_path, check_same_thread=False, isolation_level=None)
             self._db.execute("PRAGMA journal_mode=WAL")
@@ -80,6 +81,10 @@ class EncryptedRecordStore:
     def _valid_id(cls, value: str, limit: int) -> bool:
         return isinstance(value, str) and bool(value.strip()) and len(value.encode("utf-8")) <= limit
 
+    def _ensure_open(self) -> None:
+        if self._closed:
+            raise RuntimeError("encrypted_record_store_closed")
+
     def _aad(self, record_id: str) -> bytes:
         return f"noryx7/{self.namespace}/v1/{record_id}".encode("utf-8")
 
@@ -95,6 +100,7 @@ class EncryptedRecordStore:
         )
 
     def put(self, record_id: str, plaintext: bytes, *, key_id: str) -> None:
+        self._ensure_open()
         if not self._valid_id(record_id, self.MAX_RECORD_ID_BYTES):
             raise ValueError("record_id_required")
         if not isinstance(plaintext, bytes):
@@ -144,6 +150,7 @@ class EncryptedRecordStore:
                 raise
 
     def get(self, record_id: str) -> bytes | None:
+        self._ensure_open()
         if not self._valid_id(record_id, self.MAX_RECORD_ID_BYTES):
             return None
         with self._lock:
@@ -168,6 +175,7 @@ class EncryptedRecordStore:
             return self.cipher.decrypt(envelope)
 
     def delete(self, record_id: str) -> bool:
+        self._ensure_open()
         if not self._valid_id(record_id, self.MAX_RECORD_ID_BYTES):
             return False
         with self._lock:
@@ -180,6 +188,7 @@ class EncryptedRecordStore:
             return cursor.rowcount > 0
 
     def __len__(self) -> int:
+        self._ensure_open()
         with self._lock:
             if self._db is None:
                 return len(self._records)
@@ -189,6 +198,7 @@ class EncryptedRecordStore:
             ).fetchone()[0]
 
     def snapshot_ciphertext(self) -> tuple[StoredCiphertext, ...]:
+        self._ensure_open()
         """Return ciphertext records for a persistence backend; no plaintext is exposed."""
         with self._lock:
             if self._db is None:
@@ -207,9 +217,11 @@ class EncryptedRecordStore:
 
     def close(self) -> None:
         with self._lock:
-            if self._db is not None:
-                self._db.close()
-                self._db = None
+            if not self._closed:
+                if self._db is not None:
+                    self._db.close()
+                    self._db = None
+                self._closed = True
 
     def __enter__(self) -> "EncryptedRecordStore":
         return self
