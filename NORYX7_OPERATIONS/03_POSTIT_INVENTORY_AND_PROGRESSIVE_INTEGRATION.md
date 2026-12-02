@@ -237,3 +237,22 @@ These are the first edges that should become explicit contract tests:
 10. **FIN-001:** Specify payment operation IDs, double-entry ledger and settlement receipts before any live payment integration.
 
 **Current conclusion:** the repository has a substantial set of real foundations and tests, but multiple fabrics remain partial or absent. The fastest safe route is to close the verified spine, connect existing components, and only then grow the agent cohort and implement the missing distributed/financial/simulation fabrics.
+
+
+## 8. Implementation update on the integration branch
+
+The initial board above describes the `main` snapshot. The following changes were subsequently made on this PR branch and supersede the corresponding base-snapshot observations:
+
+| Segment | Files changed | Implementation change | Verification status |
+|---|---|---|---|
+| W04 — Agent Mesh | `core/agent_mesh.py`, `core/test_agent_mesh.py` | Added thread-safe, per-role round-robin routing instead of always selecting the lexicographically first agent. | Tests added; not yet executed. |
+| W04 — Agent Fabric | `core/agent_fabric.py`, `core/test_agent_fabric.py` | Added atomic round-robin cursor among agents eligible for the requested skill. Existing identity, trust, principal and failed-agent gates remain in the dispatch path. | Tests added; not yet executed. |
+| W05/W12 — Provider effects | `core/provider_resilience.py`, `tests/test_provider_resilience.py` | Added stable logical operation IDs and explicit effect states. Automatic failover is allowed only for a typed provider failure proving `not_applied`; generic exceptions and `applied/unknown` outcomes stop for reconciliation. | Tests added; not yet executed. |
+
+### Important scope limits
+
+- Round-robin routing improves distribution fairness only. It does **not** implement parallel execution, load-aware scheduling, leases, fencing, failure detection or distributed coordination.
+- Provider operation IDs are passed to provider handlers, but a provider's actual idempotency/reconciliation API still needs an adapter and durable operation ledger.
+- `ProviderOutcomeIndeterminate` exposes the unresolved operation and attempt evidence; no settlement reconciler or financial ledger is implemented by this change.
+- No current-green claim is made. GitHub Actions workflow runs for the latest branch head have not appeared in the connector result at the time of this update.
+- The remaining W01–W12 gaps and priority order remain open. No files on `main` or the frozen baseline were changed.
