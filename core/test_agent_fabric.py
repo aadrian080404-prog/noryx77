@@ -119,3 +119,58 @@ def test_failed_agent_requires_explicit_reset():
         agent.run(AgentInput("hello"))
     agent.reset()
     assert agent.phase is AgentPhase.IDLE and agent.last_failure is None
+
+
+def test_qualification_registry_blocks_unqualified_specialist_dispatch():
+    from core.skill_qualification import SkillQualificationRegistry
+
+    skills = AgentSkillRegistry()
+    skills.register(AgentSkill("general", "general capability"))
+    identities = IdentityRegistry()
+    identity, _ = AgentIdentityAuthority.generate("agent-qualified")
+    identities.register(identity)
+    agent = AgentCore("agent-qualified", Brain())
+    qualification = SkillQualificationRegistry(
+        authorize_approver=lambda actor, agent_id, skill, digest: actor == "reviewer"
+    )
+    fabric = AgentFabric(skills, identities, lambda *args: True, qualification_registry=qualification)
+    fabric.register(AgentBinding(agent, identity, ("general",)))
+
+    with pytest.raises(PermissionError, match="no_authorized_agent"):
+        fabric.dispatch("owner", AgentInput("hello"), "general")
+
+    qualification.propose("agent-qualified", "general", "1", proposer_id="owner")
+    qualification.transition("agent-qualified", "general", "1", expected_status="proposed",
+                             new_status="sandboxed", actor_id="sandbox", evidence_digest="a" * 64)
+    qualification.transition("agent-qualified", "general", "1", expected_status="sandboxed",
+                             new_status="tested", actor_id="runner", evidence_digest="b" * 64,
+                             tests_passed=True)
+    qualification.transition("agent-qualified", "general", "1", expected_status="tested",
+                             new_status="approved", actor_id="reviewer", evidence_digest="a" * 64)
+    assert fabric.dispatch("owner", AgentInput("hello"), "general").verified
+
+
+def test_suspended_specialist_is_removed_from_dispatch():
+    from core.skill_qualification import SkillQualificationRegistry
+
+    skills = AgentSkillRegistry()
+    skills.register(AgentSkill("general", "general capability"))
+    identities = IdentityRegistry()
+    identity, _ = AgentIdentityAuthority.generate("agent-suspended")
+    identities.register(identity)
+    agent = AgentCore("agent-suspended", Brain())
+    qualification = SkillQualificationRegistry(authorize_approver=lambda *args: True)
+    qualification.propose("agent-suspended", "general", "1", proposer_id="owner")
+    qualification.transition("agent-suspended", "general", "1", expected_status="proposed",
+                             new_status="sandboxed", actor_id="sandbox", evidence_digest="a" * 64)
+    qualification.transition("agent-suspended", "general", "1", expected_status="sandboxed",
+                             new_status="tested", actor_id="runner", evidence_digest="b" * 64,
+                             tests_passed=True)
+    qualification.transition("agent-suspended", "general", "1", expected_status="tested",
+                             new_status="approved", actor_id="reviewer", evidence_digest="a" * 64)
+    qualification.transition("agent-suspended", "general", "1", expected_status="approved",
+                             new_status="suspended", actor_id="security", evidence_digest="b" * 64)
+    fabric = AgentFabric(skills, identities, lambda *args: True, qualification_registry=qualification)
+    fabric.register(AgentBinding(agent, identity, ("general",)))
+    with pytest.raises(PermissionError, match="no_authorized_agent"):
+        fabric.dispatch("owner", AgentInput("hello"), "general")
