@@ -55,3 +55,33 @@ class RuntimeEncryptedMemoryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_runtime_persists_memory_only_after_state_commit(self):
+        from .memory import MemoryStore
+        from .contracts import TaskSpec
+
+        runtime = NORYXRuntime()
+
+        class CommitAwareMemory(MemoryStore):
+            def put(inner_self, item):
+                assert runtime.state.get(item.execution_id) is not None
+                return super(CommitAwareMemory, inner_self).put(item)
+
+        memory = CommitAwareMemory()
+        runtime.memory = memory
+        runtime.hypersynth.memory = memory
+        result = runtime.run_hypersynth(
+            TaskSpec(
+                task_id="post-commit-memory",
+                task_type="compute",
+                objective="Return a simple verified result",
+                input={"value": 7},
+                execution_id="execution-post-commit",
+            )
+        )
+        self.assertEqual(result["status"], "completed")
+        self.assertTrue(result["memory_persisted"])
+        self.assertIsNotNone(runtime.state.get("execution-post-commit"))
+        self.assertEqual(len(memory.list(execution_id="execution-post-commit")), 2)
+        runtime.close()
