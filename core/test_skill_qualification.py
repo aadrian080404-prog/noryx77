@@ -123,3 +123,24 @@ def test_sqlite_registry_recovers_qualification_and_revision(tmp_path):
 def test_sqlite_registry_rejects_memory_only_database_path():
     with pytest.raises(ValueError, match="durable_skill_qualification_path_required"):
         SkillQualificationRegistry(sqlite_path=":memory:")
+
+
+def test_sqlite_registry_observes_revocation_from_another_process_view(tmp_path):
+    path = str(tmp_path / "shared-qualifications.sqlite")
+    authorizer = lambda actor, agent, skill, digest: actor == "reviewer"
+    writer = SkillQualificationRegistry(sqlite_path=path, authorize_approver=authorizer)
+    qualify(writer)
+    writer.transition(
+        "agent-1", "research", "1", expected_status="tested",
+        new_status="approved", actor_id="reviewer", evidence_digest=DIGEST_A,
+    )
+    reader = SkillQualificationRegistry(sqlite_path=path, authorize_approver=authorizer)
+    assert reader.is_eligible("agent-1", "research")
+
+    writer.transition(
+        "agent-1", "research", "1", expected_status="approved",
+        new_status="suspended", actor_id="security", evidence_digest=DIGEST_B,
+    )
+    assert not reader.is_eligible("agent-1", "research")
+    writer.close()
+    reader.close()
