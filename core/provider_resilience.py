@@ -122,7 +122,10 @@ class ResilientProviderExecutor:
                     )
 
                 def execute(self, execution_action):
-                    return provider.handler(dict(execution_action.parameters))
+                    parameters = {"payload": execution_action.parameters["payload"]}
+                    if provider.supports_idempotency_key:
+                        parameters["operation_id"] = execution_action.parameters["operation_id"]
+                    return provider.handler(parameters)
 
             fabric.register(Adapter())
             try:
