@@ -29,6 +29,7 @@ class StateJournal:
         self.path = path
         self.max_commits = max_commits
         self._lock = RLock()
+        self._closed = False
         self._db = sqlite3.connect(path, timeout=30, isolation_level=None, check_same_thread=False)
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA synchronous=FULL")
@@ -70,17 +71,35 @@ class StateJournal:
             raise RuntimeError("state_journal_integrity_failure")
         return commit
 
+    def _ensure_open(self) -> None:
+        if self._closed:
+            raise RuntimeError("state_journal_closed")
+
     def append(self, commit: StateCommit) -> None:
+        if not isinstance(commit, StateCommit):
+            raise TypeError("state_commit_required")
         with self._lock:
-            if self._db.execute("SELECT 1 FROM state_commits WHERE execution_id=?", (commit.execution_id,)).fetchone():
-                raise PermissionError("execution_already_journaled")
-            count = self._db.execute("SELECT COUNT(*) FROM state_commits").fetchone()[0]
-            if count >= self.max_commits:
-                raise MemoryError("journal_capacity_exceeded")
-            digest = self._digest(commit)
-            state_json = json.dumps(asdict(commit.state), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+            self._ensure_open()
+            # Lock before reading constraints to prevent cross-process check/insert races.
+            self._db.execute("BEGIN IMMEDIATE")
             try:
-                self._db.execute("BEGIN IMMEDIATE")
+                if self._db.execute(
+                    "SELECT 1 FROM state_commits WHERE execution_id=?", (commit.execution_id,)
+                ).fetchone():
+                    raise PermissionError("execution_already_journaled")
+                count = self._db.execute("SELECT COUNT(*) FROM state_commits").fetchone()[0]
+                if count >= self.max_commits:
+                    raise MemoryError("journal_capacity_exceeded")
+                highest = self._db.execute(
+                    "SELECT COALESCE(MAX(sequence), 0) FROM state_commits"
+                ).fetchone()[0]
+                if commit.sequence != highest + 1:
+                    raise RuntimeError("state_journal_sequence_conflict")
+                digest = self._digest(commit)
+                state_json = json.dumps(
+                    asdict(commit.state), ensure_ascii=False,
+                    sort_keys=True, separators=(",", ":"),
+                )
                 self._db.execute(
                     "INSERT INTO state_commits VALUES (?,?,?,?,?,?,?,?,?)",
                     (commit.execution_id, commit.task_id, state_json, commit.verification_stage,
@@ -94,6 +113,7 @@ class StateJournal:
 
     def get(self, execution_id: str) -> StateCommit | None:
         with self._lock:
+            self._ensure_open()
             row = self._db.execute(
                 "SELECT execution_id,task_id,state_json,verification_stage,sequence,principal_id,principal_key_fingerprint,record_digest,schema_version "
                 "FROM state_commits WHERE execution_id=?", (execution_id,)
@@ -102,6 +122,7 @@ class StateJournal:
 
     def recover(self) -> dict[str, StateCommit]:
         with self._lock:
+            self._ensure_open()
             rows = self._db.execute(
                 "SELECT execution_id,task_id,state_json,verification_stage,sequence,principal_id,principal_key_fingerprint,record_digest,schema_version "
                 "FROM state_commits ORDER BY sequence"
@@ -116,4 +137,13 @@ class StateJournal:
 
     def close(self) -> None:
         with self._lock:
-            self._db.close()
+            if not self._closed:
+                self._db.close()
+                self._closed = True
+
+    def __enter__(self) -> "StateJournal":
+        self._ensure_open()
+        return self
+
+    def __exit__(self, exc_type, exc, traceback) -> None:
+        self.close()
