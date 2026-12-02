@@ -28,11 +28,13 @@ class EncryptedMemoryStore:
         *,
         namespace: str = "memory",
         max_items: int = 10_000,
+        sqlite_path: str | None = None,
     ):
         self._store = EncryptedRecordStore(
             cipher,
             namespace=namespace,
             max_records=max_items,
+            sqlite_path=sqlite_path,
         )
 
     @staticmethod
