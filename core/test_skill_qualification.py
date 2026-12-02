@@ -1,0 +1,91 @@
+import pytest
+
+from core.skill_qualification import SkillQualificationRegistry
+
+
+DIGEST_A = "a" * 64
+DIGEST_B = "b" * 64
+
+
+def qualify(registry, agent="agent-1", skill="research", version="1"):
+    registry.propose(agent, skill, version, proposer_id="owner")
+    registry.transition(agent, skill, version, expected_status="proposed",
+                        new_status="sandboxed", actor_id="sandbox",
+                        evidence_digest=DIGEST_A)
+    registry.transition(agent, skill, version, expected_status="sandboxed",
+                        new_status="tested", actor_id="test-runner",
+                        evidence_digest=DIGEST_B, tests_passed=True)
+
+
+def test_skill_is_not_dispatch_eligible_until_independently_approved():
+    registry = SkillQualificationRegistry(
+        authorize_approver=lambda actor, agent, skill, digest: actor == "reviewer"
+    )
+    qualify(registry)
+    assert not registry.is_eligible("agent-1", "research")
+    approved = registry.transition(
+        "agent-1", "research", "1", expected_status="tested",
+        new_status="approved", actor_id="reviewer", evidence_digest=DIGEST_A,
+    )
+    assert approved.revision == 4
+    assert registry.is_eligible("agent-1", "research")
+
+
+def test_tested_transition_requires_explicit_passing_test_evidence():
+    registry = SkillQualificationRegistry()
+    registry.propose("agent-1", "research", "1", proposer_id="owner")
+    registry.transition("agent-1", "research", "1", expected_status="proposed",
+                        new_status="sandboxed", actor_id="sandbox",
+                        evidence_digest=DIGEST_A)
+    with pytest.raises(PermissionError, match="passing_test_evidence"):
+        registry.transition("agent-1", "research", "1", expected_status="sandboxed",
+                            new_status="tested", actor_id="runner",
+                            evidence_digest=DIGEST_B, tests_passed=False)
+
+
+def test_approval_requires_separate_authorized_reviewer():
+    registry = SkillQualificationRegistry(
+        authorize_approver=lambda actor, agent, skill, digest: actor == "reviewer"
+    )
+    qualify(registry)
+    with pytest.raises(PermissionError, match="independent_approver"):
+        registry.transition("agent-1", "research", "1", expected_status="tested",
+                            new_status="approved", actor_id="agent-1",
+                            evidence_digest=DIGEST_A)
+    with pytest.raises(PermissionError, match="not_authorized"):
+        registry.transition("agent-1", "research", "1", expected_status="tested",
+                            new_status="approved", actor_id="untrusted",
+                            evidence_digest=DIGEST_A)
+
+
+def test_suspension_immediately_removes_eligibility_and_revocation_is_terminal():
+    registry = SkillQualificationRegistry(
+        authorize_approver=lambda actor, agent, skill, digest: True
+    )
+    qualify(registry)
+    registry.transition("agent-1", "research", "1", expected_status="tested",
+                        new_status="approved", actor_id="reviewer",
+                        evidence_digest=DIGEST_A)
+    registry.transition("agent-1", "research", "1", expected_status="approved",
+                        new_status="suspended", actor_id="security",
+                        evidence_digest=DIGEST_B)
+    assert not registry.is_eligible("agent-1", "research")
+    registry.transition("agent-1", "research", "1", expected_status="suspended",
+                        new_status="revoked", actor_id="security",
+                        evidence_digest=DIGEST_A)
+    with pytest.raises(PermissionError, match="invalid_skill_qualification_transition"):
+        registry.transition("agent-1", "research", "1", expected_status="revoked",
+                            new_status="approved", actor_id="reviewer",
+                            evidence_digest=DIGEST_B)
+
+
+def test_optimistic_state_conflict_prevents_stale_transition():
+    registry = SkillQualificationRegistry()
+    registry.propose("agent-1", "research", "1", proposer_id="owner")
+    registry.transition("agent-1", "research", "1", expected_status="proposed",
+                        new_status="sandboxed", actor_id="sandbox",
+                        evidence_digest=DIGEST_A)
+    with pytest.raises(RuntimeError, match="state_conflict"):
+        registry.transition("agent-1", "research", "1", expected_status="proposed",
+                            new_status="revoked", actor_id="security",
+                            evidence_digest=DIGEST_B)
