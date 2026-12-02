@@ -57,7 +57,7 @@ Each Post-it should ultimately be split to the smallest independently testable c
 | Post-it | Snapshot evidence | State | Next action |
 |---|---|---|---|
 | W03-01 Working memory | `core/memory.py`: bounded in-process store with execution isolation | PARTIAL | Define lifecycle, eviction, process-restart expectations and tenant/principal isolation. |
-| W03-02 Encrypted memory persistence | `core/secure_memory.py` wraps `EncryptedRecordStore` | PARTIAL | Inspect backing-store durability, key lifecycle, restart recovery, corruption and migration tests. |
+| W03-02 Encrypted memory persistence | `core/secure_memory.py` wraps `EncryptedRecordStore`, whose current backing map is in-process; `InMemoryKeyProvider` is test-only | PARTIAL | Add durable ciphertext backend only with externally managed stable keys, then prove restart recovery and rotation. |
 | W03-03 State journal | `core/state_journal.py`: SQLite WAL/FULL, digest checks and recovery | PARTIAL | Verify crash consistency, protected storage roots, migrations, backup/restore and concurrent writers. |
 | W03-04 Memory-after-commit invariant | State and memory APIs exist; full atomic cross-store guarantee not established | PARTIAL | Define outbox/transaction protocol so unverified or uncommitted results never enter durable memory. |
 | W03-05 External side-effect ledger | No complete shared effect ledger established here | NOT_FOUND / GAP | Introduce operation IDs, idempotency keys, indeterminate status and reconciliation receipts. |
@@ -67,9 +67,9 @@ Each Post-it should ultimately be split to the smallest independently testable c
 | Post-it | Snapshot evidence | State | Next action |
 |---|---|---|---|
 | W04-01 Agent identity and skills | `core/agent_fabric.py`, `core/agent_skills.py`, `core/agent_runtime.py` | PARTIAL | Build initial small trusted cohort and verify capability-to-skill-to-authority mapping. |
-| W04-02 Agent mesh routing | `core/agent_mesh.py` selects the lexicographically first matching role | PARTIAL / BLOCKER | Replace deterministic first-match selection with eligibility, load, health, skill fit and auditable policy scoring. |
-| W04-03 Task assignment | `core/coordination.py` assigns sequentially and caps assignments at `max_agents` (default 2) | PARTIAL / BLOCKER | Add DAG dependency readiness, bounded parallel execution, leases, fencing and cancellation. |
-| W04-04 Native AgentFabric dispatch | `core/agent_fabric.py` validates skills/trust/principal, then returns first authorized candidate | PARTIAL | Add explicit selection policy, fairness/load limits, result aggregation and independent verification. |
+| W04-02 Agent mesh routing | `core/agent_mesh.py` now uses thread-safe per-role round-robin among matching agents | PARTIAL | Add health/load-aware selection, leases, fencing, concurrency and auditable scheduling policy. |
+| W04-03 Task assignment | `core/coordination.py` retains every plan step while limiting the distinct agent pool | PARTIAL | Add DAG dependency readiness, bounded parallel execution, leases, fencing and cancellation. |
+| W04-04 Native AgentFabric dispatch | `core/agent_fabric.py` validates skill/trust/principal and now round-robins eligible agents | PARTIAL | Add health/load-aware policy, result aggregation and independent verification. |
 | W04-05 Skill qualification | Registry supports declarative skill registration; default handler is a no-op | PARTIAL | Separate declared, implemented, tested, benchmarked and authorized skill states. |
 | W04-06 Agent scaling | Capacity constants allow large bounds; capacity is not demonstrated concurrency | NOT VERIFIED | Benchmark 2 → 4 → 8 → 16 → 32 agents before 90/250/1000 scale claims. |
 
@@ -80,7 +80,7 @@ Each Post-it should ultimately be split to the smallest independently testable c
 | W05-01 Model Fabric | `noryx7_runtime/model_fabric.py`, `core/llm/model_fabric_bridge.py` | PARTIAL | Trace model request, provider selection, credentials, timeout, cost and output provenance. |
 | W05-02 Tool/capability registry | `core/tools.py`, ActionGate and runtime bridge | VERIFIED_HISTORICAL | Rerun canonical tool path and ensure no secondary authority bypass exists. |
 | W05-03 Provider execution | `core/provider_execution.py`, `core/provider_router.py` | PARTIAL | Verify provider identity, capability mapping, timeout and structured error classification. |
-| W05-04 Provider failover | `core/provider_resilience.py` retries after generic exceptions with attempt-specific action IDs | BLOCKER | Do not retry side-effecting/indeterminate calls blindly; require idempotency key and reconciliation before failover. |
+| W05-04 Provider failover | `core/provider_resilience.py` now uses stable logical operation IDs and fails over only after typed proof of `not_applied`; generic exceptions stop as indeterminate | PARTIAL / BLOCKER | Add durable operation ledger, provider-specific reconciliation and settlement receipts. |
 | W05-05 Resource routing | `core/resource_router.py`, `core/router.py` | PARTIAL | Replace uncalibrated static thresholds with measured health, latency, cost, capacity and policy constraints. |
 
 ### W06 — Evidence, provenance and verification
