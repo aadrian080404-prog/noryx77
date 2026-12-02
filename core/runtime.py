@@ -38,6 +38,8 @@ class NORYXRuntime:
         limits: RuntimeLimits | None = None,
         *,
         state_journal_path: str | None = None,
+        state_journal_cipher: AuthenticatedCipher | None = None,
+        state_journal_key_id: str | None = None,
         model_fabric=None,
         user_understanding: UserUnderstandingEngine | None = None,
     ):
@@ -52,7 +54,17 @@ class NORYXRuntime:
         self.security = SecurityBoundary(self.policy, self.verifier, recovery=self.recovery)
         self.action_gate = ActionGate(self.policy, self.security, self.limits)
         self.memory = MemoryStore(max_items=self.limits.max_memory_items)
-        self.state_journal = StateJournal(state_journal_path, max_commits=self.limits.max_memory_items) if state_journal_path else None
+        if state_journal_path is None and (state_journal_cipher is not None or state_journal_key_id is not None):
+            raise ValueError("state_journal_path_required_for_encryption")
+        self.state_journal = (
+            StateJournal(
+                state_journal_path,
+                max_commits=self.limits.max_memory_items,
+                cipher=state_journal_cipher,
+                key_id=state_journal_key_id,
+            )
+            if state_journal_path else None
+        )
         self.state = StateStore(max_commits=self.limits.max_memory_items, journal=self.state_journal)
         self.audit = AuditLog()
         self.identity_registry = IdentityRegistry()
