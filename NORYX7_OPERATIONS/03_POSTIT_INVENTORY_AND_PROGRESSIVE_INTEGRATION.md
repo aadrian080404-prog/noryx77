@@ -50,7 +50,7 @@ Each Post-it should ultimately be split to the smallest independently testable c
 | W02-01 HYPERSYNTH kernel | `core/hypersynth.py`, `core/hypersynth_runtime.py` | PARTIAL | Trace one canonical request through all stages and record actual adapters/dependencies. |
 | W02-02 Runtime composition | `core/runtime.py`, `core/operational_runtime.py`, `noryx7_operational.py` | PARTIAL | Verify one deployable composition and remove competing/duplicate orchestration paths. |
 | W02-03 JARVIS vertical path | Historical docs record JARVIS → Core → Runtime → ActionGate → ToolExecutor → verification → state commit | VERIFIED_HISTORICAL | Rerun focused vertical E2E and confirm exact commit SHA. |
-| W02-04 Gateway ingress | `gateway/`, gateway E2E tests, hosted gateway tests | PARTIAL | Verify auth/session/principal propagation, request IDs, limits, shutdown and live provider failure. |
+| W02-04 Gateway ingress | `gateway/runtime_adapter.py` now binds returned task ID, execution ID and `runtime_result` verification to the submitted browser request | PARTIAL | Verify authenticated client principal propagation through the complete live gateway and browser path. |
 
 ### W03 — Memory, state, effects and commit
 
@@ -58,7 +58,7 @@ Each Post-it should ultimately be split to the smallest independently testable c
 |---|---|---|---|
 | W03-01 Working memory | `core/memory.py`: bounded in-process store with execution isolation | PARTIAL | Define lifecycle, eviction, process-restart expectations and tenant/principal isolation. |
 | W03-02 Encrypted memory persistence | `core/secure_memory.py` can now use an optional file-backed SQLite ciphertext store with WAL/FULL durability; caller supplies the key provider and key ID | PARTIAL | Wire this backend into the canonical runtime lifecycle, use an external stable key authority, and test crash/rotation/backup recovery. |
-| W03-03 State journal | `core/state_journal.py`: SQLite WAL/FULL, digest checks and recovery | PARTIAL | Verify crash consistency, protected storage roots, migrations, backup/restore and concurrent writers. |
+| W03-03 State journal | `core/state_journal.py`: SQLite WAL/FULL, transaction-serialized append, contiguous sequence fencing, recovery and optional AEAD-encrypted state snapshots | PARTIAL | Supply production KMS/HSM keys, protect DB roots, test crash/backup/restore and multi-process writer conflicts. |
 | W03-04 Memory-after-commit invariant | State and memory APIs exist; full atomic cross-store guarantee not established | PARTIAL | Define outbox/transaction protocol so unverified or uncommitted results never enter durable memory. |
 | W03-05 External side-effect ledger | No complete shared effect ledger established here | NOT_FOUND / GAP | Introduce operation IDs, idempotency keys, indeterminate status and reconciliation receipts. |
 
@@ -115,7 +115,7 @@ Each Post-it should ultimately be split to the smallest independently testable c
 | Post-it | Snapshot evidence | State | Next action |
 |---|---|---|---|
 | W09-01 Cryptographic primitives | `core/crypto.py` plus optional SQLite encrypted-record backing retain key material outside the database; the SQLite backend stores envelope metadata and ciphertext | PARTIAL | Integrate external KMS/HSM, key rotation/revocation, protected DB paths, backup and recovery. |
-| W09-02 Audit and incident path | `core/audit.py`, alerting, observability and security integration | PARTIAL | Test tamper resistance, external anchoring, retention and incident replay. |
+| W09-02 Audit and incident path | `core/audit.py` authenticated checkpoint primitive plus encrypted state-journal metadata binding | PARTIAL | Persist checkpoints in an independent external anchor and test key rotation, retention and incident replay. |
 | W09-03 Supply chain | `core/supply_chain.py`, CI workflows | PARTIAL | Verify SBOM, build provenance, signed release artifacts, dependency pinning and approval gates. |
 | W09-04 Cyber range | Synthetic-only bounded simulation exists | PARTIAL | Add repeatable defensive scenarios and regression gates without touching real third-party targets. |
 | W09-05 Recovery/continuity | Recovery controller and journal primitives exist | PARTIAL | Test process crash, node loss, key revocation, restore and recovery-epoch races. |
@@ -309,4 +309,25 @@ A second provider path, `ProviderRouter.execute()`, also had generic exception-d
 - W07: no calibrated general-purpose simulation model has been established.
 - W08: egress allow-list is not yet enforced at DNS/socket/redirect boundaries; network-on-demand remains a device-controller design gap.
 - W11: federation membership, quorum and distributed payload durability remain unimplemented.
+- No new tests or CI checks are claimed as passing in this addendum.
+
+
+## 8. Implementation addendum — commit confidentiality, sequence fencing and gateway binding
+
+### W03 / W06 / W09 — authenticated durable state
+- `StateJournal.append` now begins an SQLite `IMMEDIATE` transaction before checking duplicate execution IDs, capacity and the next sequence. It rejects gaps/conflicts instead of relying only on a late unique-index failure.
+- Journal read/recovery operations fail closed after close; close is idempotent and supports context-manager use.
+- Optional authenticated encryption is now available through a caller-supplied `AuthenticatedCipher` and `key_id`. The state payload is encrypted before persistence. Associated data binds execution ID, task ID, verification stage, sequence, principal ID and principal-key fingerprint.
+- The canonical and operational runtimes accept this encryption configuration and expose explicit close lifecycle. Existing callers without a cipher retain legacy plaintext journal compatibility; sensitive deployments must configure external stable keys. The SQLite database still exposes row-level routing metadata.
+- Tests were added for restart recovery, absence of selected plaintext markers, wrong/missing keys, metadata tampering, sequence fencing and closed-journal behavior. They have not been executed.
+
+### W02 / W06 — browser ingress result binding
+- `RuntimeAdapter` now rejects a runtime result whose task ID or execution ID differs from the submitted request.
+- It accepts only a well-formed verification object with `valid is True` and stage `runtime_result`; truthy strings or agent-stage checks are not sufficient.
+- Caller-supplied execution IDs must be nonempty bounded strings; only an omitted (`None`) ID is generated.
+- Focused tests cover forged identities, invalid verification stages/values and malformed IDs. They have not been executed.
+
+### Lifecycle and remaining scope
+- `NORYXRuntime.close()` closes its durable journal; `OperationalNORYXRuntime.close()` stops hosted agents and closes inherited resources even if agent shutdown raises.
+- W07 calibrated MIRROR WORLD, W08 OS-level network-on-demand and socket/DNS/redirect egress enforcement, W11 federation quorum and payload replication, and W12 financial double-entry settlement remain open. No claims of implementation are added for those areas.
 - No new tests or CI checks are claimed as passing in this addendum.
