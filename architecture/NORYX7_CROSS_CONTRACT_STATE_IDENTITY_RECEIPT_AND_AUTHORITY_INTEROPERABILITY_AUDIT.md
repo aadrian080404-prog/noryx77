@@ -140,7 +140,7 @@ These are interoperability issues or open decisions, not automatically twelve in
 
 ## 8. PR path-count reconciliation warning
 
-The current GitHub compare at the observed PR head reports **94 changed paths**. Earlier cross-document ledger text states a reconciliation of **93 PR filenames** (64 previously mentioned and 29 additionally scanned). These are different snapshots or an unresolved one-path discrepancy. The 93-path claim must not be reused as current complete coverage until the exact path sets are compared at the same head. This audit does not claim all 94 changed files were freshly fetched and content-scanned at the current head.
+At the initial audit checkpoint, GitHub compare reported **94 changed paths** at head `09cd831bfabe9d74b91acdeee8c7f0c441d57042`. After adding this audit and cross-linking the index/workstream register, the latest compare reports **95 changed paths** at head `efdee798dbfced76c34b8785bab3136658284c15`. Earlier cross-document ledger text states a reconciliation of **93 PR filenames** (64 previously mentioned and 29 additionally scanned). These are distinct snapshots and coverage claims; the 93-path reconciliation is not complete coverage of the latest 95-path manifest. This audit does not claim all 95 changed files were freshly fetched and content-scanned at the latest head.
 
 ## 9. Parallel next work across W01–W12
 
