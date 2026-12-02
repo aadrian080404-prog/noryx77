@@ -114,12 +114,8 @@ class AgentFabric:
                     and (
                         self._qualification_registry is None
                         or (
-                            self._qualification_registry.is_eligible(agent_id, required_skill)
-                            if required_skill is not None
-                            else any(
-                                self._qualification_registry.is_eligible(agent_id, skill)
-                                for skill in binding.skills
-                            )
+                            required_skill is not None
+                            and self._qualification_registry.is_eligible(agent_id, required_skill)
                         )
                     )
                 )
