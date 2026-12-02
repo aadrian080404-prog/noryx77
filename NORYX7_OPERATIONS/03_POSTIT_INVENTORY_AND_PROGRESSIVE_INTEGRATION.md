@@ -464,3 +464,14 @@ A second provider path, `ProviderRouter.execute()`, also had generic exception-d
 ### Current verification boundary
 - The last fully observed passing code snapshot remains `a5f2fd3cd0c85a183e2b98af9962f5e4e6e6bfd9` with 827 tests in both test and Core Verification workflows.
 - The FINCH and federation-quorum additions are newer than that snapshot and require a fresh completed CI run before they can be called verified.
+
+
+## 18. Verification snapshot — code head `3af17ae59c3b9c5e152b9ebc9505f91575f27ecf`
+
+- Full `NORYX7 tests`: **834 passed**.
+- `NORYX7 Core Verification`: **834 passed**.
+- `NORYX7 JARVIS Polyglot Verification`: Python, Rust and Go **passed**.
+- `NORYX7 Source Secrecy`: **passed**.
+- `NORYX7 Runner Smoke`: **passed**.
+- `NORYX7 Foundation Verification`: still pending at the time of this snapshot; no pass is claimed.
+- This run includes the FINCH forecast-label and federation-quorum additions. These are unit/integration verification results for the current code, not proof of calibrated real-world forecasts or distributed federation deployment.
