@@ -321,3 +321,8 @@ flowchart TD
 ## W01–W12 accountability and acceptance evidence
 
 New cross-stream matrix: [NORYX7_W01_W12_ACCOUNTABILITY_AND_ACCEPTANCE_EVIDENCE_MATRIX.md](NORYX7_W01_W12_ACCOUNTABILITY_AND_ACCEPTANCE_EVIDENCE_MATRIX.md). It binds each stream's primary design owner to upstream contracts, acceptance evidence, producer, independent verifier and non-success condition, and defines twelve bounded acceptance gates. This is a proposal only; W01–W12 remain PARTIAL. No implementation or verification status is promoted.
+
+
+## Accountability and proof-gate binding — 2026-12-02
+
+See [NORYX7_W01_W12_ACCOUNTABILITY_AND_CLOSURE_PROOF_MATRIX.md](NORYX7_W01_W12_ACCOUNTABILITY_AND_CLOSURE_PROOF_MATRIX.md) for the source-aligned single-owner map, typed operation identity contract, nine closure proof gates and bootstrap resolution for trust-root/principal/federation dependencies. This matrix operationalizes the candidate clusters C01–C12 as accountable workstream responsibilities without merging their GAP occurrences. The dependency graph remains a proposal pending owner review and ADR disposition; all streams remain PARTIAL.
