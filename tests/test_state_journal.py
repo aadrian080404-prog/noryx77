@@ -4,6 +4,7 @@ import pytest
 
 from core.state import NORYXState, StateStore
 from core.state_journal import StateJournal
+from core.crypto import AuthenticatedCipher, InMemoryKeyProvider
 
 
 def make_state():
@@ -87,3 +88,67 @@ def test_closed_journal_rejects_reads_and_is_idempotent_on_close(tmp_path):
     journal.close()
     with pytest.raises(RuntimeError, match="state_journal_closed"):
         journal.recover()
+
+
+def test_encrypted_journal_recovers_with_external_key_and_hides_state_payload(tmp_path):
+    path = tmp_path / "encrypted-state.db"
+    key = b"z" * 32
+    cipher = AuthenticatedCipher(InMemoryKeyProvider({"journal-key": key}))
+    journal = StateJournal(str(path), cipher=cipher, key_id="journal-key")
+    store = StateStore(journal=journal)
+    state = make_state()
+    state.final_answer = "highly-sensitive-answer-marker"
+    state.goal = "sensitive-goal-marker"
+    commit = store.commit(
+        state, execution_id="encrypted-exec", task_id="encrypted-task",
+        verification_valid=True, verification_stage="runtime_result",
+        principal_id="principal-encrypted", principal_key_fingerprint="e" * 64,
+    )
+    journal.close()
+
+    raw = path.read_bytes()
+    assert b"highly-sensitive-answer-marker" not in raw
+    assert b"sensitive-goal-marker" not in raw
+
+    reopened = StateJournal(
+        str(path),
+        cipher=AuthenticatedCipher(InMemoryKeyProvider({"journal-key": key})),
+        key_id="journal-key",
+    )
+    recovered = StateStore(journal=reopened)
+    assert recovered.get("encrypted-exec") == commit
+    reopened.close()
+
+
+def test_encrypted_journal_fails_closed_without_key_or_with_wrong_key(tmp_path):
+    path = str(tmp_path / "encrypted-state.db")
+    key = b"a" * 32
+    journal = StateJournal(
+        path, cipher=AuthenticatedCipher(InMemoryKeyProvider({"journal-key": key})),
+        key_id="journal-key",
+    )
+    StateStore(journal=journal).commit(
+        make_state(), execution_id="encrypted-exec", task_id="encrypted-task",
+        verification_valid=True, verification_stage="runtime_result",
+        principal_id="principal-encrypted", principal_key_fingerprint="f" * 64,
+    )
+    journal.close()
+
+    without_key = StateJournal(path)
+    with pytest.raises(RuntimeError, match="decryption_key_required"):
+        without_key.recover()
+    without_key.close()
+
+    wrong_key = StateJournal(
+        path,
+        cipher=AuthenticatedCipher(InMemoryKeyProvider({"journal-key": b"b" * 32})),
+        key_id="journal-key",
+    )
+    with pytest.raises(RuntimeError, match="decryption_failed"):
+        wrong_key.recover()
+    wrong_key.close()
+
+
+def test_state_journal_requires_cipher_and_key_id_as_a_pair(tmp_path):
+    with pytest.raises(ValueError, match="cipher_and_key_id_required_together"):
+        StateJournal(str(tmp_path / "invalid.db"), key_id="orphaned-key-id")
