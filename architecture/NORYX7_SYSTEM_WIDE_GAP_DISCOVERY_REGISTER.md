@@ -1093,3 +1093,7 @@ The three extraction waves total 27 document-scan slots, but not 27 proven uniqu
 ## Cross-document occurrence coverage pointer — 2026-12-02
 
 See [NORYX7_CROSS_DOCUMENT_GAP_OCCURRENCE_LEDGER.md](NORYX7_CROSS_DOCUMENT_GAP_OCCURRENCE_LEDGER.md), expanded 48-slot batch: 123 literal occurrences, 14 token-bearing paths and 34 zero-token paths. These are lexical scan counts only. Do not treat them as new unique gaps, semantic deduplication, or closure. Existing canonical register identifiers remain unchanged by this scan.
+
+## PR #212 93-path filename reconciliation and ownership/proof matrix — 2026-12-02
+
+The [cross-document occurrence ledger](NORYX7_CROSS_DOCUMENT_GAP_OCCURRENCE_LEDGER.md) now records all 93 changed PR filenames by reconciliation: 64 were already mentioned in prior ledger material and 29 additional filenames were fetched and scanned at their current branch blobs. The 29-path tranche has 1,152 literal GAP-token occurrences across four meta-register/inventory documents and 25 zero-token files. These are lexical references, not 1,152 new defects. The new [W01–W12 accountability and closure proof matrix](NORYX7_W01_W12_ACCOUNTABILITY_AND_CLOSURE_PROOF_MATRIX.md) assigns primary stream ownership, proof gates and closure evidence. No canonical GAP IDs are added or removed; semantic deduplication remains incomplete and W01–W12 remain PARTIAL.
