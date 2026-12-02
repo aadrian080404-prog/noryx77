@@ -1,0 +1,154 @@
+import hashlib
+
+import pytest
+
+from core.provider_operation_ledger import ProviderOperationLedger
+from core.provider_resilience import (
+    ProviderExecutionFailure,
+    ProviderOutcomeIndeterminate,
+    ResilientProviderExecutor,
+)
+from core.provider_router import Provider
+
+
+def _receipt(value="provider-reconciliation-receipt"):
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def test_operation_ledger_persists_success_and_prevents_replay(tmp_path):
+    path = str(tmp_path / "operations.sqlite")
+    first = ProviderOperationLedger(path)
+    first.prepare(
+        "op-1", principal_id="principal", capability="payment",
+        logical_target="merchant:1", payload={"amount": 125},
+    )
+    first.begin_attempt("op-1", "primary")
+    first.finish("op-1", "succeeded", provider="primary")
+    first.close()
+
+    reopened = ProviderOperationLedger(path)
+    record = reopened.get("op-1")
+    assert record.status == "succeeded"
+    assert record.attempt_count == 1
+    assert record.provider == "primary"
+    with pytest.raises(RuntimeError, match="provider_operation_state_conflict"):
+        reopened.begin_attempt("op-1", "secondary")
+    reopened.close()
+
+
+def test_operation_id_cannot_be_reused_for_different_request(tmp_path):
+    ledger = ProviderOperationLedger(str(tmp_path / "operations.sqlite"))
+    ledger.prepare(
+        "op-2", principal_id="principal", capability="payment",
+        logical_target="merchant:1", payload={"amount": 125},
+    )
+    with pytest.raises(ValueError, match="provider_operation_id_payload_conflict"):
+        ledger.prepare(
+            "op-2", principal_id="principal", capability="payment",
+            logical_target="merchant:1", payload={"amount": 126},
+        )
+    ledger.close()
+
+
+def test_indeterminate_operation_requires_independent_reconciliation(tmp_path):
+    ledger = ProviderOperationLedger(
+        str(tmp_path / "operations.sqlite"),
+        authorize_reconciler=lambda actor, operation: actor == "auditor" and operation == "op-3",
+    )
+    ledger.prepare(
+        "op-3", principal_id="principal", capability="payment",
+        logical_target="merchant:1", payload={"amount": 125},
+    )
+    ledger.begin_attempt("op-3", "primary")
+    ledger.finish("op-3", "indeterminate", provider="primary")
+
+    with pytest.raises(PermissionError, match="independent_reconciler_required"):
+        ledger.reconcile(
+            "op-3", actor_id="principal", outcome="not_applied", receipt_digest=_receipt(),
+        )
+    with pytest.raises(PermissionError, match="provider_reconciliation_not_authorized"):
+        ledger.reconcile(
+            "op-3", actor_id="other", outcome="not_applied", receipt_digest=_receipt(),
+        )
+
+    reconciled = ledger.reconcile(
+        "op-3", actor_id="auditor", outcome="not_applied", receipt_digest=_receipt(),
+    )
+    assert reconciled.status == "reconciled_not_applied"
+    assert reconciled.receipt_digest == _receipt()
+    ledger.begin_attempt("op-3", "secondary")
+    assert ledger.get("op-3").attempt_count == 2
+    ledger.close()
+
+
+def test_reconciliation_of_applied_effect_is_terminal(tmp_path):
+    ledger = ProviderOperationLedger(
+        str(tmp_path / "operations.sqlite"),
+        authorize_reconciler=lambda actor, operation: True,
+    )
+    ledger.prepare(
+        "op-4", principal_id="principal", capability="payment",
+        logical_target="merchant:1", payload={"amount": 125},
+    )
+    ledger.begin_attempt("op-4", "primary")
+    ledger.finish("op-4", "indeterminate", provider="primary")
+    record = ledger.reconcile(
+        "op-4", actor_id="auditor", outcome="applied", receipt_digest=_receipt("applied"),
+    )
+    assert record.status == "reconciled_applied"
+    with pytest.raises(RuntimeError, match="provider_operation_state_conflict"):
+        ledger.begin_attempt("op-4", "secondary")
+    ledger.close()
+
+
+def test_executor_records_success_and_indeterminate_effects(tmp_path):
+    ledger = ProviderOperationLedger(str(tmp_path / "operations.sqlite"))
+    executor = ResilientProviderExecutor(operation_ledger=ledger)
+    executor.register(Provider("ok", frozenset({"chat"}), lambda payload: {"ok": True}))
+
+    result = executor.execute(
+        "chat", {"message": "hello"}, principal_id="principal",
+        logical_target="provider:chat", authorize=lambda *_: True, operation_id="chat-1",
+    )
+    assert result.output == {"ok": True}
+    assert ledger.get("chat-1").status == "succeeded"
+
+    uncertain = ResilientProviderExecutor(operation_ledger=ledger)
+    uncertain.register(
+        Provider(
+            "uncertain", frozenset({"payment"}),
+            lambda payload: (_ for _ in ()).throw(TimeoutError("response lost")),
+        )
+    )
+    with pytest.raises(ProviderOutcomeIndeterminate):
+        uncertain.execute(
+            "payment", {"amount": 125}, principal_id="principal",
+            logical_target="merchant:1", authorize=lambda *_: True, operation_id="pay-1",
+        )
+    assert ledger.get("pay-1").status == "indeterminate"
+    ledger.close()
+
+
+def test_executor_ledger_allows_failover_only_after_confirmed_no_effect(tmp_path):
+    ledger = ProviderOperationLedger(str(tmp_path / "operations.sqlite"))
+    calls = []
+    executor = ResilientProviderExecutor(operation_ledger=ledger, max_attempts=2)
+    executor.register(
+        Provider(
+            "first", frozenset({"chat"}),
+            lambda payload: (_ for _ in ()).throw(
+                ProviderExecutionFailure("rejected before dispatch", effect_status="not_applied")
+            ),
+        )
+    )
+    executor.register(Provider("second", frozenset({"chat"}), lambda payload: calls.append(payload) or "ok"))
+
+    result = executor.execute(
+        "chat", {"message": "hello"}, principal_id="principal",
+        logical_target="provider:chat", authorize=lambda *_: True, operation_id="chat-2",
+    )
+    assert result.provider == "second"
+    assert ledger.get("chat-2").status == "succeeded"
+    assert ledger.get("chat-2").attempt_count == 2
+    assert calls == [{"payload": {"message": "hello"}}]
+    ledger.close()
