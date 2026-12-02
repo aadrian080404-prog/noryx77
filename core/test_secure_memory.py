@@ -76,3 +76,57 @@ class EncryptedMemoryStoreTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_sqlite_backend_survives_store_restart_with_external_key(self):
+        import os
+        import tempfile
+
+        key = b"p" * 32
+        item = MemoryItem("durable-1", {"secret": "persisted"}, execution_id="exec-durable")
+        with tempfile.TemporaryDirectory() as directory:
+            database = os.path.join(directory, "encrypted-memory.sqlite3")
+            first = EncryptedMemoryStore(
+                AuthenticatedCipher(InMemoryKeyProvider({"memory-key": key})),
+                namespace="durable-memory",
+                sqlite_path=database,
+            )
+            first.put(item, key_id="memory-key")
+            first._store.close()
+
+            reopened = EncryptedMemoryStore(
+                AuthenticatedCipher(InMemoryKeyProvider({"memory-key": key})),
+                namespace="durable-memory",
+                sqlite_path=database,
+            )
+            self.assertEqual(
+                reopened.get("durable-1", execution_id="exec-durable"),
+                item,
+            )
+            self.assertEqual(len(reopened), 1)
+            reopened._store.close()
+
+    def test_sqlite_backend_never_persists_plaintext(self):
+        import os
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as directory:
+            database = os.path.join(directory, "encrypted-memory.sqlite3")
+            store = EncryptedMemoryStore(
+                AuthenticatedCipher(InMemoryKeyProvider({"memory-key": b"q" * 32})),
+                namespace="durable-memory",
+                sqlite_path=database,
+            )
+            store.put(MemoryItem("secret-id", {"secret": "plaintext-marker"}), key_id="memory-key")
+            store._store.close()
+            with open(database, "rb") as handle:
+                raw = handle.read()
+            self.assertNotIn(b"plaintext-marker", raw)
+            self.assertNotIn(b"secret-id", raw)
+
+    def test_sqlite_backend_requires_file_backed_database(self):
+        with self.assertRaises(ValueError):
+            EncryptedMemoryStore(
+                AuthenticatedCipher(InMemoryKeyProvider({"memory-key": b"r" * 32})),
+                sqlite_path=":memory:",
+            )
