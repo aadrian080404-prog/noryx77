@@ -10,6 +10,7 @@ class Provider:
     name: str
     capabilities: frozenset[str]
     handler: Callable[[Any], Any]
+    supports_idempotency_key: bool = False
 
 
 class ProviderRouter:
