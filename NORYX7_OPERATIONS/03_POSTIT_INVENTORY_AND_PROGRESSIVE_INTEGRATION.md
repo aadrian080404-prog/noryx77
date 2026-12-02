@@ -413,8 +413,9 @@ A second provider path, `ProviderRouter.execute()`, also had generic exception-d
 
 - `EgressPolicy` now supports an explicit on-demand network lease. Egress authorization requires both an exact component/host/port/protocol allow rule and a currently valid lease; no lease means deny.
 - A lease has a bounded identity and absolute expiry, can be closed immediately, and cannot authorize traffic after expiry. Opening/closing the lease changes policy authorization only.
-- Updated `core/test_egress.py` for default-closed behavior, explicit lease activation, expiry, immediate closure, protocol/port binding and malformed lease rejection.
-- Important boundary: this is a policy primitive, not an OS network switch or a socket firewall. Until platform adapters enforce it at DNS resolution, address validation, redirect handling and socket creation, it does not physically disconnect a device or prevent all network paths. Those enforcement adapters remain open under W08/W09.
+- `noryx7_runtime.adapters.PlatformExecutionAdapter` now supplies its injected clock to the egress policy and checks the lease before invoking the platform. A closed or expired lease blocks the platform side effect.
+- Updated `core/test_egress.py` and `noryx7_runtime/test_platform_egress.py` for default-closed behavior, explicit lease activation, expiry, immediate closure, protocol/port binding and malformed lease rejection.
+- Important boundary: enforcement now occurs at the NORYX7 platform action adapter, but this is not an OS network switch or a socket firewall. DNS resolution/IP pinning, redirect validation, socket-level enforcement and physical radio control remain open under W08/W09; alternate processes can still have network paths outside this adapter.
 
 ## 15. Cross-segment integration state
 
@@ -425,3 +426,9 @@ A second provider path, `ProviderRouter.execute()`, also had generic exception-d
 - W11 still lacks distributed membership, quorum intersection proofs, signed node attestations, durable payload replication and partition/recovery tests. The local SQLite qualification ledger is not federation.
 - W09 still needs external key custody, revocation/recovery, durable security event delivery and enforced egress at the platform boundary.
 - Current code CI has been triggered again after the test-fixture correction and W08 lease tests. The latest run is in progress; no pass count is claimed in this section.
+
+
+### W08 adapter-enforcement follow-up
+- The lease is no longer only a standalone policy primitive: the platform adapter now checks it using the injected clock before any `network.request` platform action.
+- A valid lease is still necessary but not sufficient for production-grade isolation. OS-level network disablement and DNS/IP/redirect/socket enforcement remain explicit unimplemented gates.
+- CI for the latest adapter integration is awaiting a fresh completed result; the earlier 826-pass run predates this W08 adapter change.
