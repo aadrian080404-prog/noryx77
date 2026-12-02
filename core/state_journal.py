@@ -69,6 +69,24 @@ class StateJournal:
     def _digest(cls, commit: StateCommit) -> str:
         return hashlib.sha256(cls._canonical(commit).encode("utf-8")).hexdigest()
 
+    @staticmethod
+    def _state_aad(
+        execution_id: str, task_id: str, verification_stage: str, sequence: int,
+        principal_id: str, principal_key_fingerprint: str,
+    ) -> bytes:
+        metadata = {
+            "execution_id": execution_id,
+            "task_id": task_id,
+            "verification_stage": verification_stage,
+            "sequence": sequence,
+            "principal_id": principal_id,
+            "principal_key_fingerprint": principal_key_fingerprint,
+        }
+        return (
+            b"noryx7/state-journal/v1/"
+            + json.dumps(metadata, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        )
+
     def _serialize_state(self, commit: StateCommit) -> str:
         plaintext = json.dumps(
             asdict(commit.state), ensure_ascii=False,
@@ -76,7 +94,10 @@ class StateJournal:
         ).encode("utf-8")
         if self._cipher is None:
             return plaintext.decode("utf-8")
-        aad = f"noryx7/state-journal/v1/{commit.execution_id}".encode("utf-8")
+        aad = self._state_aad(
+            commit.execution_id, commit.task_id, commit.verification_stage,
+            commit.sequence, commit.principal_id, commit.principal_key_fingerprint,
+        )
         envelope = self._cipher.encrypt(plaintext, key_id=self._key_id, aad=aad)
         return json.dumps({
             "__noryx7_encrypted__": True,
@@ -88,7 +109,10 @@ class StateJournal:
             "algorithm": envelope.algorithm,
         }, sort_keys=True, separators=(",", ":"))
 
-    def _deserialize_state(self, execution_id: str, state_json: str) -> NORYXState:
+    def _deserialize_state(
+        self, execution_id: str, task_id: str, verification_stage: str,
+        sequence: int, principal_id: str, fingerprint: str, state_json: str,
+    ) -> NORYXState:
         try:
             payload = json.loads(state_json)
         except (TypeError, json.JSONDecodeError) as exc:
@@ -105,7 +129,9 @@ class StateJournal:
                     version=payload["version"],
                     algorithm=payload["algorithm"],
                 )
-                expected_aad = f"noryx7/state-journal/v1/{execution_id}".encode("utf-8")
+                expected_aad = self._state_aad(
+                    execution_id, task_id, verification_stage, sequence, principal_id, fingerprint
+                )
                 if envelope.aad != expected_aad:
                     raise RuntimeError("state_journal_identity_binding_failed")
                 payload = json.loads(self._cipher.decrypt(envelope).decode("utf-8"))
@@ -124,7 +150,9 @@ class StateJournal:
         execution_id, task_id, state_json, verification_stage, sequence, principal_id, fingerprint, digest, schema = row
         if schema != self.SCHEMA_VERSION:
             raise RuntimeError("unsupported_journal_schema")
-        state = self._deserialize_state(execution_id, state_json)
+        state = self._deserialize_state(
+            execution_id, task_id, verification_stage, sequence, principal_id, fingerprint, state_json
+        )
         commit = StateCommit(execution_id, task_id, state, verification_stage, sequence, principal_id, fingerprint)
         if self._digest(commit) != digest:
             raise RuntimeError("state_journal_integrity_failure")
