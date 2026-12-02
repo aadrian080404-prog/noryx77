@@ -450,3 +450,7 @@ The cross-document ledger now reconciles the 93 PR #212 filenames: 64 were alrea
 ## Cross-contract interoperability audit — 2026-12-02
 
 Added [NORYX7_CROSS_CONTRACT_STATE_IDENTITY_RECEIPT_AND_AUTHORITY_INTEROPERABILITY_AUDIT.md](NORYX7_CROSS_CONTRACT_STATE_IDENTITY_RECEIPT_AND_AUTHORITY_INTEROPERABILITY_AUDIT.md). It reconciles the operation identity, lifecycle, effect/commit, wire-protocol and W01–W12 accountability contracts; proposes a common state-vocabulary alias map; separates receipt issuers and authority; and records twelve unresolved interoperability decisions. It also flags a current snapshot count discrepancy: GitHub compare reports 94 changed paths while earlier ledger text says 93, so full current-head coverage is not claimed. Proposal only; all W01–W12 remain PARTIAL.
+
+## Cross-workstream conformance vectors — 2026-12-02
+
+Added [NORYX7_CROSS_WORKSTREAM_CONFORMANCE_SCENARIOS_AND_ACCEPTANCE_VECTORS.md](NORYX7_CROSS_WORKSTREAM_CONFORMANCE_SCENARIOS_AND_ACCEPTANCE_VECTORS.md), a NOT EXECUTED acceptance specification with 36 adversarial W01–W12 vectors and six compound end-to-end paths. It defines exact expected outcomes, forbidden behaviors, future test-harness capabilities and reporting requirements. It is not test evidence; all workstreams remain PARTIAL.
