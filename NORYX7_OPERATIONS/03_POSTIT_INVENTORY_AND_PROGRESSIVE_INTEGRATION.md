@@ -351,3 +351,16 @@ A second provider path, `ProviderRouter.execute()`, also had generic exception-d
 - `NORYX7 Runner Smoke`: **passed**.
 - `NORYX7 Foundation Verification`: still pending at the time of this snapshot; no pass is claimed.
 - These results apply to the stated head only. They do not prove production deployment, external KMS/HSM integration, distributed coordination, or end-to-end live-device/network behavior.
+
+
+
+## 11. W05 / W12 — durable provider operation ledger
+
+- Added `core/provider_operation_ledger.py`: a file-backed SQLite ledger with WAL and `synchronous=FULL`. It stores operation identity, principal, capability, target, canonical request digest, provider, attempt count, effect state and reconciliation receipt digest; it does not persist the business payload.
+- Supported states are `prepared`, `dispatched`, `succeeded`, `not_applied`, `indeterminate`, `reconciled_not_applied` and `reconciled_applied`.
+- Reusing an operation ID with a different principal, capability, target or canonical payload is rejected. A dispatched/indeterminate/succeeded operation cannot be blindly dispatched again.
+- `ResilientProviderExecutor` accepts the ledger as an optional dependency and persists the transition before/after provider execution. Generic exceptions are recorded as `indeterminate`; explicit `not_applied` is the only ordinary failure state that permits another attempt.
+- An indeterminate operation can be reconciled only through a configured independent-reconciler callback and a 64-character receipt digest. A reconciled-applied operation is terminal; reconciled-not-applied can resume under the same logical operation identity.
+- Added `tests/test_provider_operation_ledger.py` for restart persistence, operation-ID conflict, replay fencing, independent reconciliation, executor state recording and safe failover.
+- Limits: the ledger is optional and is not yet wired into every runtime/provider entrypoint; receipt digests bind evidence references but do not authenticate the external provider; no provider status-query adapter, settlement workflow, double-entry financial ledger, external key management or cross-database atomic transaction is claimed.
+- Tests have been added but have **not** been executed in this cycle. No current-green status is inferred.
