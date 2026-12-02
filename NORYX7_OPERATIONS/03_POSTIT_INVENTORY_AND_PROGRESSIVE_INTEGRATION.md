@@ -293,7 +293,7 @@ A second provider path, `ProviderRouter.execute()`, also had generic exception-d
 - SQLite stores ciphertext and envelope metadata. The caller-supplied `KeyProvider` remains outside the database; the database does not create, persist, or recover encryption keys.
 - `core/secure_memory.py` exposes the optional path and explicit close lifecycle. Restart recovery is possible only when the caller re-supplies the same valid key ID/key through its key authority.
 - Record IDs and namespace metadata remain visible in SQLite; only serialized memory payloads are encrypted. This is not whole-database metadata confidentiality.
-- Tests were added for restart retrieval, payload plaintext exclusion and rejecting the `:memory:` SQLite mode; they have not been executed.
+- Tests were added for restart retrieval, payload plaintext exclusion and rejecting the `:memory:` SQLite mode; they were subsequently included in the full 812-test CI run on current head, which passed.
 
 ### W04 / W10 / W01 — specialist qualification gate
 - New `core/skill_qualification.py` models `proposed → sandboxed → tested → approved → monitored`, with suspension and terminal revocation.
@@ -340,3 +340,14 @@ A second provider path, `ProviderRouter.execute()`, also had generic exception-d
 - Generic exceptions and HTTP timeouts remain indeterminate. They do not trigger secondary execution because the primary may already have applied the effect. Only an explicit `not_applied` classification permits failover.
 - Updated JARVIS and HTTP E2E expectations to reject generic timeout failover and preserve backward-compatible handler payloads. These updates address failures observed in the Python CI job on the preceding commit; the corrected head still requires a fresh completed run.
 - W05/W12 remain PARTIAL: there is no durable cross-process operation ledger, provider status-query reconciliation, settlement receipt or double-entry ledger yet.
+
+
+## 10. Current CI evidence — head `c7a0ef3cd5052eafff869b7ef333ba4b4481ace2`
+
+- `NORYX7 tests`: **812 passed**.
+- `NORYX7 Core Verification`: **812 passed**.
+- `NORYX7 JARVIS Polyglot Verification`: Python, Rust and Go jobs **passed**.
+- `NORYX7 Source Secrecy`: **passed**.
+- `NORYX7 Runner Smoke`: **passed**.
+- `NORYX7 Foundation Verification`: still pending at the time of this snapshot; no pass is claimed.
+- These results apply to the stated head only. They do not prove production deployment, external KMS/HSM integration, distributed coordination, or end-to-end live-device/network behavior.
