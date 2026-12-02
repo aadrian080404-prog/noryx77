@@ -993,3 +993,7 @@ Treat 27 as document-scan slots, not a confirmed distinct-file count. The initia
 ## Cross-document occurrence coverage refresh — 2026-12-02
 
 The current PR #212 branch now has an expanded 48-scan-slot lexical audit recorded in [NORYX7_CROSS_DOCUMENT_GAP_OCCURRENCE_LEDGER.md](NORYX7_CROSS_DOCUMENT_GAP_OCCURRENCE_LEDGER.md): 123 literal GAP-token occurrences across 14 token-bearing paths and 34 zero-token paths. These counts are not new defects, unique documents across prior waves, semantic duplicates, or closure evidence. The scan is architecture-wide support for W01–W12 reconciliation; all workstreams remain PARTIAL. The 93-path PR manifest still needs explicit prior-wave exclusion before any claim of complete corpus coverage.
+
+## W01–W12 accountability and acceptance evidence
+
+New cross-stream matrix: [NORYX7_W01_W12_ACCOUNTABILITY_AND_ACCEPTANCE_EVIDENCE_MATRIX.md](NORYX7_W01_W12_ACCOUNTABILITY_AND_ACCEPTANCE_EVIDENCE_MATRIX.md). It binds each stream's primary design owner to upstream contracts, acceptance evidence, producer, independent verifier and non-success condition, and defines twelve bounded acceptance gates. This is a proposal only; W01–W12 remain PARTIAL. No implementation or verification status is promoted.
