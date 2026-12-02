@@ -1,0 +1,239 @@
+# NORYX7 — Post-it Inventory & Progressive Integration Baseline
+
+- Snapshot: `main` at `7d900bc75843ea968aa5886d251dbfac83a5d93c`
+- Inventory source: recursive Git tree, 426 tracked blob paths (359 files with code/config-like extensions).
+- Work branch: `integration/postit-inventory-2026-12-02`
+- Classification date: 2026-12-02
+- Status: **initial evidence-based inventory; not a production-readiness declaration**.
+
+## 0. Classification rules
+
+A component is not considered integrated merely because a file, class, design document, or test exists.
+
+| State | Meaning |
+|---|---|
+| NOT_FOUND | No identifiable implementation or contract found in this snapshot. |
+| ISOLATED | Implementation exists, but no verified path to its intended neighbours was established. |
+| PARTIAL | Some real connections exist; persistence, enforcement, recovery, scale, or cross-fabric wiring remains incomplete. |
+| INTEGRATED_UNVERIFIED | A code path appears wired, but current reproducible evidence has not been run in this snapshot. |
+| VERIFIED_HISTORICAL | A prior test record documents a passing path; it has not been rerun as part of this inventory. |
+| VERIFIED_CURRENT | Reproducible tests were run against this exact snapshot and passed. |
+
+Only VERIFIED_CURRENT may be used as a current green status. This inventory contains no new test execution; therefore it deliberately does not assign VERIFIED_CURRENT.
+
+Each Post-it should ultimately be split to the smallest independently testable component. The cards below are first-pass subsystem cards, not the final atomic inventory.
+
+## 1. Repository snapshot
+
+- 426 tracked blob paths.
+- 359 paths match code/config-like extensions.
+- Main areas include `core/` (150 files), `tests/` (69), `jarvis/` (37), `noryx-browser/` (30), `noryx7_runtime/` (29), `devtools/` (25), `architecture/` (19), `ecosystem/` (15), and `.github/workflows/` (8).
+- Existing test inventory is substantial, but file counts do not establish coverage, correctness, or integration.
+- `NORYX7_CONTEXT/ARCHITECTURE_STATUS.md`, `NORYX7_CONTEXT/VERIFIED_TESTS.md`, and `NORYX7_OPERATIONS/00_CURRENT_STATE.md` contain useful prior evidence. Their stated baseline is dated 2026-09-08 and must be treated as historical until rerun on this snapshot.
+- README describes the current foundation as an engineering prototype, not production-ready.
+
+## 2. Cross-workstream Post-it board
+
+### W01 — Identity, authority, authorization
+
+| Post-it | Snapshot evidence | State | Next action |
+|---|---|---|---|
+| W01-01 Agent cryptographic identity | `core/identity.py`: Ed25519 identities, explicit trust registry, revocation | PARTIAL | Test persistence, key rotation, revocation propagation, recovery and multi-process authority. |
+| W01-02 Action authorization | `core/actions.py`, `core/policy.py`, JARVIS policy/runtime contracts | VERIFIED_HISTORICAL | Rerun grant/deny/revoke/isolation tests on this SHA; verify one canonical authorization path end-to-end. |
+| W01-03 Principal/session binding | Runtime and identity-related tests exist | PARTIAL | Trace principal from ingress through plan, child tasks, tool calls, state commit and audit. |
+| W01-04 Authority federation | No complete external authority/KMS/HSM federation established by this inventory | NOT_FOUND / GAP | Define trust-root ownership, rotation, revocation distribution, recovery and quorum contracts. |
+
+### W02 — Ingress, HYPERSYNTH and runtime
+
+| Post-it | Snapshot evidence | State | Next action |
+|---|---|---|---|
+| W02-01 HYPERSYNTH kernel | `core/hypersynth.py`, `core/hypersynth_runtime.py` | PARTIAL | Trace one canonical request through all stages and record actual adapters/dependencies. |
+| W02-02 Runtime composition | `core/runtime.py`, `core/operational_runtime.py`, `noryx7_operational.py` | PARTIAL | Verify one deployable composition and remove competing/duplicate orchestration paths. |
+| W02-03 JARVIS vertical path | Historical docs record JARVIS → Core → Runtime → ActionGate → ToolExecutor → verification → state commit | VERIFIED_HISTORICAL | Rerun focused vertical E2E and confirm exact commit SHA. |
+| W02-04 Gateway ingress | `gateway/`, gateway E2E tests, hosted gateway tests | PARTIAL | Verify auth/session/principal propagation, request IDs, limits, shutdown and live provider failure. |
+
+### W03 — Memory, state, effects and commit
+
+| Post-it | Snapshot evidence | State | Next action |
+|---|---|---|---|
+| W03-01 Working memory | `core/memory.py`: bounded in-process store with execution isolation | PARTIAL | Define lifecycle, eviction, process-restart expectations and tenant/principal isolation. |
+| W03-02 Encrypted memory persistence | `core/secure_memory.py` wraps `EncryptedRecordStore` | PARTIAL | Inspect backing-store durability, key lifecycle, restart recovery, corruption and migration tests. |
+| W03-03 State journal | `core/state_journal.py`: SQLite WAL/FULL, digest checks and recovery | PARTIAL | Verify crash consistency, protected storage roots, migrations, backup/restore and concurrent writers. |
+| W03-04 Memory-after-commit invariant | State and memory APIs exist; full atomic cross-store guarantee not established | PARTIAL | Define outbox/transaction protocol so unverified or uncommitted results never enter durable memory. |
+| W03-05 External side-effect ledger | No complete shared effect ledger established here | NOT_FOUND / GAP | Introduce operation IDs, idempotency keys, indeterminate status and reconciliation receipts. |
+
+### W04 — Agent Fabric, DAG and coordination
+
+| Post-it | Snapshot evidence | State | Next action |
+|---|---|---|---|
+| W04-01 Agent identity and skills | `core/agent_fabric.py`, `core/agent_skills.py`, `core/agent_runtime.py` | PARTIAL | Build initial small trusted cohort and verify capability-to-skill-to-authority mapping. |
+| W04-02 Agent mesh routing | `core/agent_mesh.py` selects the lexicographically first matching role | PARTIAL / BLOCKER | Replace deterministic first-match selection with eligibility, load, health, skill fit and auditable policy scoring. |
+| W04-03 Task assignment | `core/coordination.py` assigns sequentially and caps assignments at `max_agents` (default 2) | PARTIAL / BLOCKER | Add DAG dependency readiness, bounded parallel execution, leases, fencing and cancellation. |
+| W04-04 Native AgentFabric dispatch | `core/agent_fabric.py` validates skills/trust/principal, then returns first authorized candidate | PARTIAL | Add explicit selection policy, fairness/load limits, result aggregation and independent verification. |
+| W04-05 Skill qualification | Registry supports declarative skill registration; default handler is a no-op | PARTIAL | Separate declared, implemented, tested, benchmarked and authorized skill states. |
+| W04-06 Agent scaling | Capacity constants allow large bounds; capacity is not demonstrated concurrency | NOT VERIFIED | Benchmark 2 → 4 → 8 → 16 → 32 agents before 90/250/1000 scale claims. |
+
+### W05 — Model, provider, tools and resource routing
+
+| Post-it | Snapshot evidence | State | Next action |
+|---|---|---|---|
+| W05-01 Model Fabric | `noryx7_runtime/model_fabric.py`, `core/llm/model_fabric_bridge.py` | PARTIAL | Trace model request, provider selection, credentials, timeout, cost and output provenance. |
+| W05-02 Tool/capability registry | `core/tools.py`, ActionGate and runtime bridge | VERIFIED_HISTORICAL | Rerun canonical tool path and ensure no secondary authority bypass exists. |
+| W05-03 Provider execution | `core/provider_execution.py`, `core/provider_router.py` | PARTIAL | Verify provider identity, capability mapping, timeout and structured error classification. |
+| W05-04 Provider failover | `core/provider_resilience.py` retries after generic exceptions with attempt-specific action IDs | BLOCKER | Do not retry side-effecting/indeterminate calls blindly; require idempotency key and reconciliation before failover. |
+| W05-05 Resource routing | `core/resource_router.py`, `core/router.py` | PARTIAL | Replace uncalibrated static thresholds with measured health, latency, cost, capacity and policy constraints. |
+
+### W06 — Evidence, provenance and verification
+
+| Post-it | Snapshot evidence | State | Next action |
+|---|---|---|---|
+| W06-01 Verification engine | `core/verification.py` and extensive contract tests | PARTIAL | Distinguish structural checks from semantic correctness and independent evidence. |
+| W06-02 Attestation/trust chain | `core/attestation.py`, `core/trust_chain.py`, identity primitives | PARTIAL | Bind attestations to artifact, execution, policy version, actor and verifier identity. |
+| W06-03 Evidence custody | Audit/execution trace modules exist | PARTIAL | Add source capture, immutable content digest, timestamps, custody and reproducibility metadata. |
+| W06-04 Independent verification | Collaboration and verifier paths exist | PARTIAL | Prevent shared-model/shared-context correlated errors; test independent verifier failure. |
+
+### W07 — MIRROR WORLD and simulation
+
+| Post-it | Snapshot evidence | State | Next action |
+|---|---|---|---|
+| W07-01 Simulation primitives | `core/cyber_range.py` provides bounded synthetic-target security simulation | PARTIAL | Keep simulation isolated; attach scenario, model version, assumptions and reproducible result evidence. |
+| W07-02 General MIRROR WORLD | No dedicated calibrated general-purpose MIRROR WORLD implementation identified in the tracked tree | NOT_FOUND / GAP | Define first narrow domain model, data sources, calibration, uncertainty and validation against held-out observations. |
+| W07-03 Forecast qualification | FINCH/evaluation modules exist, but no general calibrated forecasting claim is established | PARTIAL | Add calibration curves, baseline comparisons, drift checks and uncertainty reporting. |
+
+### W08 — Device, browser, offline and network
+
+| Post-it | Snapshot evidence | State | Next action |
+|---|---|---|---|
+| W08-01 Browser client | `noryx-browser/` Android project and navigation tests | PARTIAL | Verify browser → gateway → identity → policy → tool path and enforce browser isolation at runtime. |
+| W08-02 Device registry | `core/device_fabric.py` is an in-process capability/online registry | PARTIAL | Bind device identity, attestations, revocation, secure enrollment and durable state. |
+| W08-03 Offline execution | `core/offline.py`, offline anchors and tests | PARTIAL | Verify durable encrypted queue, crash recovery, replay protection, conflict resolution and reconciliation. |
+| W08-04 Egress enforcement | `core/egress.py` is an in-memory allow-list primitive | PARTIAL / BLOCKER | Wire to actual DNS resolution, socket connect, redirect and IP-range enforcement; test bypass attempts. |
+| W08-05 Network on-demand | No verified OS/network controller implementing default-off connectivity found | NOT_FOUND / GAP | Prototype an opt-in device-level controller with emergency access, local allowlist, fail-safe recovery and measurable exposure reduction. |
+
+### W09 — Security, keys, audit and continuity
+
+| Post-it | Snapshot evidence | State | Next action |
+|---|---|---|---|
+| W09-01 Cryptographic primitives | `core/crypto.py`, identity and secure storage | PARTIAL | Audit key source, rotation, revocation, zeroization, backup and hardware-backed options. |
+| W09-02 Audit and incident path | `core/audit.py`, alerting, observability and security integration | PARTIAL | Test tamper resistance, external anchoring, retention and incident replay. |
+| W09-03 Supply chain | `core/supply_chain.py`, CI workflows | PARTIAL | Verify SBOM, build provenance, signed release artifacts, dependency pinning and approval gates. |
+| W09-04 Cyber range | Synthetic-only bounded simulation exists | PARTIAL | Add repeatable defensive scenarios and regression gates without touching real third-party targets. |
+| W09-05 Recovery/continuity | Recovery controller and journal primitives exist | PARTIAL | Test process crash, node loss, key revocation, restore and recovery-epoch races. |
+
+### W10 — Specialist qualification and capability growth
+
+| Post-it | Snapshot evidence | State | Next action |
+|---|---|---|---|
+| W10-01 Skill registry | `core/agent_skills.py` | PARTIAL | Add capability evidence and versioned skill contracts. |
+| W10-02 Specialist qualification | Agent roles and domain/cyber-range docs exist; no end-to-end qualification authority identified | NOT_FOUND / GAP | Create qualification lifecycle: proposed → sandboxed → tested → approved → monitored → suspended/revoked. |
+| W10-03 Capability acquisition | No verified safe self-expansion loop established | NOT_FOUND / GAP | Require proposal, sandbox, test corpus, independent review, signed approval and rollback before activation. |
+
+### W11 — Federation, quorum and reconciliation
+
+| Post-it | Snapshot evidence | State | Next action |
+|---|---|---|---|
+| W11-01 Distributed primitives | Offline, device, identity and state primitives exist | PARTIAL | Define node protocol, membership, trust domains and version negotiation. |
+| W11-02 Quorum/consensus | No complete federation quorum implementation identified in the tracked tree | NOT_FOUND / GAP | Specify Byzantine/crash fault assumptions, membership changes, quorum thresholds and stale-node handling. |
+| W11-03 Replication/durability | Metadata and storage primitives exist; distributed payload durability is not established | NOT_FOUND / GAP | Implement content addressing, integrity manifests, replication/erasure coding and read-after-write verification. |
+| W11-04 Reconciliation | Offline conflict primitives exist | PARTIAL | Define deterministic conflict classes, authority precedence and auditable merge proofs. |
+
+### W12 — Financial Integrity Fabric and impact ledger
+
+| Post-it | Snapshot evidence | State | Next action |
+|---|---|---|---|
+| W12-01 Payment operation identity | No complete payment operation/settlement flow identified | NOT_FOUND / GAP | Define immutable operation ID and idempotency semantics. |
+| W12-02 Provider side-effect reconciliation | Generic provider retry exists, but no settlement receipt workflow established | BLOCKER | Query provider after timeout; never infer failure from missing response; reconcile before retry. |
+| W12-03 Ledger and audit | State journal is not a financial double-entry ledger | NOT_FOUND / GAP | Design append-only double-entry ledger, balanced postings, reversals and independent reconciliation. |
+| W12-04 Impact measurement | No calibrated impact accounting path identified | NOT_FOUND / GAP | Define source evidence, units, attribution, uncertainty and independent audit. |
+
+## 3. Cross-workstream dependency edges
+
+These are the first edges that should become explicit contract tests:
+
+1. Ingress → Identity → Principal context → HYPERSYNTH (W01/W02).
+2. HYPERSYNTH → Plan/DAG → Agent selection → Skill qualification (W02/W04/W10).
+3. Agent action → ActionGate → Authorization → Capability/Provider (W01/W04/W05).
+4. Tool/provider result → Evidence/Verification → State commit (W03/W05/W06).
+5. Verified commit → durable memory update → audit anchor (W03/W06/W09).
+6. Provider timeout → indeterminate effect → reconciliation → ledger settlement (W05/W12).
+7. Device identity → local policy → offline execution → reconnect reconciliation (W01/W08/W11).
+8. Egress policy → DNS/socket/redirect enforcement → audit evidence (W08/W09).
+9. Node identity → membership → quorum → replicated payload integrity (W01/W11).
+10. Simulation output → calibration/uncertainty → evidence admission (W06/W07).
+
+## 4. First integration sequence (parallel workstreams, shared gates)
+
+### Wave A — Establish the verified spine
+- Rerun focused tests for identity/authorization, HYPERSYNTH runtime, JARVIS vertical path, state journal, secure memory and provider execution.
+- Add a single end-to-end test that follows one harmless, explicitly authorized operation from ingress to verified commit.
+- Preserve deny-by-default and all existing security boundaries.
+
+### Wave B — Connect ready components
+- Wire Model Fabric/provider execution through the canonical runtime and ActionGate.
+- Wire encrypted memory and StateJournal into the same operational runtime lifecycle; prove restart recovery.
+- Wire browser/gateway identity and principal propagation.
+- Wire egress policy into the actual network boundary rather than treating an allow-list object as enforcement.
+- Add durable offline outbox/reconciliation before claiming offline continuity.
+
+### Wave C — Establish the first capable agent cohort
+- Start with 4 roles: coordinator/planner, implementer/researcher, independent verifier, security/recovery reviewer.
+- Keep authority outside the agent; skills never imply permission.
+- Require task IDs, execution IDs, leases/fencing, bounded budgets, result provenance and independent verification.
+- Add one agent only when a benchmark shows a missing capability or throughput bottleneck.
+- Increase cohort sizes only after measuring task completion, error rate, token/cost, latency, coordination overhead and recovery.
+
+### Wave D — Build missing fabrics
+- MIRROR WORLD narrow-domain prototype with calibration.
+- Device identity and on-demand network controller.
+- Federation membership/quorum/replication.
+- Specialist qualification lifecycle.
+- Financial operation ledger and settlement reconciliation.
+
+### Wave E — Continuous conformance
+- Contract tests at every module boundary.
+- Architecture fitness checks for dependency direction and forbidden imports.
+- Regression tests on every change.
+- Fault injection for crash, timeout, duplicate delivery, revocation, offline transitions and partial commits.
+- Rebuild this Post-it board from code/test evidence on every release candidate.
+
+## 5. Priority order
+
+| Priority | Work | Why |
+|---|---|---|
+| P0 | Current test rerun + verified vertical spine | Establishes trustworthy baseline. |
+| P0 | Identity/authority propagation | Every downstream action depends on it. |
+| P0 | State/memory durability and commit boundary | Prevents false learning and lost state. |
+| P0 | Provider indeterminate-effect handling | Prevents duplicate external side effects. |
+| P1 | Agent selection, DAG, bounded concurrency | Enables safe capability growth. |
+| P1 | Browser/gateway and real egress enforcement | Connects user-facing substrate safely. |
+| P1 | Offline durable queue and reconciliation | Enables resilient device operation. |
+| P2 | Federation and replication | Required for multi-node sovereignty. |
+| P2 | Specialist qualification and MIRROR WORLD | Adds verified domain capability. |
+| P2 | Financial ledger and impact accounting | Requires stronger evidence and reconciliation. |
+
+## 6. Non-negotiable acceptance rules
+
+- No green state without a test or reproducible evidence artifact tied to the exact commit.
+- No agent skill is an authorization grant.
+- No external side-effect retry while the previous attempt is indeterminate.
+- No memory promotion before verification and durable commit.
+- No network-on-demand claim until the OS/network boundary enforces it and bypass tests pass.
+- No federation or 1000-agent claim from capacity constants alone.
+- No production claim from unit tests alone.
+- Keep the frozen architecture baseline unchanged.
+- Do not merge the documentation-only PR #212 as a substitute for code integration.
+
+## 7. Immediate next tickets
+
+1. **INV-001:** Generate atomic Post-it inventory for all 426 tracked paths, mapping source files, tests, imports and contracts.
+2. **INT-001:** Re-run current focused test suites and record exact command, SHA, count and failures.
+3. **INT-002:** Build canonical end-to-end vertical acceptance test.
+4. **AGENT-001:** Replace lexicographic first-agent selection with explicit, testable scheduling policy.
+5. **AGENT-002:** Define minimal four-role cohort and qualification gate.
+6. **MEM-001:** Prove encrypted memory persistence and state-journal restart recovery in the operational runtime.
+7. **PROVIDER-001:** Introduce indeterminate-effect state and reconciliation before retry/failover.
+8. **DEVICE-001:** Connect browser/gateway principal propagation and real egress enforcement.
+9. **FED-001:** Specify node identity, membership and quorum contracts before implementing distributed consensus.
+10. **FIN-001:** Specify payment operation IDs, double-entry ledger and settlement receipts before any live payment integration.
+
+**Current conclusion:** the repository has a substantial set of real foundations and tests, but multiple fabrics remain partial or absent. The fastest safe route is to close the verified spine, connect existing components, and only then grow the agent cohort and implement the missing distributed/financial/simulation fabrics.
