@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from uuid import uuid4
+
 from .actions import ActionGate
 from .contracts import ActionSpec, AgentResult, TaskSpec, VerificationResult
 from .planning import Plan
@@ -18,7 +19,8 @@ class AgentAssignment:
 
 
 class AgentCoordinator:
-    """Coordinates bounded agent execution and only accepts verified, gated, execution-bound results."""
+    """Coordinates bounded agent execution and accepts only verified results."""
+
     def __init__(self, router, verifier, max_agents: int = 2, action_gate=None):
         if isinstance(max_agents, bool) or not isinstance(max_agents, int) or max_agents < 1:
             raise ValueError("max_agents must be a positive integer")
@@ -43,9 +45,16 @@ class AgentCoordinator:
         agent_ids = self.router.available()
         if not agent_ids:
             raise LookupError("no agents available")
+
+        # max_agents bounds the number of distinct agents selected for this
+        # plan; it must not truncate the plan or silently discard later steps.
+        agent_pool = tuple(agent_ids[:self.max_agents])
+        if not agent_pool:
+            raise LookupError("no agents available")
+
         assignments = []
-        for index, step in enumerate(plan.steps[:self.max_agents]):
-            agent_id = agent_ids[index % len(agent_ids)]
+        for index, step in enumerate(plan.steps):
+            agent_id = agent_pool[index % len(agent_pool)]
             if not isinstance(agent_id, str) or not agent_id.strip():
                 raise ValueError("invalid_agent_id")
             if not isinstance(getattr(step, "step_id", None), str) or not step.step_id.strip():
@@ -103,8 +112,6 @@ class AgentCoordinator:
                 raise RuntimeError(f"action_gate_denied:{assignment.agent_id}:{decision.verification.reason}")
             if not isinstance(result, AgentResult):
                 raise RuntimeError(f"invalid_agent_result:{assignment.agent_id}")
-            # Trust is live: an identity revoked while the agent executes must
-            # not be able to cross the result-admission boundary.
             self._trusted_agent(assignment.agent_id)
             if result.task_id != child.task_id or result.agent_id != assignment.agent_id:
                 raise RuntimeError(f"agent_result_identity_mismatch:{assignment.agent_id}")
