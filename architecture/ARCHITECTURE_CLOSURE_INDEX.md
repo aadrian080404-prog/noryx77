@@ -439,3 +439,10 @@ The ledger currently represents 27 document-scan slots across three waves, not 2
 ## W01–W12 accountability and acceptance evidence
 
 New cross-stream matrix: [NORYX7_W01_W12_ACCOUNTABILITY_AND_ACCEPTANCE_EVIDENCE_MATRIX.md](NORYX7_W01_W12_ACCOUNTABILITY_AND_ACCEPTANCE_EVIDENCE_MATRIX.md). It binds each stream's primary design owner to upstream contracts, acceptance evidence, producer, independent verifier and non-success condition, and defines twelve bounded acceptance gates. This is a proposal only; W01–W12 remain PARTIAL. No implementation or verification status is promoted.
+
+
+## W01–W12 accountability and closure proof matrix — 2026-12-02
+
+Added [NORYX7_W01_W12_ACCOUNTABILITY_AND_CLOSURE_PROOF_MATRIX.md](NORYX7_W01_W12_ACCOUNTABILITY_AND_CLOSURE_PROOF_MATRIX.md). It assigns one primary accountable workstream to each of W01–W12, distinguishes authority from architectural ownership, defines typed operation/attempt/effect/verification/commit identities, maps nine proof gates and states the minimum source, fault-injection, operational and independent-verifier evidence required for closure. It also specifies a trust-root → principal enrollment → federated membership bootstrap to avoid implicit circular trust. This is a proposal pending owner/ADR disposition; all streams remain PARTIAL.
+
+The cross-document ledger now reconciles the 93 PR #212 filenames: 64 were already mentioned in prior ledger material and 29 additional filenames were fetched and scanned. The 29-path tranche contains 1,152 literal occurrences, overwhelmingly repeated references inside four meta-registers; this is not a new-defect count or a fresh same-commit scan of all 93 paths. See the ledger for blob SHAs, line counts and caveats.
