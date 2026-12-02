@@ -997,3 +997,10 @@ The current PR #212 branch now has an expanded 48-scan-slot lexical audit record
 ## W01–W12 accountability and acceptance evidence
 
 New cross-stream matrix: [NORYX7_W01_W12_ACCOUNTABILITY_AND_ACCEPTANCE_EVIDENCE_MATRIX.md](NORYX7_W01_W12_ACCOUNTABILITY_AND_ACCEPTANCE_EVIDENCE_MATRIX.md). It binds each stream's primary design owner to upstream contracts, acceptance evidence, producer, independent verifier and non-success condition, and defines twelve bounded acceptance gates. This is a proposal only; W01–W12 remain PARTIAL. No implementation or verification status is promoted.
+
+
+## Parallel accountability/proof contract — 2026-12-02
+
+The new [W01–W12 accountability and closure proof matrix](NORYX7_W01_W12_ACCOUNTABILITY_AND_CLOSURE_PROOF_MATRIX.md) binds every stream to one primary owner and a falsifiable minimum closure proof, plus nine cross-system gates (identity, admission, effects, scheduling, evidence, reality boundary, device/network, recovery/federation, finance/domain). The work is parallel: dependency edges constrain contract freeze, not discovery or design. The matrix makes operation identity, UNKNOWN_OUTCOME, post-commit memory admission, disconnected-by-default network presence and issuer segregation explicit. It is an architecture proposal, not implementation evidence; W01–W12 remain PARTIAL.
+
+PR #212 filename reconciliation is recorded in the cross-document ledger: 93 changed paths, 64 previously mentioned by filename and 29 additionally fetched/scanned. The 29-path lexical total is dominated by repeated IDs in meta-registers and must not be interpreted as new issues.
