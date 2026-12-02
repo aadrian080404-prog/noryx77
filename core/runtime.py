@@ -17,7 +17,7 @@ from .identity import AgentIdentityAuthority, IdentityRegistry
 from .interaction_context import InteractionContext, build_interaction_context
 from .user_understanding import UnderstandingConsent, UserContent, UserUnderstandingEngine
 from .limits import RuntimeLimits
-from .memory import MemoryStore
+from .memory import MemoryItem, MemoryStore
 from .secure_memory import EncryptedMemoryStore
 from .offline import OfflineExecution, OfflineRuntime, OfflineSnapshot
 from .offline_adapters import BoundAuthenticatedCipher, PolicyOfflineAdapter, VerificationOfflineAdapter
@@ -594,6 +594,38 @@ class NORYXRuntime:
                 OrchestrationStage.COMMITTED,
             )
 
+            # Memory is updated only after the durable state commit has succeeded.
+            memory_persisted = True
+            try:
+                self.memory.put(
+                    MemoryItem(
+                        "task:" + execution_id + ":" + task_id,
+                        final_answer,
+                        kind="working",
+                        source=task_id,
+                        importance=0.5,
+                        execution_id=execution_id,
+                    )
+                )
+                self.memory.put(
+                    MemoryItem(
+                        "execution:" + execution_id + ":final",
+                        final_answer,
+                        kind="working",
+                        source=task_id,
+                        importance=0.7,
+                        execution_id=execution_id,
+                    )
+                )
+            except Exception as memory_error:
+                memory_persisted = False
+                self.audit.record(
+                    "memory_post_commit_persistence_failure",
+                    task_id=task_id,
+                    execution_id=execution_id,
+                    error=type(memory_error).__name__,
+                )
+
             self.audit.record(
                 "state_commit",
                 task_id=task_id,
@@ -618,6 +650,7 @@ class NORYXRuntime:
                 "hypersynth_verification": verification,
                 "orchestration_stage": envelope.stage.value,
                 "state_commit": commit,
+                "memory_persisted": memory_persisted,
                 "audit": self.audit.snapshot(),
             }
 
