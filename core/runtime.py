@@ -125,6 +125,11 @@ class NORYXRuntime:
     def offline(self) -> OfflineRuntime | None:
         return self._offline
 
+    def close(self) -> None:
+        """Close durable runtime resources; safe to call more than once."""
+        if self.state_journal is not None:
+            self.state_journal.close()
+
     def install_offline_snapshot(self, snapshot: OfflineSnapshot) -> None:
         if self._offline is None:
             raise RuntimeError("offline_not_configured")
