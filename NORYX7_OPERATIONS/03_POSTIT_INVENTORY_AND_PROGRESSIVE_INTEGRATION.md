@@ -425,10 +425,21 @@ A second provider path, `ProviderRouter.execute()`, also had generic exception-d
 - W07 MIRROR WORLD still lacks calibration against trusted real-world datasets and independent model validation. Simulation output must remain a hypothesis, not an authoritative forecast.
 - W11 still lacks distributed membership, quorum intersection proofs, signed node attestations, durable payload replication and partition/recovery tests. The local SQLite qualification ledger is not federation.
 - W09 still needs external key custody, revocation/recovery, durable security event delivery and enforced egress at the platform boundary.
-- Current code CI has been triggered again after the test-fixture correction and W08 lease tests. The latest run is in progress; no pass count is claimed in this section.
+- On code head `a5f2fd3cd0c85a183e2b98af9962f5e4e6e6bfd9`, the full test suite and Core Verification each completed with **827 passed**. JARVIS Python/Rust/Go, Source Secrecy and Runner Smoke also passed. Foundation Verification remained in progress at the time of this update.
 
 
 ### W08 adapter-enforcement follow-up
 - The lease is no longer only a standalone policy primitive: the platform adapter now checks it using the injected clock before any `network.request` platform action.
 - A valid lease is still necessary but not sufficient for production-grade isolation. OS-level network disablement and DNS/IP/redirect/socket enforcement remain explicit unimplemented gates.
-- CI for the latest adapter integration is awaiting a fresh completed result; the earlier 826-pass run predates this W08 adapter change.
+- The corrected platform-adapter integration is included in code head `a5f2fd3cd0c85a183e2b98af9962f5e4e6e6bfd9`, which passed the full test suite and Core Verification with 827 tests each.
+
+
+## 16. Verification snapshot — code head `a5f2fd3cd0c85a183e2b98af9962f5e4e6e6bfd9`
+
+- Full `NORYX7 tests`: **827 passed**.
+- `NORYX7 Core Verification`: **827 passed**.
+- `NORYX7 JARVIS Polyglot Verification`: Python, Rust and Go **passed**.
+- `NORYX7 Source Secrecy`: **passed**.
+- `NORYX7 Runner Smoke`: **passed**.
+- `NORYX7 Foundation Verification`: still in progress at snapshot time; no success claim.
+- The latest PR head after this code snapshot is documentation-only; the code verified at the stated SHA includes encrypted runtime memory, commit-before-memory ordering, SQLite specialist qualification and the time-bounded egress lease enforced by the platform adapter.
