@@ -68,7 +68,7 @@ Use SAME_ISSUE only when invariant, trigger/failure mode, authority/data boundar
 
 - W01–W12 remain **PARTIAL**. This matrix is a proposal, not acceptance.
 - W01–W05 and W06–W12 source reconciliations are bounded; complete constructor/call-site coverage and production composition are not established.
-- The 93-file PR scope and 48-path scan batches still require exact path/blob-SHA reconciliation before claiming complete document coverage.
+- All 93 PR #212 changed filenames are now reconciled: 64 were already mentioned in earlier ledger material and 29 additional filenames were fetched and scanned. This is not a fresh same-commit content scan of all 93 files; earlier blob hashes and wave overlaps remain separately recorded.
 - The 234 canonical register identifiers and 143 identifiers in the bounded cross-document extraction are lexical inventories, not counts of unique semantic defects.
 - Before freeze: reconcile all changed paths; map every occurrence to source snapshot; assign canonical issue IDs only after semantic comparison; link ADR disposition; define producer/verifier and evidence bundle for each acceptance criterion.
 - No runtime, test, workflow, dependency, deployment or frozen-baseline change is included.
@@ -83,3 +83,67 @@ Use SAME_ISSUE only when invariant, trigger/failure mode, authority/data boundar
 - NORYX7_INGRESS_ACTION_CLASS_LIFECYCLE_CONFORMANCE_MATRIX.md
 - NORYX7_CROSS_DOCUMENT_GAP_OCCURRENCE_LEDGER.md
 - NORYX7_CANONICAL_GAP_REGISTER_OCCURRENCE_LEDGER.md
+
+
+## 7. Shared operation identity and lifecycle contract (cross-stream extension)
+
+The following identifiers are separate typed identities, not interchangeable strings. Fields apply according to action class; absence must be explicit in the typed schema, not silently replaced by a fabricated identifier.
+
+| Identifier | Stable meaning | Required invariant |
+|---|---|---|
+| `request_id` | One ingress request | Binds ingress origin, receipt time and submitted intent |
+| `principal_id` / `device_id` | Authenticated actor and enrolled execution surface | Caller-provided display labels are not credentials |
+| `operation_id` | One logical operation across retries and recovery | Stable for the logical effect; never regenerated to bypass deduplication |
+| `plan_digest` | Exact authorized plan/version | Any material plan or target mutation invalidates prior approval |
+| `capability_grant_id` + `policy_epoch` | Authority to perform a scoped action | Subject, action, target, scope, issuer, expiry and revocation are checked at admission and dispatch |
+| `attempt_id` | One dispatch attempt | Unique per attempt and bound to operation, worker/provider and fencing epoch |
+| `idempotency_key` | One logical external effect | Stable across retries of that effect; provider support and retention window are explicit |
+| `effect_receipt_id` | Authenticated statement about external effect | Provider response text or success boolean is not independently verified effect proof |
+| `verification_id` | Independent evaluation of a named claim/effect | Binds verifier identity, method, evidence and independence rationale |
+| `commit_id` | Authoritative local/domain state commit | Commit occurs only after required verification and authority re-check |
+| `causal_version` / `trust_epoch` | Ordering and trust freshness | Partition/rejoin and restore cannot roll authority backwards |
+
+Canonical lifecycle:
+
+`RECEIVED → PRINCIPAL_BOUND → UNDERSTOOD → PLANNED → DELIBERATED → AUTHORIZED → ADMITTED → DISPATCHED → EFFECT_REPORTED or UNKNOWN_OUTCOME → VERIFIED → COMMIT_PENDING → COMMITTED → MEMORY_ADMITTED → CLOSED`
+
+- `DENIED`, `CANCELLED_BEFORE_DISPATCH`, `EXPIRED` and `FAILED_BEFORE_EFFECT` are distinct outcomes.
+- Once dispatch may have occurred, timeout/connection loss is `UNKNOWN_OUTCOME`, not proof of failure. No blind retry of a non-idempotent effect is allowed.
+- A provider receipt is an input to verification, not the verification result.
+- Local commit, remote acknowledgement and federated convergence are distinct milestones.
+- Simulation completion is not a real-world effect. A Reality Bridge operation gets its own authorization and receipt.
+- Memory/learning promotion follows verified commit; failed, denied, ambiguous or uncommitted outputs cannot become authoritative memory.
+
+## 8. Nine cross-system proof gates and mapping to the twelve acceptance gates
+
+| Cross-system gate | Primary streams | Minimum proof | Fail-closed condition |
+|---|---|---|---|
+| Identity | W01, W09 | Enrolled principal/device/agent; issuer chain; scope/epoch/expiry; revocation and replay proof | Unknown, stale, revoked or unbound identity |
+| Admission | W02, W01, W08 | Ingress manifest; exact plan digest; capability decision; target/action/scope binding | Missing route parity, changed plan, ambiguous consent or policy |
+| Effects | W03, W05, W02 | Durable operation/attempt ledger; idempotency; authenticated provider receipt; unknown-outcome reconciliation | Timeout after possible dispatch or unqueryable non-idempotent effect |
+| Scheduling | W04, W05, W11 | DAG coverage; leases/fencing; atomic reservations; fairness/backpressure; result admission | Stale lease, truncated plan, capacity overcommit or unqualified worker |
+| Evidence | W06, W09, W10 | Source lineage; independent verifier; calibration; contradiction and uncertainty report | Shared failure domain disguised as independent corroboration |
+| Reality boundary | W07, W06, W09, W10 | Model fidelity/calibration; sandbox proof; bridge authorization; target-specific real-effect receipt | Synthetic evidence used as real-world proof or unauthorized bridge |
+| Device/network | W08, W01, W05, W09, W11 | Device attestation; user-controlled presence lease; OS/socket egress tests; offline freshness | Default-open connectivity, expired lease or stale revocation state |
+| Recovery/federation | W11, W03, W01, W09 | Partition/rejoin fault injection; causal state; fencing; key/revocation freshness; RTO/RPO | Split brain, stale authority, rollback or unresolved aggregate conflict |
+| Finance/domain | W12, W10, W06, W03, W09 | Double-entry reconciliation; segregated issuers; qualification; independent impact evidence | Unreconciled posting, self-approved settlement or unsupported impact claim |
+
+These nine cross-system gates are roll-ups across the existing twelve stream-specific gates, not replacements for them. Each gate packet must identify evidence producer, independent verifier, environment, exact commit/configuration, inputs, trust epoch, outcome and limitations.
+
+## 9. Trust bootstrap and cycle resolution
+
+The W01/W09/W11 relationship is not allowed to become a circular implicit trust assumption:
+
+1. W09 governs independently provisioned trust roots and key custody.
+2. W01 uses those roots to enroll principals, devices, agents and issuers.
+3. W11 admits nodes/regions only with W01 identity plus W09 attestation and bounded trust/time epochs.
+4. W09 consumes independently verifiable federation/audit evidence without allowing W11 membership to rewrite trust roots.
+5. During partition, local authority is limited by signed leases and freshness bounds; rejoin cannot resurrect revoked or superseded authority.
+
+The dependency graph remains a freeze constraint, not a serial work schedule. Discovery, threat modelling, source tracing and contract drafting continue concurrently across W01–W12.
+
+## 10. Cross-stream blockers and current disposition
+
+The highest-fan-out contract blockers are: (1) principal/device/agent enrollment, issuer authority, revocation and recovery epoch; (2) declared runtime composition roots and ingress-to-admission parity; (3) stable operation identity, provider idempotency, unknown-outcome reconciliation and atomic commit; (4) execution-scoped memory, durable storage and post-commit promotion; (5) independent semantic/effect verification with source lineage and calibrated uncertainty; (6) device-local network enforcement, offline freshness and fenced rejoin; (7) segregated financial issuers, double-entry settlement and independent impact evidence.
+
+These are priorities, not a reason to stop parallel discovery. All W01–W12 remain **PARTIAL**. This matrix is a proposal, not an accepted ADR, implementation, test result, production assurance or architecture freeze.
