@@ -89,3 +89,37 @@ def test_optimistic_state_conflict_prevents_stale_transition():
         registry.transition("agent-1", "research", "1", expected_status="proposed",
                             new_status="revoked", actor_id="security",
                             evidence_digest=DIGEST_B)
+
+
+def test_sqlite_registry_recovers_qualification_and_revision(tmp_path):
+    path = str(tmp_path / "qualifications.sqlite")
+    first = SkillQualificationRegistry(
+        sqlite_path=path,
+        authorize_approver=lambda actor, agent, skill, digest: actor == "reviewer",
+    )
+    qualify(first)
+    approved = first.transition(
+        "agent-1", "research", "1", expected_status="tested",
+        new_status="approved", actor_id="reviewer", evidence_digest=DIGEST_A,
+    )
+    assert approved.revision == 4
+    first.close()
+
+    reopened = SkillQualificationRegistry(
+        sqlite_path=path,
+        authorize_approver=lambda actor, agent, skill, digest: actor == "reviewer",
+    )
+    recovered = reopened.get("agent-1", "research", "1")
+    assert recovered == approved
+    assert reopened.is_eligible("agent-1", "research")
+    with pytest.raises(RuntimeError, match="state_conflict"):
+        reopened.transition(
+            "agent-1", "research", "1", expected_status="tested",
+            new_status="suspended", actor_id="security", evidence_digest=DIGEST_B,
+        )
+    reopened.close()
+
+
+def test_sqlite_registry_rejects_memory_only_database_path():
+    with pytest.raises(ValueError, match="durable_skill_qualification_path_required"):
+        SkillQualificationRegistry(sqlite_path=":memory:")
