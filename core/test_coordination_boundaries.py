@@ -143,5 +143,25 @@ class IdentityAgent(Agent):
         return AgentResult(self.agent_id, task.task_id, "completed", "ok", check, task.execution_id)
 
 
+    def test_assign_preserves_all_plan_steps_when_agent_pool_is_bounded(self):
+        plan = Plan(
+            "t",
+            tuple(
+                PlanStep(f"s{index}", f"objective-{index}", "compute", "normal")
+                for index in range(5)
+            ),
+        )
+        coordinator = AgentCoordinator(self.router, self.verifier, max_agents=2)
+        assignments = coordinator.assign(plan, execution_id="exec-all-steps")
+
+        self.assertEqual(len(assignments), 5)
+        self.assertEqual(
+            [assignment.step_id for assignment in assignments],
+            ["s0", "s1", "s2", "s3", "s4"],
+        )
+        self.assertLessEqual(len({assignment.agent_id for assignment in assignments}), 2)
+        self.assertTrue(all(assignment.execution_id == "exec-all-steps" for assignment in assignments))
+
+
 if __name__ == "__main__":
     unittest.main()
