@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import ipaddress
 import sqlite3
 import threading
+import time
 
 MAX_RULES = 4096
 
@@ -34,13 +35,16 @@ class EgressPolicy:
     not install an OS firewall, pin DNS answers, or control a physical radio.
     """
 
-    def __init__(self, *, max_rules: int = MAX_RULES, sqlite_path: str | None = None) -> None:
+    def __init__(self, *, max_rules: int = MAX_RULES, sqlite_path: str | None = None, clock=None) -> None:
         if isinstance(max_rules, bool) or not isinstance(max_rules, int) or not 0 < max_rules <= MAX_RULES:
             raise ValueError("invalid_egress_capacity")
         if sqlite_path is not None and (
             not isinstance(sqlite_path, str) or not sqlite_path.strip() or sqlite_path == ":memory:"
         ):
             raise ValueError("durable_egress_policy_path_required")
+        if clock is not None and not callable(clock):
+            raise ValueError("invalid_egress_clock")
+        self._clock = clock or (lambda: int(time.time()))
         self._max_rules = max_rules
         self._rules: set[tuple[str, str, int, str]] = set()
         self._network_lease_id: str | None = None
@@ -163,8 +167,12 @@ class EgressPolicy:
                     rule,
                 )
 
-    def authorize(self, request: EgressRequest, *, now: int | None = None) -> bool:
+    def authorize(self, request: EgressRequest) -> bool:
         if not isinstance(request, EgressRequest):
+            return False
+        try:
+            now = self._clock()
+        except Exception:
             return False
         if isinstance(now, bool) or not isinstance(now, int) or now < 0:
             return False
