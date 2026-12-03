@@ -25,7 +25,10 @@ class OperationalNORYXRuntime(NORYXRuntime):
             model_fabric=model_fabric,
         )
         self.agent_runtime = AgentRuntime(self.router, self.identity_registry)
-        self.agent_fabric = OperationalAgentFabric(\n            self.router, self.verifier, audit=self.audit,\n            qualification_registry=qualification_registry,\n        )
+        self.agent_fabric = OperationalAgentFabric(
+            self.router, self.verifier, audit=self.audit,
+            qualification_registry=qualification_registry,
+        )
         self.hypersynth.kernel.planner = Planner(
             max_steps=min(self.limits.max_actions_per_task, 2),
             collaboration_enabled=True,
