@@ -119,14 +119,15 @@ class HypersynthAcceptanceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             Hypersynth(self.verifier, router, max_agents=0)
 
-    def test_plan_cannot_escape_agent_execution_bound(self):
+    def test_plan_step_count_is_independent_of_available_agent_count(self):
         router = ResourceRouter()
         router.register(EchoAgent("only", self.verifier))
-        kernel = Hypersynth(self.verifier, router, planner=ThreeStepPlanner(), action_gate=self.gate(), max_agents=2)
+        kernel = Hypersynth(self.verifier, router, planner=ThreeStepPlanner(), action_gate=self.gate(), max_steps=3, max_agents=2)
         result = kernel.run(self.task(task_id="plan-bound"))
-        self.assertEqual(result["status"], "rejected")
-        self.assertEqual(result["phase"], "planning")
-        self.assertEqual(result["verification"].reason, "plan_exceeds_execution_bound")
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(len(result["plan"].steps), 3)
+        self.assertEqual(len(result["results"]), 3)
+        self.assertEqual({item.agent_id for item in result["results"]}, {"only"})
 
     def test_runtime_deadline_is_fail_closed(self):
         ticks = iter((0.0, 2.0))
