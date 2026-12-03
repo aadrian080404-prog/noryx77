@@ -659,3 +659,16 @@ Commit sequence:
 - Earlier six-workflow success remains scoped to exact HEAD `5e6eb7ba6a177cb5e12ce2325615bc8ddc60794e`; it is not evidence for the new code commits.
 - Next acceptance gate: run NORYX7 tests, Core Verification, Foundation Verification, JARVIS Polyglot, Source Secrecy and Runner Smoke on the new HEAD, then inspect the three-step regression and operational runtime behavior.
 - Protected refs: `main` and the frozen architecture baseline are not targets.
+
+
+
+## 26. W08 egress test-discovery correction — 2026-12-03
+
+- Review of `core/test_egress.py` found that the module-level `if __name__ == "__main__": unittest.main()` guard appeared before two lease tests. Those test functions were therefore defined inside the guard block, not as `EgressTests` methods, and were not discovered by normal pytest collection.
+- Moved the unittest entrypoint to the end of the module so both existing tests are class methods and are collected by pytest:
+  - lease expiry and immediate close behavior;
+  - invalid lease identity and expiry rejection.
+- No egress authorization semantics were changed. In particular, the existing test intentionally treats `now == expires_at` as still valid and rejects at the next time unit; this behavior is preserved pending an explicit lease-time contract decision.
+- Commit: `bd678d6a2902bb99f115b46a62fc4cd40b623aec`.
+- Verification: source layout re-read after the change; the new commit still requires CI execution. No new test count is claimed.
+- W08 remains adapter/application enforcement; no OS firewall, DNS/IP pinning, redirect validation, socket enforcement or radio control is claimed.
