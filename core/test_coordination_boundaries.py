@@ -181,7 +181,10 @@ class CoordinationBoundaryTests(unittest.TestCase):
         router = ResourceRouter()
         router.register(ParallelAgent("agent-a"))
         router.register(ParallelAgent("agent-b"))
-        coordinator = AgentCoordinator(router, self.verifier, max_agents=2, max_concurrency=2)
+        coordinator = AgentCoordinator(
+            router, self.verifier, max_agents=2, max_concurrency=2,
+            parallel_step_authorizer=lambda task, step: step.action_type == "compute" and step.risk_class == "normal",
+        )
         task = TaskSpec("parallel", "research", "analyze", "data", execution_id="parallel-exec")
         plan = Plan(
             "parallel",
@@ -236,6 +239,48 @@ class CoordinationBoundaryTests(unittest.TestCase):
         )
         results = coordinator.execute(task, plan)
         self.assertEqual([result.task_id for result in results], ["dep:one", "dep:two"])
+
+    def test_coordinator_rejects_non_compute_actions_before_direct_agent_execution(self):
+        task = TaskSpec("pay", "payments", "make a payment", "data", risk_class="high")
+        plan = Plan("pay", (PlanStep("pay:1", "make a payment", "payments", "high"),))
+        with self.assertRaisesRegex(ValueError, "coordinator_compute_only"):
+            self.coordinator.execute(task, plan)
+
+    def test_parallel_execution_defaults_to_sequential_when_not_explicitly_qualified(self):
+        import threading
+        import time
+
+        active = 0
+        peak = 0
+        lock = threading.Lock()
+
+        class MeasuringAgent(Agent):
+            def __init__(self, agent_id):
+                self.agent_id = agent_id
+
+            def run(self, task):
+                nonlocal active, peak
+                with lock:
+                    active += 1
+                    peak = max(peak, active)
+                time.sleep(0.03)
+                with lock:
+                    active -= 1
+                check = self_outer.verifier.verify_output(task.task_id, stage="agent_result")
+                return AgentResult(self.agent_id, task.task_id, "completed", task.task_id, check, task.execution_id)
+
+        self_outer = self
+        router = ResourceRouter()
+        router.register(MeasuringAgent("agent-a"))
+        router.register(MeasuringAgent("agent-b"))
+        coordinator = AgentCoordinator(router, self.verifier, max_agents=2, max_concurrency=2)
+        task = TaskSpec("serial", "research", "analyze", "data", execution_id="serial-exec")
+        plan = Plan("serial", (
+            PlanStep("serial:one", "first", "compute", "normal"),
+            PlanStep("serial:two", "second", "compute", "normal"),
+        ))
+        coordinator.execute(task, plan)
+        self.assertEqual(peak, 1)
 
     def test_coordinator_rejects_concurrency_larger_than_agent_pool(self):
         with self.assertRaises(ValueError):
