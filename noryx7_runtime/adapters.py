@@ -85,10 +85,8 @@ class PlatformExecutionAdapter:
             if self.egress_policy is None:
                 raise PermissionError("egress_policy_required")
             host, port, protocol = self._network_destination(envelope)
-            now = int(self.clock())
             if not self.egress_policy.authorize(
                 EgressRequest(self.agent_id, host, port, protocol),
-                now=now,
             ):
                 raise PermissionError("egress_denied")
 
