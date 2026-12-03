@@ -113,6 +113,24 @@ class EgressTests(unittest.TestCase):
         policy.close_network_lease()
         self.assertFalse(policy.authorize(request))
 
+    def test_network_lease_is_denied_at_exact_expiry_boundary(self):
+        now = [20]
+        policy = EgressPolicy(clock=lambda: now[0])
+        request = EgressRequest("agent", "example.com", 443)
+        policy.allow("agent", "example.com", 443)
+        policy.open_network_lease("lease-boundary", expires_at=20)
+        self.assertFalse(policy.authorize(request))
+
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "egress.sqlite")
+            durable = EgressPolicy(clock=lambda: now[0], sqlite_path=path)
+            durable.allow("agent", "example.com", 443)
+            durable.open_network_lease("lease-boundary", expires_at=20)
+            self.assertFalse(durable.authorize(request))
+            durable.close()
+
     def test_network_lease_requires_valid_expiry_and_identity(self):
         policy = self.fixed_policy()
         with self.assertRaises(ValueError):
