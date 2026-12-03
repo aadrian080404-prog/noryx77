@@ -48,7 +48,7 @@ def test_network_action_requires_egress_policy():
 
 
 def test_allowed_egress_is_checked_before_platform_execution():
-    policy = EgressPolicy()
+    policy = EgressPolicy(clock=lambda: 10)
     policy.allow("agent-1", "api.example.com", 443, "tcp")
     policy.open_network_lease("platform-test-lease", expires_at=100)
     adapter, platform = make_adapter(egress_policy=policy)
@@ -57,7 +57,7 @@ def test_allowed_egress_is_checked_before_platform_execution():
 
 
 def test_denied_egress_blocks_platform_side_effect():
-    policy = EgressPolicy()
+    policy = EgressPolicy(clock=lambda: 10)
     policy.allow("agent-1", "other.example.com", 443, "tcp")
     adapter, platform = make_adapter(egress_policy=policy)
     with pytest.raises(PermissionError, match="egress_denied"):
@@ -66,7 +66,7 @@ def test_denied_egress_blocks_platform_side_effect():
 
 
 def test_egress_is_bound_to_agent_component():
-    policy = EgressPolicy()
+    policy = EgressPolicy(clock=lambda: 10)
     policy.allow("agent-2", "api.example.com", 443, "tcp")
     adapter, platform = make_adapter(agent_id="agent-1", egress_policy=policy)
     with pytest.raises(PermissionError, match="egress_denied"):
@@ -75,7 +75,7 @@ def test_egress_is_bound_to_agent_component():
 
 
 def test_egress_canonicalization_does_not_allow_host_suffix_bypass():
-    policy = EgressPolicy()
+    policy = EgressPolicy(clock=lambda: 10)
     policy.allow("agent-1", "api.example.com", 443, "tcp")
     adapter, platform = make_adapter(egress_policy=policy)
     with pytest.raises(PermissionError, match="egress_denied"):
@@ -84,7 +84,7 @@ def test_egress_canonicalization_does_not_allow_host_suffix_bypass():
 
 
 def test_egress_requires_exact_port_and_protocol():
-    policy = EgressPolicy()
+    policy = EgressPolicy(clock=lambda: 10)
     policy.allow("agent-1", "api.example.com", 443, "tcp")
     adapter, platform = make_adapter(egress_policy=policy)
     with pytest.raises(PermissionError, match="egress_denied"):
@@ -95,7 +95,7 @@ def test_egress_requires_exact_port_and_protocol():
 
 
 def test_malformed_destination_is_denied_before_platform_execution():
-    policy = EgressPolicy()
+    policy = EgressPolicy(clock=lambda: 10)
     policy.allow("agent-1", "api.example.com", 443, "tcp")
     adapter, platform = make_adapter(egress_policy=policy)
     with pytest.raises(PermissionError, match="invalid_egress_destination"):
@@ -111,7 +111,7 @@ def test_non_network_action_remains_platform_capability_gated():
 
 
 def test_platform_adapter_enforces_lease_expiry_before_side_effect():
-    policy = EgressPolicy()
+    policy = EgressPolicy(clock=lambda: 10)
     policy.allow("agent-1", "api.example.com", 443, "tcp")
     policy.open_network_lease("expired-lease", expires_at=9)
     adapter, platform = make_adapter(egress_policy=policy, clock=lambda: 10)
