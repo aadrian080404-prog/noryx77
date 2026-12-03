@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from uuid import uuid4
 
@@ -21,12 +22,15 @@ class AgentAssignment:
 class AgentCoordinator:
     """Coordinates bounded agent execution and accepts only verified results."""
 
-    def __init__(self, router, verifier, max_agents: int = 2, action_gate=None):
+    def __init__(self, router, verifier, max_agents: int = 2, action_gate=None, *, max_concurrency: int = 2):
         if isinstance(max_agents, bool) or not isinstance(max_agents, int) or max_agents < 1:
             raise ValueError("max_agents must be a positive integer")
+        if isinstance(max_concurrency, bool) or not isinstance(max_concurrency, int) or not 1 <= max_concurrency <= max_agents:
+            raise ValueError("max_concurrency must be between one and max_agents")
         self.router = router
         self.verifier = verifier
         self.max_agents = max_agents
+        self.max_concurrency = max_concurrency
         if action_gate is None:
             policy = PolicyEngine()
             security = SecurityBoundary(policy, verifier)
@@ -80,54 +84,107 @@ class AgentCoordinator:
                 raise RuntimeError(f"agent_identity_untrusted:{agent_id}")
         return agent
 
+    def _execute_one(
+        self,
+        task: TaskSpec,
+        assignment: AgentAssignment,
+        step,
+        *,
+        execution_id: str,
+        calls_used: int,
+    ) -> AgentResult:
+        agent = self._trusted_agent(assignment.agent_id)
+        child = TaskSpec(
+            step.step_id, task.task_type, step.objective, task.input,
+            task.constraints, task.verification_requirements, step.risk_class, execution_id,
+        )
+        child_check = self.verifier.verify_task(child)
+        if not isinstance(child_check, VerificationResult) or not child_check.is_well_formed() or not child_check.valid:
+            raise RuntimeError(f"child_task_unverified:{assignment.agent_id}")
+        action = ActionSpec(
+            "act:" + child.task_id,
+            "compute",
+            risk_class=child.risk_class,
+            execution_id=execution_id,
+        )
+        decision, result = self.action_gate.authorize_and_execute(
+            action,
+            lambda: agent.run(child),
+            calls_used=calls_used,
+            execution_id=execution_id,
+        )
+        if not decision.allowed:
+            raise RuntimeError(f"action_gate_denied:{assignment.agent_id}:{decision.verification.reason}")
+        if not isinstance(result, AgentResult):
+            raise RuntimeError(f"invalid_agent_result:{assignment.agent_id}")
+        self._trusted_agent(assignment.agent_id)
+        if result.task_id != child.task_id or result.agent_id != assignment.agent_id:
+            raise RuntimeError(f"agent_result_identity_mismatch:{assignment.agent_id}")
+        if result.verification is None or not result.verification.is_well_formed() or not result.verification.valid:
+            raise RuntimeError(f"agent_result_unverified:{assignment.agent_id}")
+        if result.verification.stage != "agent_result":
+            raise RuntimeError(f"agent_result_verification_stage_mismatch:{assignment.agent_id}")
+        if result.execution_id != execution_id:
+            raise RuntimeError(f"agent_result_execution_mismatch:{assignment.agent_id}")
+        if result.status != "completed":
+            raise RuntimeError(f"agent_result_incomplete:{assignment.agent_id}")
+        output_check = self.verifier.verify_output(result.output, stage="agent_result")
+        if not isinstance(output_check, VerificationResult) or not output_check.is_well_formed() or not output_check.valid or output_check.stage != "agent_result":
+            raise RuntimeError(f"agent_output_invalid:{assignment.agent_id}")
+        return result
+
     def execute(self, task: TaskSpec, plan: Plan) -> tuple[AgentResult, ...]:
         if not isinstance(task, TaskSpec) or not task.is_well_formed():
             raise ValueError("invalid_task")
-        execution_id = uuid4().hex
+        if not isinstance(plan, Plan) or plan.task_id != task.task_id or not isinstance(plan.steps, tuple) or not plan.steps:
+            raise ValueError("invalid_plan")
+        execution_id = task.execution_id or uuid4().hex
         assignments = self.assign(plan, execution_id)
-        results = []
-        for assignment in assignments:
-            agent = self._trusted_agent(assignment.agent_id)
-            step = next((s for s in plan.steps if s.step_id == assignment.step_id), None)
-            if step is None:
-                raise ValueError("assignment_step_missing")
-            child = TaskSpec(step.step_id, task.task_type, step.objective, task.input,
-                             task.constraints, task.verification_requirements, step.risk_class, execution_id)
-            child_check = self.verifier.verify_task(child)
-            if not isinstance(child_check, VerificationResult) or not child_check.is_well_formed() or not child_check.valid:
-                raise RuntimeError(f"child_task_unverified:{assignment.agent_id}")
-            action = ActionSpec(
-                "act:" + child.task_id,
-                "compute",
-                risk_class=child.risk_class,
-                execution_id=execution_id,
-            )
-            decision, result = self.action_gate.authorize_and_execute(
-                action,
-                lambda: agent.run(child),
-                calls_used=len(results),
-                execution_id=execution_id,
-            )
-            if not decision.allowed:
-                raise RuntimeError(f"action_gate_denied:{assignment.agent_id}:{decision.verification.reason}")
-            if not isinstance(result, AgentResult):
-                raise RuntimeError(f"invalid_agent_result:{assignment.agent_id}")
-            self._trusted_agent(assignment.agent_id)
-            if result.task_id != child.task_id or result.agent_id != assignment.agent_id:
-                raise RuntimeError(f"agent_result_identity_mismatch:{assignment.agent_id}")
-            if result.verification is None or not result.verification.is_well_formed() or not result.verification.valid:
-                raise RuntimeError(f"agent_result_unverified:{assignment.agent_id}")
-            if result.verification.stage != "agent_result":
-                raise RuntimeError(f"agent_result_verification_stage_mismatch:{assignment.agent_id}")
-            if result.execution_id != execution_id:
-                raise RuntimeError(f"agent_result_execution_mismatch:{assignment.agent_id}")
-            if result.status != "completed":
-                raise RuntimeError(f"agent_result_incomplete:{assignment.agent_id}")
-            output_check = self.verifier.verify_output(result.output, stage="agent_result")
-            if not isinstance(output_check, VerificationResult) or not output_check.is_well_formed() or not output_check.valid or output_check.stage != "agent_result":
-                raise RuntimeError(f"agent_output_invalid:{assignment.agent_id}")
-            results.append(result)
-        return tuple(results)
+        assignment_by_step = {item.step_id: item for item in assignments}
+        steps = {step.step_id: step for step in plan.steps}
+        if len(steps) != len(plan.steps):
+            raise ValueError("duplicate_plan_step_id")
+        for index, step in enumerate(plan.steps):
+            if not isinstance(step.dependencies, tuple) or any(
+                dependency not in steps or dependency == step.step_id
+                or dependency not in {prior.step_id for prior in plan.steps[:index]}
+                for dependency in step.dependencies
+            ):
+                raise ValueError("invalid_plan_dependency")
+
+        pending = list(plan.steps)
+        completed: dict[str, AgentResult] = {}
+        # Only steps whose declared dependencies have completed enter the same
+        # bounded batch. The worker count cannot exceed the selected agent pool.
+        while pending:
+            ready = [
+                step for step in pending
+                if set(step.dependencies).issubset(completed)
+            ]
+            if not ready:
+                raise RuntimeError("plan_dependency_deadlock")
+            batch = ready[:self.max_concurrency]
+            futures = {}
+            with ThreadPoolExecutor(max_workers=min(self.max_concurrency, len(batch))) as pool:
+                for step in batch:
+                    index = next(i for i, candidate in enumerate(plan.steps) if candidate.step_id == step.step_id)
+                    assignment = assignment_by_step[step.step_id]
+                    future = pool.submit(
+                        self._execute_one, task, assignment, step,
+                        execution_id=execution_id, calls_used=index,
+                    )
+                    futures[future] = step.step_id
+                try:
+                    for future in as_completed(futures):
+                        completed[futures[future]] = future.result()
+                except Exception:
+                    for future in futures:
+                        future.cancel()
+                    raise
+            batch_ids = {step.step_id for step in batch}
+            pending = [step for step in pending if step.step_id not in batch_ids]
+
+        return tuple(completed[step.step_id] for step in plan.steps)
 
     def verify_consensus(self, results: tuple[AgentResult, ...]) -> VerificationResult:
         if not isinstance(results, tuple) or not results:
