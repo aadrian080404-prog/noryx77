@@ -78,3 +78,22 @@ def test_finch_calibration_cannot_validate_without_holdout_improvement():
 def test_finch_calibration_rejects_non_finite_scores():
     with pytest.raises(ValueError, match="invalid_calibration_score"):
         CalibrationSample(float("nan"), True, "bad-score")
+
+
+def test_finch_forecast_is_not_promoted_to_probability_before_holdout_validation():
+    from core.finch import Forecast
+
+    calibrator = FINCHScoreCalibrator(min_training_samples=20, min_holdout_samples=10)
+    calibrator.fit(training_samples())
+    forecast = Forecast("infrastructure", 0.9, 24.0, ("observation-a",))
+    with pytest.raises(PermissionError, match="validated_calibration_model_required"):
+        calibrator.calibrate_forecast(forecast)
+
+    calibrator.evaluate(holdout_samples())
+    calibrated = calibrator.calibrate_forecast(forecast)
+    assert calibrated.probability == 1.0
+    assert calibrated.subject == "infrastructure"
+    assert calibrated.horizon == 24.0
+    assert calibrated.source_score_semantics == "heuristic_severity_mean_not_probability"
+    assert calibrated.calibration_status == "validated"
+    assert len(calibrated.model_digest) == 64
