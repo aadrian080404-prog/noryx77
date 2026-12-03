@@ -557,3 +557,16 @@ A second provider path, `ProviderRouter.execute()`, also had generic exception-d
 - The failure was isolated to `core/operational_runtime.py` line 28; the implementation logic itself had not yet reached the test phase.
 - Corrected the source formatting and committed the fix. The next CI run is now executing against the corrected head.
 - The failed run is retained as a real failure, not reclassified as a pass. No new test count is claimed until the corrected head completes its workflows.
+
+
+
+## 23. Version-bound specialist qualification
+
+### W01 / W04 / W10 — dispatch now binds to an explicit skill version
+- The canonical `OperationalAgentFabric` reads the optional task constraint `_noryx7_skill_version`; when omitted, it uses version `1` for backward compatibility.
+- The value must be a non-empty string of at most 64 UTF-8 bytes. Malformed values fail closed before agent selection.
+- Candidate selection and result admission both query the exact (agent, skill, version) qualification record. A qualified agent for version `2` cannot be dispatched for a task requiring version `1`, or vice versa.
+- The dispatch audit records the required version when qualification enforcement is enabled.
+- Added tests for exact-version acceptance, wrong-version rejection and malformed-version rejection.
+- Limits: the task type remains the skill identifier; version metadata is supplied by the task contract and is not yet resolved through a signed package manifest or external skill registry. The qualification approval callback remains a deployment trust boundary, not a cryptographic reviewer attestation.
+- Corrected-head CI is running; no pass count is claimed until completion.
