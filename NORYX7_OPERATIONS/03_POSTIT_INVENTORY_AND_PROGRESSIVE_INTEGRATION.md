@@ -713,3 +713,20 @@ The initial regression exposed a second hidden coupling:
 - Commit: `7a9bef6dd85d34d690de797e6ca0071932989033`.
 - Source layout was re-read after the change and the methods now appear under `CoordinationBoundaryTests`. The updated HEAD requires CI before their execution is considered verified.
 - Important scope: these tests exercise the standalone `AgentCoordinator`; they do not prove that HYPERSYNTH uses it. Coordinator integration remains blocked on a canonical worker adapter that preserves HYPERSYNTH ToolExecutor, interaction context, RecoveryController, supervisor admission, and side-effect reconciliation.
+
+
+
+## 29. Verification update after W04 test-discovery repair (2026-12-03)
+
+- Latest code/test commit: `7a9bef6dd85d34d690de797e6ca0071932989033`.
+- Inventory commit: `ad5cd81f5e83bf7df8b94dafddc3370630dc4e58`.
+- NORYX7 Tests: **865 passed**.
+- Core Verification: **865 passed**.
+- JARVIS Polyglot: Python **22 passed**, Rust and Go jobs succeeded.
+- Runner Smoke: success.
+- Source Secrecy: success.
+- Foundation Verification: still reported as pending at the latest poll; do not mark the six-workflow gate fully green until it completes.
+- The increase from 861 to 865 corresponds to the four coordinator tests restored to pytest discovery. These tests now exercise the standalone coordinator's bounded pool, parallel independent steps, dependency ordering and concurrency limit.
+- No HYPERSYNTH concurrency integration is claimed. The standalone coordinator's current worker path still calls `agent.run(child)` directly and does not preserve the HYPERSYNTH ToolExecutor, interaction-context, RecoveryController and supervisor-admission path. A direct wiring would therefore create a second execution pipeline and is not acceptable.
+- Before wiring, the integration must provide a single canonical worker callback (or equivalent adapter) that retains task/principal/execution identity, UIF constraints, ActionGate, ToolExecutor capability resolution, RecoveryController epoch checks, post-execution supervisor admission and result provenance. Parallel eligibility must be explicit and fail closed; unknown or side-effecting steps must not be parallelized. A future cancellation cannot be treated as rollback.
+- Current branch remains a draft PR. Protected refs `main` and `architecture-freeze-2026-09-06` remain untouched.
