@@ -524,3 +524,27 @@ A second provider path, `ProviderRouter.execute()`, also had generic exception-d
 - Foundation Verification: still pending at the time of this snapshot; no pass is claimed.
 - The 850-test run includes the new bounded-concurrency/dependency tests, FINCH holdout calibration tests, durable egress-policy tests and durable federation-vote journal tests.
 - This is repository CI evidence for the stated head. It does not establish a deployed distributed scheduler, calibrated real-world forecasts, OS-level network isolation or production federation consensus.
+
+
+
+## 21. Qualification-to-dispatch and durable-operation integration
+
+### W01 / W04 / W10 — qualification is now an operational dispatch gate
+- `OperationalAgentFabric` accepts an optional `SkillQualificationRegistry`.
+- When configured, a task's declared `task_type` is treated as the required skill name. Only agents with that skill at version `1` in `approved` or `monitored` state are considered.
+- Candidate selection rotates among eligible agents; the cursor update is atomic under concurrent dispatch.
+- The preferred agent is honored only if it is qualified. Otherwise dispatch tries other qualified agents and fails closed if none qualify.
+- Qualification is checked again when the result is admitted. Suspension/revocation during execution therefore prevents the result from being admitted.
+- `OperationalNORYXRuntime` now accepts an externally managed qualification registry and passes it into its canonical operational fabric. This allows a file-backed SQLite registry to be supplied by the deployment.
+- Added tests for no-qualification denial, approved-agent rotation, preferred-agent fallback and mid-execution suspension. An operational-runtime test verifies the registry is wired into the HYPERSYNTH supervisor path.
+- Limits: qualification remains opt-in at runtime construction; skill names are currently matched to task types and version `1`; registry authority and evidence digests are not yet backed by signed external reviewer attestations or a federated trust root. The injected registry is caller-owned and must be closed by its owner.
+
+### W05 / W12 — stable idempotency identity
+- When `ResilientProviderExecutor` is configured with a durable `ProviderOperationLedger`, callers must now supply the stable logical `operation_id`; random IDs are retained only for non-ledger/in-memory usage.
+- This closes a recovery ambiguity where a process could crash after dispatch and the caller would not know the generated operation identifier needed to query or reconcile the durable record.
+- Added a test proving a ledger-backed execution is rejected before provider invocation when the stable operation ID is missing.
+- Limits: durable ledger use is still opt-in at the provider-executor boundary; it is not yet a mandatory shared service for every JARVIS, browser, payment or external-provider entrypoint.
+
+### Verification status
+- New qualification dispatch and stable-operation-ID tests have been added to the integration branch.
+- CI has not yet returned a run for the latest branch head at the time of this update. Do not reuse the previous 850-test result as evidence for these newer changes.
