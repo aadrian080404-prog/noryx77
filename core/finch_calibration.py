@@ -81,6 +81,7 @@ class FINCHScoreCalibrator:
         self._model_digest = ""
         self._status = "unfitted"
         self._evaluation: CalibrationEvaluation | None = None
+        self._training_evidence_ids: frozenset[str] = frozenset()
 
     @staticmethod
     def _dataset_digest(samples: Sequence[CalibrationSample]) -> str:
@@ -157,6 +158,7 @@ class FINCHScoreCalibrator:
         ).hexdigest()
         self._status = "fit_unvalidated"
         self._evaluation = None
+        self._training_evidence_ids = frozenset(item.evidence_id for item in data)
         return self._model_digest
 
     def predict(self, score: float) -> CalibratedScore:
@@ -191,6 +193,8 @@ class FINCHScoreCalibrator:
         if not self._bands:
             raise RuntimeError("calibrator_not_fitted")
         data = self._validate_samples(holdout, self.min_holdout_samples)
+        if self._training_evidence_ids.intersection(item.evidence_id for item in data):
+            raise ValueError("holdout_training_evidence_overlap")
         base_rate = sum(item.occurred for item in data) / len(data)
         calibrated = sum((self.predict(item.score).probability - int(item.occurred)) ** 2 for item in data) / len(data)
         raw = sum((float(item.score) - int(item.occurred)) ** 2 for item in data) / len(data)
