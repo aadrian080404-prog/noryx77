@@ -475,3 +475,39 @@ A second provider path, `ProviderRouter.execute()`, also had generic exception-d
 - `NORYX7 Runner Smoke`: **passed**.
 - `NORYX7 Foundation Verification`: still pending at the time of this snapshot; no pass is claimed.
 - This run includes the FINCH forecast-label and federation-quorum additions. These are unit/integration verification results for the current code, not proof of calibrated real-world forecasts or distributed federation deployment.
+
+
+
+## 19. Progressive cross-fabric additions — next bounded integration cycle
+
+### W04 — dependency-aware bounded concurrency
+- `AgentCoordinator` now supports a configurable `max_concurrency` bounded by `max_agents` (default 2).
+- Only plan steps whose declared dependencies have completed enter the same worker batch. Independent branches may run concurrently; dependent branches wait for their prerequisites.
+- Result identity, execution binding, ActionGate authorization, agent trust re-check and output verification remain enforced per step. Results are returned in plan order.
+- Tests added for two independent branches overlapping, dependency ordering and worker-count bounds.
+- Limits: this is bounded in-process thread concurrency, not a distributed DAG scheduler, durable lease/fencing protocol, cancellation guarantee, or 90–1000-agent deployment. A branch already executing may finish after another branch fails.
+
+### W08 / W09 — durable egress policy state
+- `EgressPolicy` now optionally supports a file-backed SQLite store for exact component/host/port/protocol rules and the active expiring network lease.
+- Independent policy instances sharing the same database observe lease creation/closure and rule revocation through database reads; writes use SQLite transactions.
+- Added restart, cross-instance revocation, lease closure and in-memory-path rejection tests.
+- Limits: platform adapter still checks policy before invoking the platform action, but this is not an OS firewall, DNS/IP pinning, redirect validation, socket enforcement, VPN kill switch or physical radio control. SQLite file protection and clock trust remain deployment responsibilities.
+
+### W11 — durable federation vote evidence
+- Added `FederationVoteJournal`, a SQLite WAL/FULL journal keyed by fixed membership epoch, proposal digest and node identity.
+- Votes are signature-checked by the existing `FederationQuorum` before durable insertion. Exact resubmission is idempotent; conflicting second votes from one node are rejected.
+- Quorum is recomputed from the complete persisted vote set after each submission and after process restart.
+- Added tests for quorum accumulation across submissions, restart recovery, conflicting votes and invalid-signature non-persistence.
+- Limits: this is durable vote evidence and local quorum evaluation only. It does not provide network consensus, leader election, membership reconfiguration, Byzantine fault tolerance, partition recovery or payload replication.
+
+### W07 — FINCH empirical score calibration
+- Added `FINCHScoreCalibrator`, an isotonic regression mapper from FINCH's heuristic severity score to observed event frequencies.
+- A training dataset must contain both outcomes and meet a minimum sample count. A separate holdout dataset is required; the model is marked validated only when its Brier score improves over the holdout base-rate baseline.
+- Calibrated forecasts retain the source heuristic semantics, holdout digest and model digest. An unvalidated fit cannot be promoted to a calibrated forecast.
+- Added tests for monotonic bands, holdout gating, reversed holdout rejection, evidence-ID uniqueness and non-finite score rejection.
+- Limits: this is a local empirical calibration primitive, not a validated operational forecasting model. Dataset quality, representativeness, drift monitoring, confidence intervals, temporal leakage controls, independent review and persistence remain open.
+
+### Verification status for this cycle
+- New code and tests have been committed to the integration branch, but the CI workflows for these latest additions have not yet completed. No passing count is claimed for this cycle.
+- Prior CI evidence for 834 tests applies only to its exact recorded code head and must not be used as evidence for these newer changes.
+- No changes were made to `main` or the frozen architecture baseline.
