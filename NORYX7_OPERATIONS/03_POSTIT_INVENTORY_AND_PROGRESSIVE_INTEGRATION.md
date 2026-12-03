@@ -570,3 +570,54 @@ A second provider path, `ProviderRouter.execute()`, also had generic exception-d
 - Added tests for exact-version acceptance, wrong-version rejection and malformed-version rejection.
 - Limits: the task type remains the skill identifier; version metadata is supplied by the task contract and is not yet resolved through a signed package manifest or external skill registry. The qualification approval callback remains a deployment trust boundary, not a cryptographic reviewer attestation.
 - Corrected-head CI is running; no pass count is claimed until completion.
+
+
+
+## 24. HYPERSYNTH coordinator integration gate — source-level finding
+
+### Verified source topology at branch head `5e6eb7ba6a177cb5e12ce2325615bc8ddc60794e`
+- `core/coordination.py` contains bounded in-process thread execution, dependency-ready batching, per-step ActionGate execution, agent identity rechecks, result provenance checks and plan-order result reconstruction.
+- `core/hypersynth.py` does not instantiate or invoke `AgentCoordinator`. Its allocation path selects agents through `self.supervisor.select`; its execution path iterates the assignments sequentially.
+- `core/operational_runtime.py` binds the HYPERSYNTH supervisor to `OperationalAgentFabric`, but does not bind the coordinator into the kernel execution path.
+- The coordinator's current `_execute_one` invokes `agent.run(child)` directly. It does not route through HYPERSYNTH's optional `ToolExecutor`, interaction-context adapter or `RecoveryController` wrapper. Replacing the kernel loop with this method as-is would create a second execution path and could bypass existing controls.
+- The kernel currently derives the default planner bound as `min(max_steps, max_agents)`. This couples the number of plan steps to the number of distinct agents, although the coordinator's own assignment contract correctly treats those as separate bounds. The relationship must be reviewed before expanding plans; no silent plan truncation is acceptable.
+- The kernel's sequential loop preserves ordered execution, but the inspected loop does not itself schedule ready independent steps concurrently. The planner contract does represent dependencies and validates that dependencies refer to earlier steps.
+
+### Required integration design — no bypass allowed
+1. Keep one canonical HYPERSYNTH execution pipeline. The coordinator must become a scheduler/orchestrator beneath the kernel, not an alternate executor with its own authority model.
+2. Introduce an explicit, fail-closed execution classification for every plan step: pure computation, read-only external operation, idempotent side effect, or non-idempotent/unknown side effect. Unknown classifications remain sequential and cannot be speculatively retried.
+3. Permit parallel batches only for steps whose independence is proven by the plan DAG and whose operation contracts explicitly permit concurrent execution. A generic `compute` action label is not proof of purity.
+4. Every worker must use the same principal/session binding, skill-version qualification, ActionGate, ToolExecutor capability resolution, recovery epoch check, execution ID and result-admission path as sequential execution.
+5. For external effects, require a stable operation ID and durable ledger state before dispatch. A timeout or worker exception after dispatch is indeterminate until provider-specific reconciliation proves applied or not-applied. Cancellation of a future is not rollback.
+6. A failed required branch prevents aggregate verification and commit. Already-dispatched effects are reconciled; they are never represented as cancelled merely because sibling futures were cancelled.
+7. Preserve plan-order result assembly, verify each result against its exact step/agent/execution identity, and run independent aggregate verification before commit.
+8. Keep memory as a post-commit projection. A worker, partial result or pre-commit hypothesis must not mutate durable memory.
+
+### Acceptance tests required before enabling kernel concurrency
+- Independent pure steps overlap up to the configured worker limit; dependent steps never start before prerequisites complete.
+- The worker limit is enforced under repeated runs and agent-pool sizes smaller than the plan.
+- A task with an unknown or side-effecting operation is not parallelized by default.
+- A ToolExecutor-backed step still passes through capability authorization and the recovery guard.
+- Identity revocation or skill suspension during execution blocks result admission.
+- A failure in one branch blocks commit while already-dispatched side effects retain an indeterminate/reconciliation state.
+- Duplicate delivery and retry reuse the same stable operation ID; no second dispatch occurs without proof of not-applied.
+- State commit precedes memory projection; injected memory failure leaves the committed state authoritative and is surfaced explicitly.
+- Deadline expiry, recovery-epoch change and worker exception fail closed without accepting partial aggregate results.
+- The same tests pass for sequential fallback and bounded parallel execution.
+
+### Cross-workstream consequences
+- W01/W04/W10: principal, agent identity and exact skill-version qualification must be rechecked at dispatch and result admission.
+- W02: the coordinator must be invoked by the canonical HYPERSYNTH kernel, with no second orchestration path.
+- W03/W06: only fully verified aggregate results can reach the authoritative state commit; memory follows commit.
+- W05/W12: provider-backed side effects require stable operation identity, durable ledger transitions and reconciliation before retry/settlement.
+- W07: simulation and FINCH outputs remain evidence/hypotheses, not authorization to execute a side effect.
+- W08/W09: egress leases and network policy remain enforced at the actual execution boundary; concurrency must not create an alternate network path.
+- W11: local worker concurrency is not federation, distributed scheduling, or a 90–1000-node execution guarantee.
+
+### Status
+- Source inspection: completed for the canonical coordinator, HYPERSYNTH kernel, operational runtime, planner and provider-resilience boundary.
+- Integration finding: confirmed; coordinator is not wired into the HYPERSYNTH run loop.
+- Safe direct wiring: rejected because the current coordinator execution method does not preserve all kernel adapters and recovery controls.
+- Implementation status: design and acceptance gate recorded; no claim that kernel concurrency, durable side-effect reconciliation across every entrypoint, or production readiness has been implemented by this note.
+- Verification status: the six successful workflows reported for the stated HEAD remain valid for that exact SHA. This documentation update requires its own CI result; no new test count is claimed.
+- Protected refs: `main` and the frozen architecture baseline are not targets of this work.
