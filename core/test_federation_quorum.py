@@ -75,3 +75,12 @@ def test_federation_requires_three_unique_members():
         FederationQuorum(("node-a", "node-b"), epoch=1, verify_signature=lambda _: True)
     with pytest.raises(ValueError, match="duplicate_federation_member"):
         FederationQuorum(("node-a", "node-b", "node-a"), epoch=1, verify_signature=lambda _: True)
+
+
+def test_vote_batch_cannot_exceed_fixed_membership_size():
+    with pytest.raises(ValueError, match="vote_count_exceeds_membership"):
+        quorum().evaluate(
+            (vote("node-a"), vote("node-b"), vote("node-c"), vote("node-a")),
+            proposal_digest=DIGEST,
+            epoch=7,
+        )
