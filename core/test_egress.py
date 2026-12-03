@@ -38,6 +38,62 @@ class EgressTests(unittest.TestCase):
         policy.revoke("agent", "example.com", 443)
         self.assertFalse(policy.authorize(EgressRequest("agent", "example.com", 443), now=10))
 
+
+    def test_sqlite_policy_persists_rules_and_network_lease_across_restart(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "egress.sqlite")
+            first = EgressPolicy(sqlite_path=path)
+            first.allow("agent", "Example.COM.", 443, "tcp")
+            first.open_network_lease("durable-lease", expires_at=100)
+            first.close()
+
+            reopened = EgressPolicy(sqlite_path=path)
+            request = EgressRequest("agent", "example.com", 443, "tcp")
+            self.assertEqual(reopened.network_lease_id, "durable-lease")
+            self.assertTrue(reopened.authorize(request, now=50))
+            reopened.close()
+
+    def test_sqlite_policy_revocation_is_visible_to_another_instance(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "egress.sqlite")
+            writer = EgressPolicy(sqlite_path=path)
+            reader = EgressPolicy(sqlite_path=path)
+            request = EgressRequest("agent", "api.example.com", 443)
+            writer.allow("agent", "api.example.com", 443)
+            writer.open_network_lease("lease", expires_at=100)
+            self.assertTrue(reader.authorize(request, now=50))
+            writer.revoke("agent", "api.example.com", 443)
+            self.assertFalse(reader.authorize(request, now=50))
+            writer.close()
+            reader.close()
+
+    def test_sqlite_policy_lease_close_is_visible_across_instances(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "egress.sqlite")
+            writer = EgressPolicy(sqlite_path=path)
+            reader = EgressPolicy(sqlite_path=path)
+            request = EgressRequest("agent", "api.example.com", 443)
+            writer.allow("agent", "api.example.com", 443)
+            writer.open_network_lease("lease", expires_at=100)
+            self.assertTrue(reader.authorize(request, now=50))
+            writer.close_network_lease()
+            self.assertFalse(reader.authorize(request, now=50))
+            writer.close()
+            reader.close()
+
+    def test_sqlite_policy_rejects_memory_database(self):
+        with self.assertRaises(ValueError):
+            EgressPolicy(sqlite_path=":memory:")
+
 if __name__ == "__main__":
     unittest.main()
 
