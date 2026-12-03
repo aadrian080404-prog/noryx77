@@ -9,6 +9,17 @@ from .router import ResourceRouter
 from .verification import VerificationEngine
 
 
+class IdentityAgent(Agent):
+    def __init__(self, agent_id, identity, verifier):
+        self.agent_id = agent_id
+        self.identity = identity
+        self.verifier = verifier
+
+    def run(self, task):
+        check = self.verifier.verify_output("ok", stage="agent_result")
+        return AgentResult(self.agent_id, task.task_id, "completed", "ok", check, task.execution_id)
+
+
 class CoordinationBoundaryTests(unittest.TestCase):
     def setUp(self):
         self.verifier = VerificationEngine()
@@ -131,18 +142,6 @@ class CoordinationBoundaryTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "agent_identity_untrusted:revoked-midflight"):
             coordinator.execute(self.task, plan)
 
-
-class IdentityAgent(Agent):
-    def __init__(self, agent_id, identity, verifier):
-        self.agent_id = agent_id
-        self.identity = identity
-        self.verifier = verifier
-
-    def run(self, task):
-        check = self.verifier.verify_output("ok", stage="agent_result")
-        return AgentResult(self.agent_id, task.task_id, "completed", "ok", check, task.execution_id)
-
-
     def test_assign_preserves_all_plan_steps_when_agent_pool_is_bounded(self):
         plan = Plan(
             "t",
@@ -241,6 +240,7 @@ class IdentityAgent(Agent):
     def test_coordinator_rejects_concurrency_larger_than_agent_pool(self):
         with self.assertRaises(ValueError):
             AgentCoordinator(self.router, self.verifier, max_agents=2, max_concurrency=3)
+
 
 if __name__ == "__main__":
     unittest.main()
