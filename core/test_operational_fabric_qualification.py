@@ -22,12 +22,12 @@ def qualify(registry, agent_id, skill="research", version="1"):
         new_status="sandboxed", actor_id="sandbox", evidence_digest=SANDBOX,
     )
     registry.transition(
-        agent_id, skill, "1", expected_status="sandboxed",
+        agent_id, skill, version, expected_status="sandboxed",
         new_status="tested", actor_id="test-runner",
         evidence_digest=TESTS, tests_passed=True,
     )
     registry.transition(
-        agent_id, skill, "1", expected_status="tested",
+        agent_id, skill, version, expected_status="tested",
         new_status="approved", actor_id="reviewer", evidence_digest=REVIEW,
     )
 
