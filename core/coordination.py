@@ -22,15 +22,18 @@ class AgentAssignment:
 class AgentCoordinator:
     """Coordinates bounded agent execution and accepts only verified results."""
 
-    def __init__(self, router, verifier, max_agents: int = 2, action_gate=None, *, max_concurrency: int = 2):
+    def __init__(self, router, verifier, max_agents: int = 2, action_gate=None, *, max_concurrency: int = 2, parallel_step_authorizer=None):
         if isinstance(max_agents, bool) or not isinstance(max_agents, int) or max_agents < 1:
             raise ValueError("max_agents must be a positive integer")
         if isinstance(max_concurrency, bool) or not isinstance(max_concurrency, int) or not 1 <= max_concurrency <= max_agents:
             raise ValueError("max_concurrency must be between one and max_agents")
         self.router = router
         self.verifier = verifier
+        if parallel_step_authorizer is not None and not callable(parallel_step_authorizer):
+            raise ValueError("invalid_parallel_step_authorizer")
         self.max_agents = max_agents
         self.max_concurrency = max_concurrency
+        self.parallel_step_authorizer = parallel_step_authorizer
         if action_gate is None:
             policy = PolicyEngine()
             security = SecurityBoundary(policy, verifier)
@@ -138,6 +141,13 @@ class AgentCoordinator:
             raise ValueError("invalid_task")
         if not isinstance(plan, Plan) or plan.task_id != task.task_id or not isinstance(plan.steps, tuple) or not plan.steps:
             raise ValueError("invalid_plan")
+        # This coordinator invokes agent.run directly; it is not the canonical
+        # ToolExecutor/provider path. Admit compute-only steps and fail closed
+        # for externally meaningful action types.
+        if any(getattr(step, "action_type", None) != "compute" for step in plan.steps):
+            raise ValueError("coordinator_compute_only")
+        if any(getattr(step, "risk_class", None) != task.risk_class for step in plan.steps):
+            raise ValueError("plan_step_risk_mismatch")
         execution_id = task.execution_id or uuid4().hex
         assignments = self.assign(plan, execution_id)
         assignment_by_step = {item.step_id: item for item in assignments}
@@ -163,7 +173,18 @@ class AgentCoordinator:
             ]
             if not ready:
                 raise RuntimeError("plan_dependency_deadlock")
-            batch = ready[:self.max_concurrency]
+            # Parallelism is opt-in: the caller must explicitly qualify each
+            # ready step as safe to overlap. Unknown, rejected or failing
+            # classifiers fall back to one-at-a-time execution.
+            parallel_ready = []
+            if self.parallel_step_authorizer is not None:
+                for candidate in ready:
+                    try:
+                        if self.parallel_step_authorizer(task, candidate) is True:
+                            parallel_ready.append(candidate)
+                    except Exception:
+                        continue
+            batch = parallel_ready[:self.max_concurrency] if parallel_ready else ready[:1]
             futures = {}
             with ThreadPoolExecutor(max_workers=min(self.max_concurrency, len(batch))) as pool:
                 for step in batch:
