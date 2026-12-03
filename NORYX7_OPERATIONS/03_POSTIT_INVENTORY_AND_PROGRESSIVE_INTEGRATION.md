@@ -548,3 +548,12 @@ A second provider path, `ProviderRouter.execute()`, also had generic exception-d
 ### Verification status
 - New qualification dispatch and stable-operation-ID tests have been added to the integration branch.
 - CI has not yet returned a run for the latest branch head at the time of this update. Do not reuse the previous 850-test result as evidence for these newer changes.
+
+
+
+## 22. CI defect and correction record
+
+- The first CI run after qualification-to-runtime wiring failed during Python compilation because the generated `OperationalAgentFabric` call contained literal backslash-n characters instead of source newlines.
+- The failure was isolated to `core/operational_runtime.py` line 28; the implementation logic itself had not yet reached the test phase.
+- Corrected the source formatting and committed the fix. The next CI run is now executing against the corrected head.
+- The failed run is retained as a real failure, not reclassified as a pass. No new test count is claimed until the corrected head completes its workflows.
