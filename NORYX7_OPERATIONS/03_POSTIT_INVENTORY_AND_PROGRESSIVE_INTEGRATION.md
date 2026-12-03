@@ -672,3 +672,29 @@ Commit sequence:
 - Commit: `bd678d6a2902bb99f115b46a62fc4cd40b623aec`.
 - Verification: source layout re-read after the change; the new commit still requires CI execution. No new test count is claimed.
 - W08 remains adapter/application enforcement; no OS firewall, DNS/IP pinning, redirect validation, socket enforcement or radio control is claimed.
+
+
+
+## 27. HYPERSYNTH single-agent multi-step admission — CI regression correction (2026-12-03)
+
+### Failure analysis from CI on the first plan-bound correction
+The initial regression exposed a second hidden coupling:
+- `CrossChecker.verify()` rejected duplicate agent IDs across distinct subtask results.
+- The kernel legitimately assigns multiple distinct plan steps to one bounded agent pool, including a one-agent pool.
+- Per-step authorization and result admission already bind each result to its exact child task and selected agent; repeated use of the same trusted agent across distinct child task IDs is not an identity collision.
+- The prior acceptance test asserted that a plan with three steps must be rejected when `max_agents=2`. That encoded the old incorrect coupling and contradicted the coordinator's pool-vs-plan contract.
+
+### Correction
+- Removed the cross-step duplicate-agent rejection from `CrossChecker`; distinct result task IDs, execution identity, verification stage and one-to-one plan-step mapping remain enforced.
+- Replaced the obsolete duplicate-agent rejection test with a positive test for one agent completing two distinct plan steps.
+- Replaced the old plan-over-agent-count rejection acceptance test with a positive three-step/one-agent-pool acceptance test.
+- The HYPERSYNTH regression test now uses two eligible agents with `max_agents=1` and expects all three steps to be executed by the single selected agent.
+- Commits:
+  - `bd4f4e14b50e2a83a926e6ad10bc455810c44341` — CrossChecker contract.
+  - `71daa3589a7ce6c7093a39b37806433ffff46915` — CrossChecker regression.
+  - `4446211313a3d31f3f480d12c491f807f738263b` — HYPERSYNTH acceptance contract.
+
+### Verification
+- Previous CI on HEAD `2268850d8fb7086ad685fe6b79027b0bb6c6525f`: 857 passed, 2 failed. Failures were the new one-agent/multi-step regression and the now-obsolete acceptance expectation. This was not a passing build.
+- Corrective commits above require a fresh CI result. No new pass count is claimed.
+- The coordinator is still not wired into the HYPERSYNTH kernel; this correction enables safe sequential reuse of a bounded agent pool, not parallel kernel execution.
