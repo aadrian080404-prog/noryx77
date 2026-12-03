@@ -66,3 +66,35 @@ def test_operational_runtime_close_stops_agents_and_closes_encrypted_journal(tmp
     assert runtime.agent_runtime.online is False
     with pytest.raises(RuntimeError, match="state_journal_closed"):
         runtime.state_journal.recover()
+
+
+def test_operational_runtime_can_require_durable_skill_qualification_before_dispatch(tmp_path):
+    from core.skill_qualification import SkillQualificationRegistry
+
+    qualifications = SkillQualificationRegistry(
+        sqlite_path=str(tmp_path / "agent-qualifications.sqlite"),
+        authorize_approver=lambda actor, agent, skill, digest: actor == "independent-reviewer",
+    )
+    fabric = ModelFabric([FakeOperationalModel()], runtime_id="operational-qualified")
+    runtime = OperationalNORYXRuntime(
+        model_fabric=fabric,
+        qualification_registry=qualifications,
+    )
+    assert runtime.agent_fabric.qualification_registry is qualifications
+    assert runtime.agent_fabric.status()["qualification_enforced"] is True
+
+    task = TaskSpec(
+        task_id="unqualified-operational-task",
+        task_type="conversation",
+        objective="Try dispatch before any agent skill has been qualified.",
+        input="test",
+        constraints={},
+        verification_requirements=("agent_result",),
+        risk_class="normal",
+        execution_id="unqualified-operational-execution",
+    )
+    result = runtime.run_hypersynth(task)
+    assert result["status"] == "rejected"
+    assert result["reason"] == "agent_skill_not_qualified"
+    runtime.close()
+    qualifications.close()
