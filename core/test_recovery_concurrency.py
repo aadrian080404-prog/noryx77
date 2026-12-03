@@ -32,6 +32,47 @@ class RecoveryConcurrencyTests(unittest.TestCase):
         self.assertCountEqual(results, ["a", "b"])
         self.assertEqual(recovery.active_operations, 0)
 
+    def test_concurrency_bound_is_never_exceeded(self):
+        recovery = RecoveryController(max_concurrent_operations=2)
+        lock = threading.Lock()
+        active = 0
+        peak = 0
+        two_active = threading.Event()
+        release = threading.Event()
+        errors = []
+
+        def operation():
+            nonlocal active, peak
+            with lock:
+                active += 1
+                peak = max(peak, active)
+                if active == 2:
+                    two_active.set()
+            if not release.wait(timeout=4):
+                raise TimeoutError("test_release_timeout")
+            with lock:
+                active -= 1
+
+        def worker():
+            self._capture(
+                errors,
+                lambda: recovery.run_concurrent_if_normal(operation, expected_epoch=0),
+            )
+
+        threads = [threading.Thread(target=worker) for _ in range(3)]
+        for thread in threads:
+            thread.start()
+        self.assertTrue(two_active.wait(timeout=2))
+        self.assertEqual(recovery.active_operations, 2)
+        release.set()
+        for thread in threads:
+            thread.join(timeout=4)
+
+        self.assertFalse(any(thread.is_alive() for thread in threads))
+        self.assertEqual(errors, [])
+        self.assertEqual(peak, 2)
+        self.assertEqual(recovery.active_operations, 0)
+
     def test_transition_fences_new_work_and_waits_for_inflight_operation(self):
         recovery = RecoveryController(max_concurrent_operations=2)
         entered = threading.Event()
