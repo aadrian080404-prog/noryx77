@@ -14,6 +14,18 @@ class EncryptedMemoryStoreTests(unittest.TestCase):
             max_items=2,
         )
 
+    def test_explicit_empty_key_id_does_not_fall_back_to_default(self):
+        store = EncryptedMemoryStore(
+            AuthenticatedCipher(InMemoryKeyProvider({"memory-key": b"m" * 32})),
+            namespace="key-selection",
+            key_id="memory-key",
+        )
+        with self.assertRaisesRegex(ValueError, "memory_key_id_required"):
+            store.put(MemoryItem("empty-key", {"value": 1}), key_id="")
+        self.assertEqual(len(store), 0)
+        store.put(MemoryItem("default-key", {"value": 2}))
+        self.assertEqual(store.get("default-key").content, {"value": 2})
+
     def test_round_trip_preserves_record(self):
         item = MemoryItem("m1", {"nested": [1, 2]}, kind="long_term", source="test", importance=0.8)
         self.store.put(item, key_id="memory-key")
