@@ -698,3 +698,18 @@ The initial regression exposed a second hidden coupling:
 - Previous CI on HEAD `2268850d8fb7086ad685fe6b79027b0bb6c6525f`: 857 passed, 2 failed. Failures were the new one-agent/multi-step regression and the now-obsolete acceptance expectation. This was not a passing build.
 - Corrective commits above require a fresh CI result. No new pass count is claimed.
 - The coordinator is still not wired into the HYPERSYNTH kernel; this correction enables safe sequential reuse of a bounded agent pool, not parallel kernel execution.
+
+
+
+## 28. W04 coordinator test-discovery correction — 2026-12-03
+
+- Inspection of `core/test_coordination_boundaries.py` found that `IdentityAgent` was declared before four coordinator test methods. Those methods were indented under `IdentityAgent`, not `CoordinationBoundaryTests`, so pytest did not collect them as tests.
+- Moved the helper class before `CoordinationBoundaryTests` and restored the four methods to the test case:
+  - bounded agent pool preserves all plan steps;
+  - independent plan steps execute concurrently within the worker bound;
+  - dependency edges prevent premature execution;
+  - concurrency greater than the selected agent pool is rejected.
+- This is a test-discovery repair only; no coordinator execution semantics were changed.
+- Commit: `7a9bef6dd85d34d690de797e6ca0071932989033`.
+- Source layout was re-read after the change and the methods now appear under `CoordinationBoundaryTests`. The updated HEAD requires CI before their execution is considered verified.
+- Important scope: these tests exercise the standalone `AgentCoordinator`; they do not prove that HYPERSYNTH uses it. Coordinator integration remains blocked on a canonical worker adapter that preserves HYPERSYNTH ToolExecutor, interaction context, RecoveryController, supervisor admission, and side-effect reconciliation.
