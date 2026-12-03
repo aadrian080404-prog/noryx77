@@ -93,7 +93,7 @@ class EncryptedMemoryStore:
         return item
 
     def put(self, item: MemoryItem, *, key_id: str | None = None) -> None:
-        selected_key_id = key_id or self._default_key_id
+        selected_key_id = self._default_key_id if key_id is None else key_id
         if not isinstance(selected_key_id, str) or not selected_key_id.strip():
             raise ValueError("memory_key_id_required")
         self._store.put(item.memory_id, self._serialize(item), key_id=selected_key_id)
