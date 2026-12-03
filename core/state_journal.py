@@ -131,6 +131,8 @@ class StateJournal:
                     version=payload["version"],
                     algorithm=payload["algorithm"],
                 )
+                if envelope.key_id != self._key_id:
+                    raise RuntimeError("state_journal_key_id_mismatch")
                 expected_aad = self._state_aad(
                     execution_id, task_id, verification_stage, sequence, principal_id, fingerprint
                 )
