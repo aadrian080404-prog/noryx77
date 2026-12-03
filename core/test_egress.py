@@ -94,10 +94,6 @@ class EgressTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             EgressPolicy(sqlite_path=":memory:")
 
-if __name__ == "__main__":
-    unittest.main()
-
-
     def test_network_lease_expires_and_can_be_closed_immediately(self):
         policy = EgressPolicy()
         request = EgressRequest("agent", "example.com", 443)
@@ -117,3 +113,7 @@ if __name__ == "__main__":
             policy.open_network_lease("", expires_at=10)
         with self.assertRaises(ValueError):
             policy.open_network_lease("lease", expires_at=True)
+
+
+if __name__ == "__main__":
+    unittest.main()
