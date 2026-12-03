@@ -91,6 +91,8 @@ class ResilientProviderExecutor:
         if not callable(authorize):
             raise TypeError("provider_authorizer_required")
         if operation_id is None:
+            if self.operation_ledger is not None:
+                raise ValueError("stable_provider_operation_id_required_with_ledger")
             operation_id = uuid4().hex
         if (
             not isinstance(operation_id, str)
