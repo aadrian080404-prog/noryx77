@@ -30,7 +30,7 @@ class OperationalNORYXRuntime(NORYXRuntime):
             qualification_registry=qualification_registry,
         )
         self.hypersynth.kernel.planner = Planner(
-            max_steps=min(self.limits.max_actions_per_task, 2),
+            max_steps=self.limits.max_actions_per_task,
             collaboration_enabled=True,
         )
         # HYPERSYNTH allocation/execution now traverses the same operational fabric
