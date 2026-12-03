@@ -38,7 +38,7 @@ class Hypersynth:
         if isinstance(max_steps, bool) or not isinstance(max_steps, int) or max_steps < 1: raise ValueError("max_steps must be a positive integer")
         if isinstance(max_agents, bool) or not isinstance(max_agents, int) or max_agents < 1: raise ValueError("max_agents must be a positive integer")
         self.verifier, self.router, self.max_steps, self.max_agents = verifier, router, max_steps, max_agents
-        bounded_steps = min(max_steps, max_agents)
+        bounded_steps = max_steps  # plan-step budget is independent of the participating-agent pool
         self.planner = planner or Planner(max_steps=bounded_steps)
         self.decomposer = decomposer or TaskDecomposer()
         self.context_manager = context_manager or ContextManager(memory=memory)
@@ -134,7 +134,7 @@ class Hypersynth:
         try: plan = self.planner.build(routed_task); plan_check = self.planner.verify(plan, routed_task)
         except Exception: plan_check, plan = VerificationResult(False, "planning", "planner_failure"), None
         if not self._accepts_verification(plan_check, "plan"): return self._reject("planning", routed_task, plan_check if isinstance(plan_check, VerificationResult) and plan_check.is_well_formed() else VerificationResult(False, "plan", "invalid_plan_verification"))
-        if not plan.steps or len(plan.steps) > self.max_agents: return self._reject("planning", routed_task, VerificationResult(False, "planning", "plan_exceeds_execution_bound"))
+        if not plan.steps or len(plan.steps) > self.max_steps: return self._reject("planning", routed_task, VerificationResult(False, "planning", "plan_exceeds_execution_bound"))
 
         # Legacy/custom planners may materialize more execution steps than the
         # decomposer emitted when the task has no explicit structured subtasks.
