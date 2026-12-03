@@ -10,23 +10,23 @@ class EgressTests(unittest.TestCase):
         policy = self.fixed_policy()
         request = EgressRequest("agent", "Example.COM.", 443)
         policy.allow("agent", "example.com", 443)
-        self.assertFalse(policy.authorize(request)
+        self.assertFalse(policy.authorize(request))
         policy.open_network_lease("lease-1", expires_at=20)
-        self.assertTrue(policy.authorize(request)
+        self.assertTrue(policy.authorize(request))
 
     def test_protocol_and_port_are_bound(self):
         policy = self.fixed_policy()
         policy.allow("agent", "example.com", 443, "tcp")
         policy.open_network_lease("lease-1", expires_at=20)
-        self.assertTrue(policy.authorize(EgressRequest("agent", "example.com", 443, "tcp"))
-        self.assertFalse(policy.authorize(EgressRequest("agent", "example.com", 443, "udp"))
-        self.assertFalse(policy.authorize(EgressRequest("agent", "example.com", 80, "tcp"))
+        self.assertTrue(policy.authorize(EgressRequest("agent", "example.com", 443, "tcp")))
+        self.assertFalse(policy.authorize(EgressRequest("agent", "example.com", 443, "udp")))
+        self.assertFalse(policy.authorize(EgressRequest("agent", "example.com", 80, "tcp")))
 
     def test_ip_addresses_are_canonicalized(self):
         policy = self.fixed_policy()
         policy.allow("agent", "2001:0db8:0:0:0:0:0:1", 443)
         policy.open_network_lease("lease-1", expires_at=20)
-        self.assertTrue(policy.authorize(EgressRequest("agent", "2001:db8::1", 443))
+        self.assertTrue(policy.authorize(EgressRequest("agent", "2001:db8::1", 443)))
 
     def test_capacity_is_bounded(self):
         policy = self.fixed_policy(max_rules=1)
@@ -39,7 +39,7 @@ class EgressTests(unittest.TestCase):
         policy.allow("agent", "example.com", 443)
         policy.open_network_lease("lease-1", expires_at=20)
         policy.revoke("agent", "example.com", 443)
-        self.assertFalse(policy.authorize(EgressRequest("agent", "example.com", 443))
+        self.assertFalse(policy.authorize(EgressRequest("agent", "example.com", 443)))
 
 
     def test_sqlite_policy_persists_rules_and_network_lease_across_restart(self):
@@ -56,7 +56,7 @@ class EgressTests(unittest.TestCase):
             reopened = self.fixed_policy(now=50, sqlite_path=path)
             request = EgressRequest("agent", "example.com", 443, "tcp")
             self.assertEqual(reopened.network_lease_id, "durable-lease")
-            self.assertTrue(reopened.authorize(request)
+            self.assertTrue(reopened.authorize(request))
             reopened.close()
 
     def test_sqlite_policy_revocation_is_visible_to_another_instance(self):
@@ -70,9 +70,9 @@ class EgressTests(unittest.TestCase):
             request = EgressRequest("agent", "api.example.com", 443)
             writer.allow("agent", "api.example.com", 443)
             writer.open_network_lease("lease", expires_at=100)
-            self.assertTrue(reader.authorize(request)
+            self.assertTrue(reader.authorize(request))
             writer.revoke("agent", "api.example.com", 443)
-            self.assertFalse(reader.authorize(request)
+            self.assertFalse(reader.authorize(request))
             writer.close()
             reader.close()
 
@@ -87,9 +87,9 @@ class EgressTests(unittest.TestCase):
             request = EgressRequest("agent", "api.example.com", 443)
             writer.allow("agent", "api.example.com", 443)
             writer.open_network_lease("lease", expires_at=100)
-            self.assertTrue(reader.authorize(request)
+            self.assertTrue(reader.authorize(request))
             writer.close_network_lease()
-            self.assertFalse(reader.authorize(request)
+            self.assertFalse(reader.authorize(request))
             writer.close()
             reader.close()
 
@@ -102,16 +102,16 @@ class EgressTests(unittest.TestCase):
         policy = EgressPolicy(clock=lambda: now[0])
         request = EgressRequest("agent", "example.com", 443)
         policy.allow("agent", "example.com", 443)
-        self.assertFalse(policy.authorize(request))
+        self.assertFalse(policy.authorize(request)))
         policy.open_network_lease("short-lease", expires_at=20)
-        self.assertTrue(policy.authorize(request))
+        self.assertTrue(policy.authorize(request)))
         now[0] = 21
-        self.assertFalse(policy.authorize(request))
+        self.assertFalse(policy.authorize(request)))
         policy.open_network_lease("renewed-lease", expires_at=40)
         now[0] = 30
-        self.assertTrue(policy.authorize(request))
+        self.assertTrue(policy.authorize(request)))
         policy.close_network_lease()
-        self.assertFalse(policy.authorize(request))
+        self.assertFalse(policy.authorize(request)))
 
     def test_network_lease_requires_valid_expiry_and_identity(self):
         policy = self.fixed_policy()
