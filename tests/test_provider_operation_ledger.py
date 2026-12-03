@@ -196,3 +196,19 @@ def test_provider_permission_error_after_dispatch_is_indeterminate(tmp_path):
     assert ledger.get("permission-effect").status == "indeterminate"
     assert calls == []
     ledger.close()
+
+
+def test_durable_executor_requires_caller_stable_operation_id(tmp_path):
+    ledger = ProviderOperationLedger(str(tmp_path / "operations.sqlite"))
+    calls = []
+    executor = ResilientProviderExecutor(operation_ledger=ledger)
+    executor.register(Provider("provider", frozenset({"chat"}), lambda payload: calls.append(payload) or "ok"))
+
+    with pytest.raises(ValueError, match="stable_provider_operation_id_required_with_ledger"):
+        executor.execute(
+            "chat", {"message": "hello"}, principal_id="principal",
+            logical_target="provider:chat", authorize=lambda *_: True,
+        )
+
+    assert calls == []
+    ledger.close()
