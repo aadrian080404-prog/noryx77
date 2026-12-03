@@ -621,3 +621,41 @@ A second provider path, `ProviderRouter.execute()`, also had generic exception-d
 - Implementation status: design and acceptance gate recorded; no claim that kernel concurrency, durable side-effect reconciliation across every entrypoint, or production readiness has been implemented by this note.
 - Verification status: the six successful workflows reported for the stated HEAD remain valid for that exact SHA. This documentation update requires its own CI result; no new test count is claimed.
 - Protected refs: `main` and the frozen architecture baseline are not targets of this work.
+
+
+
+## 25. Cross-workstream integration cycle — plan bounds and operational evidence (2026-12-03)
+
+### W02 / W04 — HYPERSYNTH plan and agent-pool bounds corrected
+Source review found that the kernel still conflated `max_agents` with the number of executable plan steps in three places: the default planner bound, the plan admission check, and agent selection. This contradicted the coordinator contract, which treats the participating agent pool and the plan-step count as independent dimensions.
+
+Changes committed on this branch:
+- `core/hypersynth.py`: planner/action budget now follows `max_steps`, and verified plans are admitted up to `max_steps`, not `max_agents`.
+- `core/hypersynth.py`: selected agents are capped to the first `max_agents` eligible agents (with an explicitly preferred agent placed first); all valid plan steps remain scheduled through that bounded pool.
+- `core/operational_runtime.py`: operational planner uses the configured `max_actions_per_task` limit instead of an unexplained hard cap of two plan steps.
+- `core/test_hypersynth.py`: regression test creates a three-step plan with a one-agent pool and two eligible agents; it asserts all three steps complete and only one agent participates.
+
+Commit sequence:
+- `79a3d36409ba9322fef140e504993a47131b7f26` — decouple plan-step budget from agent-pool size.
+- `4a8b05be61e516e9b60f7669998ea062318ccb1c` — align operational planner with configured action budget.
+- `95a2a1797480ae7a00f3f01563f0c5be879651eb` — initial regression test.
+- `4420307faa676f31631b9cf3b04eab7cd98eedad` — enforce the selected-agent pool bound.
+- `c075fd761be1cb54966c1c08c0197bb2298a566f` — strengthen regression test with two eligible agents.
+
+### Cross-workstream source review — current limitations retained
+- W01/W10: SQLite qualification persistence and exact skill-version dispatch are present; reviewer authorization is still a configured trust callback, not a signed independent authority or federated attestation.
+- W03/W09: encrypted SQLite storage persists ciphertext and requires caller-managed key material; KMS/HSM, key rotation/revocation/recovery and external durable security-event delivery remain open.
+- W05/W12: provider operation journal supports stable IDs, replay fencing and independent reconciliation authorization; provider-specific status queries, settlement, double-entry accounting and universal entrypoint coverage remain unproven.
+- W06: the final output verifier in the reviewed path still provides structural admission rather than semantic or independent correctness proof.
+- W07: FINCH calibration implementation exists, but validated real-world holdout datasets, drift monitoring and ongoing recalibration are not established by source presence alone.
+- W08: persisted egress leases remain application/adapter-level controls, not OS firewall, DNS/IP pinning, redirect validation, socket enforcement or physical radio control.
+- W11: durable signed-vote evidence and fixed-epoch quorum evaluation exist; membership changes, partition recovery, distributed consensus safety/liveness and payload replication remain open.
+- W02/W04: the kernel still executes its own assignment loop sequentially. The above bound correction is not coordinator integration and does not enable parallel HYPERSYNTH execution.
+- No claim is made for 90–1000-agent scaling, production readiness, or all-entrypoint integration.
+
+### Verification status
+- The regression test has been added but has not yet been executed by a returned CI run in this cycle.
+- The latest branch commit at the time of this note is `c075fd761be1cb54966c1c08c0197bb2298a566f`.
+- Earlier six-workflow success remains scoped to exact HEAD `5e6eb7ba6a177cb5e12ce2325615bc8ddc60794e`; it is not evidence for the new code commits.
+- Next acceptance gate: run NORYX7 tests, Core Verification, Foundation Verification, JARVIS Polyglot, Source Secrecy and Runner Smoke on the new HEAD, then inspect the three-step regression and operational runtime behavior.
+- Protected refs: `main` and the frozen architecture baseline are not targets.
