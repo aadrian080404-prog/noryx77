@@ -102,16 +102,16 @@ class EgressTests(unittest.TestCase):
         policy = EgressPolicy(clock=lambda: now[0])
         request = EgressRequest("agent", "example.com", 443)
         policy.allow("agent", "example.com", 443)
-        self.assertFalse(policy.authorize(request)))
+        self.assertFalse(policy.authorize(request))
         policy.open_network_lease("short-lease", expires_at=20)
-        self.assertTrue(policy.authorize(request)))
+        self.assertTrue(policy.authorize(request))
         now[0] = 21
-        self.assertFalse(policy.authorize(request)))
+        self.assertFalse(policy.authorize(request))
         policy.open_network_lease("renewed-lease", expires_at=40)
         now[0] = 30
-        self.assertTrue(policy.authorize(request)))
+        self.assertTrue(policy.authorize(request))
         policy.close_network_lease()
-        self.assertFalse(policy.authorize(request)))
+        self.assertFalse(policy.authorize(request))
 
     def test_network_lease_requires_valid_expiry_and_identity(self):
         policy = self.fixed_policy()
