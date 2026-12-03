@@ -62,6 +62,20 @@ def test_finch_calibration_requires_unique_evidence_ids():
         FINCHScoreCalibrator().fit(samples)
 
 
+def test_finch_calibration_rejects_training_evidence_reused_as_holdout():
+    calibrator = FINCHScoreCalibrator(min_training_samples=20, min_holdout_samples=10)
+    training = training_samples()
+    calibrator.fit(training)
+    leaked_holdout = list(holdout_samples())
+    leaked_holdout[0] = CalibrationSample(
+        leaked_holdout[0].score,
+        leaked_holdout[0].occurred,
+        training[0].evidence_id,
+    )
+    with pytest.raises(ValueError, match="holdout_training_evidence_overlap"):
+        calibrator.evaluate(tuple(leaked_holdout))
+
+
 def test_finch_calibration_cannot_validate_without_holdout_improvement():
     calibrator = FINCHScoreCalibrator(min_training_samples=20, min_holdout_samples=10)
     calibrator.fit(training_samples())
