@@ -45,13 +45,23 @@ class OperationalAgentFabric:
                 continue
         return tuple(result)
 
-    def _qualified_candidates(self, skill: str, preferred: str | None) -> tuple[str, ...]:
+    @staticmethod
+    def _required_skill_version(task: TaskSpec) -> str:
+        constraints = task.constraints
+        version = constraints.get("_noryx7_skill_version", "1") if isinstance(constraints, dict) else "1"
+        if not isinstance(version, str) or not version.strip() or len(version.encode("utf-8")) > 64:
+            raise ValueError("invalid_required_skill_version")
+        return version
+
+    def _qualified_candidates(
+        self, skill: str, version: str, preferred: str | None,
+    ) -> tuple[str, ...]:
         registry = self.qualification_registry
         if registry is None:
             return ()
         eligible = tuple(sorted(
             agent_id for agent_id in self.available()
-            if registry.is_eligible(agent_id, skill)
+            if registry.is_eligible(agent_id, skill, version)
         ))
         if not eligible:
             return ()
@@ -71,7 +81,11 @@ class OperationalAgentFabric:
             if not isinstance(task, TaskSpec) or not task.is_well_formed():
                 return None, AgentDecision("", False, "invalid_task")
             skill = task.task_type
-            candidates = self._qualified_candidates(skill, preferred)
+            try:
+                skill_version = self._required_skill_version(task)
+            except ValueError:
+                return None, AgentDecision("", False, "invalid_required_skill_version")
+            candidates = self._qualified_candidates(skill, skill_version, preferred)
             if not candidates:
                 decision = AgentDecision("", False, "agent_skill_not_qualified")
                 selected = None
@@ -91,6 +105,7 @@ class OperationalAgentFabric:
                 execution_id=task.execution_id,
                 agent_id=decision.agent_id,
                 qualification_required=self.qualification_registry is not None,
+                required_skill_version=self._required_skill_version(task) if self.qualification_registry is not None else None,
             )
         elif self.audit:
             self.audit.record(
@@ -109,7 +124,11 @@ class OperationalAgentFabric:
         if self.qualification_registry is not None:
             if not isinstance(task, TaskSpec) or not isinstance(result, AgentResult):
                 return VerificationResult(False, "agent_result", "invalid_qualification_context")
-            if not self.qualification_registry.is_eligible(result.agent_id, task.task_type):
+            try:
+                skill_version = self._required_skill_version(task)
+            except ValueError:
+                return VerificationResult(False, "agent_result", "invalid_required_skill_version")
+            if not self.qualification_registry.is_eligible(result.agent_id, task.task_type, skill_version):
                 return VerificationResult(False, "agent_result", "agent_skill_qualification_revoked")
         check = self.supervisor.admit(task, result, selected_agent_id=selected_agent_id)
         if self.audit:
