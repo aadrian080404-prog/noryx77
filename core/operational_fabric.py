@@ -55,12 +55,12 @@ class OperationalAgentFabric:
         ))
         if not eligible:
             return ()
-        if preferred in eligible:
-            start = eligible.index(preferred)
-        else:
-            start = self._next_by_skill.get(skill, 0) % len(eligible)
-        candidates = eligible[start:] + eligible[:start]
         with self._lock:
+            if preferred in eligible:
+                start = eligible.index(preferred)
+            else:
+                start = self._next_by_skill.get(skill, 0) % len(eligible)
+            candidates = eligible[start:] + eligible[:start]
             self._next_by_skill[skill] = (start + 1) % len(eligible)
         return candidates
 
