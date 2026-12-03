@@ -54,6 +54,17 @@ class CalibrationEvaluation:
     holdout_digest: str
 
 
+@dataclass(frozen=True)
+class CalibratedForecast:
+    subject: str
+    probability: float
+    horizon: float
+    evidence: tuple[str, ...]
+    model_digest: str
+    calibration_status: str
+    source_score_semantics: str
+
+
 class FINCHScoreCalibrator:
     """Isotonic score mapper with a separate, evidence-digested holdout gate."""
 
@@ -156,6 +167,25 @@ class FINCHScoreCalibrator:
         value = float(score)
         band = next((item for item in self._bands if value <= item.upper_score), self._bands[-1])
         return CalibratedScore(band.probability, self._model_digest, self._status)
+
+    def calibrate_forecast(self, forecast) -> CalibratedForecast:
+        """Convert a FINCH heuristic score only after independent holdout validation."""
+        from .finch import Forecast
+
+        if not isinstance(forecast, Forecast):
+            raise TypeError("finch_forecast_required")
+        if self._status != "validated":
+            raise PermissionError("validated_calibration_model_required")
+        calibrated = self.predict(forecast.likelihood)
+        return CalibratedForecast(
+            subject=forecast.subject,
+            probability=calibrated.probability,
+            horizon=forecast.horizon,
+            evidence=forecast.evidence,
+            model_digest=calibrated.model_digest,
+            calibration_status=self._status,
+            source_score_semantics=forecast.score_semantics,
+        )
 
     def evaluate(self, holdout: Sequence[CalibrationSample]) -> CalibrationEvaluation:
         if not self._bands:
