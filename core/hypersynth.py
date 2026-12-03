@@ -210,6 +210,8 @@ class Hypersynth:
         if preferred_agent is not None:
             ordered_agents.remove(preferred_agent)
             ordered_agents.insert(0, preferred_agent)
+        # Bound the participating pool independently from the plan-step budget.
+        ordered_agents = ordered_agents[:self.max_agents]
         for index, step in enumerate(plan.steps):
             agent_id = ordered_agents[index % len(ordered_agents)]
             route = route_by_id.get(step.step_id)
