@@ -137,7 +137,11 @@ class ProviderOperationLedger:
     def finish(self, operation_id: str, status: str, *, provider: str) -> ProviderOperation:
         if status not in {"succeeded", "not_applied", "indeterminate"}:
             raise ValueError("invalid_provider_operation_status")
-        return self._transition(operation_id, {"dispatched"}, status, provider=provider)
+        provider = self._text(provider, "provider")
+        return self._transition(
+            operation_id, {"dispatched"}, status,
+            expected_provider=provider,
+        )
 
     def reconcile(
         self, operation_id: str, *, actor_id: str, outcome: str, receipt_digest: str,
@@ -175,8 +179,9 @@ class ProviderOperationLedger:
 
     def _transition(
         self, operation_id: str, expected: set[str], status: str, *,
-        provider: str | None = None, increment_attempt: bool = False,
-        receipt_digest: str | None = None, reconciler_id: str | None = None,
+        provider: str | None = None, expected_provider: str | None = None,
+        increment_attempt: bool = False, receipt_digest: str | None = None,
+        reconciler_id: str | None = None,
     ) -> ProviderOperation:
         operation_id = self._text(operation_id, "operation_id", 128)
         with self._lock:
@@ -184,13 +189,15 @@ class ProviderOperationLedger:
             self._db.execute("BEGIN IMMEDIATE")
             try:
                 row = self._db.execute(
-                    "SELECT status FROM provider_operations WHERE operation_id=?",
+                    "SELECT status, provider FROM provider_operations WHERE operation_id=?",
                     (operation_id,),
                 ).fetchone()
                 if row is None:
                     raise KeyError("provider_operation_not_found")
                 if row[0] not in expected:
                     raise RuntimeError("provider_operation_state_conflict")
+                if expected_provider is not None and row[1] != expected_provider:
+                    raise PermissionError("provider_operation_provider_mismatch")
                 assignments = ["status=?"]
                 values: list[Any] = [status]
                 if provider is not None:
