@@ -4,6 +4,7 @@ from .agent_runtime import AgentRuntime
 from .operational_fabric import OperationalAgentFabric
 from .planning import Planner
 from .runtime import NORYXRuntime
+from .skill_qualification import SkillQualificationRegistry
 
 
 class OperationalNORYXRuntime(NORYXRuntime):
@@ -11,9 +12,11 @@ class OperationalNORYXRuntime(NORYXRuntime):
 
     REQUIRED_AGENT_IDS = frozenset({"noryx7-llm", "noryx7-secondary"})
 
-    def __init__(self, limits=None, *, state_journal_path=None, state_journal_cipher=None, state_journal_key_id=None, model_fabric=None):
+    def __init__(self, limits=None, *, state_journal_path=None, state_journal_cipher=None, state_journal_key_id=None, model_fabric=None, qualification_registry: SkillQualificationRegistry | None = None):
         if model_fabric is None:
             raise ValueError("model_fabric_required_for_operational_agents")
+        if qualification_registry is not None and not isinstance(qualification_registry, SkillQualificationRegistry):
+            raise TypeError("invalid_skill_qualification_registry")
         super().__init__(
             limits,
             state_journal_path=state_journal_path,
@@ -22,7 +25,7 @@ class OperationalNORYXRuntime(NORYXRuntime):
             model_fabric=model_fabric,
         )
         self.agent_runtime = AgentRuntime(self.router, self.identity_registry)
-        self.agent_fabric = OperationalAgentFabric(self.router, self.verifier, audit=self.audit)
+        self.agent_fabric = OperationalAgentFabric(\n            self.router, self.verifier, audit=self.audit,\n            qualification_registry=qualification_registry,\n        )
         self.hypersynth.kernel.planner = Planner(
             max_steps=min(self.limits.max_actions_per_task, 2),
             collaboration_enabled=True,
@@ -48,6 +51,7 @@ class OperationalNORYXRuntime(NORYXRuntime):
             states=tuple(item.state for item in statuses),
             required_agents=tuple(sorted(self.REQUIRED_AGENT_IDS)),
             operational_fabric=tuple(sorted(fabric_ids)),
+            qualification_enforced=qualification_registry is not None,
         )
 
     def heartbeat_agents(self):
