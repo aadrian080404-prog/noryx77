@@ -15,10 +15,10 @@ TESTS = hashlib.sha256(b"passing-test-report").hexdigest()
 REVIEW = hashlib.sha256(b"review-attestation").hexdigest()
 
 
-def qualify(registry, agent_id, skill="research"):
-    registry.propose(agent_id, skill, "1", proposer_id="owner")
+def qualify(registry, agent_id, skill="research", version="1"):
+    registry.propose(agent_id, skill, version, proposer_id="owner")
     registry.transition(
-        agent_id, skill, "1", expected_status="proposed",
+        agent_id, skill, version, expected_status="proposed",
         new_status="sandboxed", actor_id="sandbox", evidence_digest=SANDBOX,
     )
     registry.transition(
@@ -126,3 +126,47 @@ def test_qualification_revocation_during_execution_blocks_result_admission():
     assert result is not None
     assert not check.valid
     assert check.reason == "agent_skill_qualification_revoked"
+
+
+
+def test_dispatch_requires_the_exact_requested_skill_version():
+    qualifications = SkillQualificationRegistry(
+        authorize_approver=lambda actor, agent, skill, digest: actor == "reviewer",
+    )
+    qualify(qualifications, "agent-a", version="2")
+    _, fabric = build_fabric(("agent-a",), qualifications)
+
+    version_two = TaskSpec(
+        "task-version-two", "research", "analyze evidence", "data",
+        constraints={"_noryx7_skill_version": "2"}, execution_id="exec-version-two",
+    )
+    selected, decision = fabric.select(version_two)
+    assert decision.accepted
+    assert selected.agent_id == "agent-a"
+
+    version_one = TaskSpec(
+        "task-version-one", "research", "analyze evidence", "data",
+        constraints={"_noryx7_skill_version": "1"}, execution_id="exec-version-one",
+    )
+    selected, decision = fabric.select(version_one)
+    assert selected is None
+    assert not decision.accepted
+    assert decision.reason == "agent_skill_not_qualified"
+
+
+def test_dispatch_rejects_malformed_required_skill_version():
+    qualifications = SkillQualificationRegistry(
+        authorize_approver=lambda actor, agent, skill, digest: actor == "reviewer",
+    )
+    qualify(qualifications, "agent-a")
+    _, fabric = build_fabric(("agent-a",), qualifications)
+    task = TaskSpec(
+        "task-invalid-version", "research", "analyze evidence", "data",
+        constraints={"_noryx7_skill_version": ["1"]}, execution_id="exec-invalid-version",
+    )
+
+    selected, decision = fabric.select(task)
+
+    assert selected is None
+    assert not decision.accepted
+    assert decision.reason == "invalid_required_skill_version"
