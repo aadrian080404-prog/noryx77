@@ -173,3 +173,57 @@ def test_encrypted_journal_authenticates_commit_metadata(tmp_path):
     with pytest.raises(RuntimeError, match="identity_binding_failed"):
         journal.recover()
     journal.close()
+
+
+def test_encrypted_journal_rejects_unconfigured_key_identity(tmp_path):
+    import base64
+    import json
+    from core.crypto import EncryptedEnvelope
+
+    path = str(tmp_path / "key-identity.db")
+    key = b"k" * 32
+    provider = InMemoryKeyProvider({
+        "journal-key": key,
+        "unexpected-key": key,
+    })
+    cipher = AuthenticatedCipher(provider)
+    journal = StateJournal(path, cipher=cipher, key_id="journal-key")
+    StateStore(journal=journal).commit(
+        make_state(), execution_id="key-bound-exec", task_id="key-bound-task",
+        verification_valid=True, verification_stage="runtime_result",
+        principal_id="key-bound-principal", principal_key_fingerprint="1" * 64,
+    )
+
+    row = journal._db.execute(
+        "SELECT state_json FROM state_commits WHERE execution_id=?",
+        ("key-bound-exec",),
+    ).fetchone()
+    stored = json.loads(row[0])
+    original = EncryptedEnvelope(
+        key_id=stored["key_id"],
+        nonce=base64.b64decode(stored["nonce"]),
+        ciphertext=base64.b64decode(stored["ciphertext"]),
+        aad=base64.b64decode(stored["aad"]),
+        version=stored["version"],
+        algorithm=stored["algorithm"],
+    )
+    plaintext = cipher.decrypt(original)
+    substituted = cipher.encrypt(
+        plaintext, key_id="unexpected-key", aad=original.aad,
+    )
+    stored.update({
+        "key_id": substituted.key_id,
+        "nonce": base64.b64encode(substituted.nonce).decode("ascii"),
+        "ciphertext": base64.b64encode(substituted.ciphertext).decode("ascii"),
+        "aad": base64.b64encode(substituted.aad).decode("ascii"),
+        "version": substituted.version,
+        "algorithm": substituted.algorithm,
+    })
+    journal._db.execute(
+        "UPDATE state_commits SET state_json=? WHERE execution_id=?",
+        (json.dumps(stored, sort_keys=True, separators=(",", ":")), "key-bound-exec"),
+    )
+
+    with pytest.raises(RuntimeError, match="state_journal_key_id_mismatch"):
+        journal.recover()
+    journal.close()
