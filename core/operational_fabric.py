@@ -1,22 +1,35 @@
 from __future__ import annotations
 
+from threading import RLock
+
 from .contracts import AgentResult, TaskSpec, VerificationResult
 from .supervisor import AgentDecision, AgentSupervisor
+from .skill_qualification import SkillQualificationRegistry
 
 
 class OperationalAgentFabric:
-    """Canonical operational fabric: registry/trust -> supervisor -> router -> live agent.
+    """Canonical operational fabric with optional evidence-gated skill dispatch.
 
-    HYPERSYNTH uses this object as its supervisor so allocation and execution share
-    one concrete dispatch path. It never grants authority and never bypasses
-    ActionGate, policy, security or verification.
+    Qualification is checked before dispatch and again when the result is
+    admitted. It supplements, never replaces, identity, ActionGate, policy,
+    security or output verification.
     """
 
-    def __init__(self, router, verifier, audit=None):
+    def __init__(
+        self, router, verifier, audit=None,
+        qualification_registry: SkillQualificationRegistry | None = None,
+    ):
+        if qualification_registry is not None and not isinstance(
+            qualification_registry, SkillQualificationRegistry
+        ):
+            raise TypeError("invalid_skill_qualification_registry")
         self.router = router
         self.verifier = verifier
         self.audit = audit
+        self.qualification_registry = qualification_registry
         self.supervisor = AgentSupervisor(router, verifier, audit=audit)
+        self._next_by_skill: dict[str, int] = {}
+        self._lock = RLock()
 
     def available(self) -> tuple[str, ...]:
         return tuple(self.router.available())
@@ -32,18 +45,72 @@ class OperationalAgentFabric:
                 continue
         return tuple(result)
 
+    def _qualified_candidates(self, skill: str, preferred: str | None) -> tuple[str, ...]:
+        registry = self.qualification_registry
+        if registry is None:
+            return ()
+        eligible = tuple(sorted(
+            agent_id for agent_id in self.available()
+            if registry.is_eligible(agent_id, skill)
+        ))
+        if not eligible:
+            return ()
+        if preferred in eligible:
+            start = eligible.index(preferred)
+        else:
+            start = self._next_by_skill.get(skill, 0) % len(eligible)
+        candidates = eligible[start:] + eligible[:start]
+        with self._lock:
+            self._next_by_skill[skill] = (start + 1) % len(eligible)
+        return candidates
+
     def select(self, task: TaskSpec, preferred=None):
-        selected, decision = self.supervisor.select(task, preferred=preferred)
+        if self.qualification_registry is None:
+            selected, decision = self.supervisor.select(task, preferred=preferred)
+        else:
+            if not isinstance(task, TaskSpec) or not task.is_well_formed():
+                return None, AgentDecision("", False, "invalid_task")
+            skill = task.task_type
+            candidates = self._qualified_candidates(skill, preferred)
+            if not candidates:
+                decision = AgentDecision("", False, "agent_skill_not_qualified")
+                selected = None
+            else:
+                selected, decision = None, AgentDecision("", False, "qualified_agent_unavailable")
+                for agent_id in candidates:
+                    selected, candidate_decision = self.supervisor.select(task, preferred=agent_id)
+                    if candidate_decision.accepted and selected is not None:
+                        decision = candidate_decision
+                        break
+                    decision = candidate_decision
+
         if self.audit and decision.accepted:
             self.audit.record(
                 "operational_fabric_dispatch_selected",
                 task_id=task.task_id,
                 execution_id=task.execution_id,
                 agent_id=decision.agent_id,
+                qualification_required=self.qualification_registry is not None,
+            )
+        elif self.audit:
+            self.audit.record(
+                "operational_fabric_dispatch_rejected",
+                task_id=getattr(task, "task_id", None),
+                execution_id=getattr(task, "execution_id", ""),
+                reason=decision.reason,
+                qualification_required=self.qualification_registry is not None,
             )
         return selected, decision
 
-    def admit(self, task: TaskSpec, result: AgentResult, *, selected_agent_id: str | None = None) -> VerificationResult:
+    def admit(
+        self, task: TaskSpec, result: AgentResult,
+        *, selected_agent_id: str | None = None,
+    ) -> VerificationResult:
+        if self.qualification_registry is not None:
+            if not isinstance(task, TaskSpec) or not isinstance(result, AgentResult):
+                return VerificationResult(False, "agent_result", "invalid_qualification_context")
+            if not self.qualification_registry.is_eligible(result.agent_id, task.task_type):
+                return VerificationResult(False, "agent_result", "agent_skill_qualification_revoked")
         check = self.supervisor.admit(task, result, selected_agent_id=selected_agent_id)
         if self.audit:
             self.audit.record(
@@ -72,4 +139,5 @@ class OperationalAgentFabric:
             "available": self.available(),
             "online": self.online(),
             "count": len(self.available()),
+            "qualification_enforced": self.qualification_registry is not None,
         }
