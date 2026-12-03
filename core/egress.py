@@ -181,13 +181,13 @@ class EgressPolicy:
             self._ensure_open()
             if self._db is None:
                 lease_id, expires_at = self._network_lease_id, self._network_lease_expires_at
-                if lease_id is None or expires_at is None or now > expires_at:
+                if lease_id is None or expires_at is None or now >= expires_at:
                     return False
                 return rule in self._rules
             lease = self._db.execute(
                 "SELECT expires_at FROM egress_network_lease WHERE singleton=1"
             ).fetchone()
-            if lease is None or now > lease[0]:
+            if lease is None or now >= lease[0]:
                 return False
             return self._db.execute(
                 "SELECT 1 FROM egress_rules WHERE component=? AND host=? AND port=? AND protocol=?",
