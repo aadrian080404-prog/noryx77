@@ -511,3 +511,16 @@ A second provider path, `ProviderRouter.execute()`, also had generic exception-d
 - New code and tests have been committed to the integration branch, but the CI workflows for these latest additions have not yet completed. No passing count is claimed for this cycle.
 - Prior CI evidence for 834 tests applies only to its exact recorded code head and must not be used as evidence for these newer changes.
 - No changes were made to `main` or the frozen architecture baseline.
+
+
+
+## 20. Verification snapshot — code head `234a9f5732dce644223a7ecc8d014b6f8b43b2f6`
+
+- Full `NORYX7 tests`: **850 passed**.
+- `NORYX7 Core Verification`: **850 passed**.
+- JARVIS Polyglot Verification: Python, Rust and Go **passed**.
+- Source Secrecy: **passed**.
+- Runner Smoke: **passed**.
+- Foundation Verification: still pending at the time of this snapshot; no pass is claimed.
+- The 850-test run includes the new bounded-concurrency/dependency tests, FINCH holdout calibration tests, durable egress-policy tests and durable federation-vote journal tests.
+- This is repository CI evidence for the stated head. It does not establish a deployed distributed scheduler, calibrated real-world forecasts, OS-level network isolation or production federation consensus.
