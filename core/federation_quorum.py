@@ -93,6 +93,8 @@ class FederationQuorum:
             raise PermissionError("membership_epoch_mismatch")
         if not isinstance(votes, (tuple, list)):
             raise TypeError("vote_sequence_required")
+        if len(votes) > len(self._members):
+            raise ValueError("vote_count_exceeds_membership")
 
         seen: set[str] = set()
         approvals: list[str] = []
