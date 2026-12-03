@@ -212,3 +212,23 @@ def test_durable_executor_requires_caller_stable_operation_id(tmp_path):
 
     assert calls == []
     ledger.close()
+
+
+def test_finish_cannot_claim_a_different_provider_than_the_dispatched_attempt(tmp_path):
+    ledger = ProviderOperationLedger(str(tmp_path / "provider-identity.sqlite"))
+    ledger.prepare(
+        "provider-bound-op", principal_id="principal", capability="payment",
+        logical_target="merchant:1", payload={"amount": 125},
+    )
+    ledger.begin_attempt("provider-bound-op", "provider-a")
+
+    with pytest.raises(PermissionError, match="provider_operation_provider_mismatch"):
+        ledger.finish("provider-bound-op", "succeeded", provider="provider-b")
+
+    still_dispatched = ledger.get("provider-bound-op")
+    assert still_dispatched.status == "dispatched"
+    assert still_dispatched.provider == "provider-a"
+    completed = ledger.finish("provider-bound-op", "succeeded", provider="provider-a")
+    assert completed.status == "succeeded"
+    assert completed.provider == "provider-a"
+    ledger.close()
