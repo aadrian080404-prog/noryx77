@@ -197,8 +197,15 @@ class HypersynthTests(unittest.TestCase):
 
 
     def test_plan_step_budget_is_independent_of_agent_pool_size(self):
+        class FirstAgent(DeterministicAgent):
+            agent_id = "first-agent"
+
+        class SecondAgent(DeterministicAgent):
+            agent_id = "second-agent"
+
         router = ResourceRouter()
-        router.register(DeterministicAgent(self.verifier))
+        router.register(FirstAgent(self.verifier))
+        router.register(SecondAgent(self.verifier))
         kernel = Hypersynth(self.verifier, router, max_steps=4, max_agents=1)
         task = self.task(
             task_id="bounded-plan",
@@ -210,7 +217,7 @@ class HypersynthTests(unittest.TestCase):
         self.assertEqual(result["status"], "completed")
         self.assertEqual(len(result["plan"].steps), 3)
         self.assertEqual(len(result["results"]), 3)
-        self.assertEqual(len({item.agent_id for item in result["results"]}), 1)
+        self.assertEqual({item.agent_id for item in result["results"]}, {"first-agent"})
 
 
 if __name__ == "__main__": unittest.main()
