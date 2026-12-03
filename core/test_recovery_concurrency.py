@@ -137,6 +137,31 @@ class RecoveryConcurrencyTests(unittest.TestCase):
             "next",
         )
 
+
+    def test_stale_epoch_is_rejected_after_verified_recovery_resume(self):
+        recovery = RecoveryController(max_concurrent_operations=1)
+        original_state, original_epoch = recovery.snapshot()
+        self.assertEqual(original_state, RecoveryState.NORMAL)
+        self.assertEqual(original_epoch, 0)
+
+        recovery.incident()
+        recovery.lockdown()
+        recovery.trusted_only()
+        recovery.recover()
+        recovery.verify(True)
+        recovery.resume()
+
+        self.assertEqual(recovery.state, RecoveryState.NORMAL)
+        self.assertEqual(recovery.epoch, 6)
+        executed = []
+        with self.assertRaisesRegex(PermissionError, "recovery_state_changed"):
+            recovery.run_concurrent_if_normal(
+                lambda: executed.append("must-not-run"),
+                expected_epoch=original_epoch,
+            )
+        self.assertEqual(executed, [])
+        self.assertEqual(recovery.active_operations, 0)
+
     @staticmethod
     def _capture(errors, callback):
         try:
