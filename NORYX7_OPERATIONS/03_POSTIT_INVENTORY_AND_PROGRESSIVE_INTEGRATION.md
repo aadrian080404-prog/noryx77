@@ -1012,3 +1012,12 @@ This pass traced the actual `Hypersynth.run()` allocation/execution path against
 - Code commit: `8f7cabb4f67828864d0b6efd1a600401f97bd0d1`.
 - Test commits: `2f84440724ea046bc96216304072e040bb449a56`, `fbbefff4d9ce780601bb0da07a26e28bf6ecf25d`.
 - This protects the gateway's local input boundary only. It does not create signed provider receipts, external reconciliation authority or financial settlement finality.
+
+
+### StateJournal storage/key-identifier input hardening — W03/W09
+
+- `StateJournal` now requires exact built-in strings for its filesystem path and configured key ID, preventing string-subclass method dispatch at journal initialization.
+- Added negative tests for hostile path and key-ID subclasses. Existing plaintext compatibility and explicit cipher/key pairing are unchanged.
+- Code commit: `360c5904ee7d7df52f272e04ac1ae40e41145900`.
+- Test commit: `e77f265419c66e2b5b20c9ad373926748e771cac`.
+- This does not change the documented custody boundary: key storage remains caller-managed; no external KMS/HSM, durable key rotation authority or cross-store atomic commit is claimed.
