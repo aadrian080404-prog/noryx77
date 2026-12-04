@@ -269,3 +269,91 @@ def test_canonical_worker_adapter_uses_tool_executor_capability_path():
     assert result.verification.valid
     assert result.result.output == "capability-output"
     assert tools.calls == [("act:step-1", 3, "exec-1", "principal-object")]
+
+
+@pytest.mark.parametrize(
+    "result,reason",
+    [
+        (None, "worker_result_malformed"),
+        ("untyped-output", "worker_result_malformed"),
+        (
+            __import__("core.contracts", fromlist=["AgentResult", "VerificationResult"]).AgentResult(
+                "other-agent", "step-1", "completed", "ok",
+                __import__("core.contracts", fromlist=["VerificationResult"]).VerificationResult(
+                    True, "agent_result", "verified"
+                ),
+                "exec-1",
+            ),
+            "worker_result_agent_mismatch",
+        ),
+        (
+            __import__("core.contracts", fromlist=["AgentResult", "VerificationResult"]).AgentResult(
+                "agent-1", "other-step", "completed", "ok",
+                __import__("core.contracts", fromlist=["VerificationResult"]).VerificationResult(
+                    True, "agent_result", "verified"
+                ),
+                "exec-1",
+            ),
+            "worker_result_task_mismatch",
+        ),
+        (
+            __import__("core.contracts", fromlist=["AgentResult", "VerificationResult"]).AgentResult(
+                "agent-1", "step-1", "completed", "ok",
+                __import__("core.contracts", fromlist=["VerificationResult"]).VerificationResult(
+                    True, "agent_result", "verified"
+                ),
+                "other-exec",
+            ),
+            "worker_result_execution_mismatch",
+        ),
+        (
+            __import__("core.contracts", fromlist=["AgentResult", "VerificationResult"]).AgentResult(
+                "agent-1", "step-1", "failed", "ok",
+                __import__("core.contracts", fromlist=["VerificationResult"]).VerificationResult(
+                    True, "agent_result", "verified"
+                ),
+                "exec-1",
+            ),
+            "worker_result_not_completed",
+        ),
+        (
+            __import__("core.contracts", fromlist=["AgentResult", "VerificationResult"]).AgentResult(
+                "agent-1", "step-1", "completed", "ok", None, "exec-1"
+            ),
+            "worker_result_verification_invalid",
+        ),
+        (
+            __import__("core.contracts", fromlist=["AgentResult", "VerificationResult"]).AgentResult(
+                "agent-1", "step-1", "completed", "ok",
+                __import__("core.contracts", fromlist=["VerificationResult"]).VerificationResult(
+                    True, "tool", "verified"
+                ),
+                "exec-1",
+            ),
+            "worker_result_verification_invalid",
+        ),
+    ],
+)
+def test_canonical_worker_adapter_rejects_misattributed_or_unverified_results(result, reason):
+    from core.worker_execution import CanonicalWorkerAdapter
+    from core.contracts import VerificationResult
+
+    class Gate:
+        def authorize_and_execute(self, action, callback, *, calls_used, execution_id):
+            return type("Decision", (), {
+                "allowed": True,
+                "verification": VerificationResult(True, "action_gate", "authorized"),
+            })(), result
+
+    class Agent:
+        agent_id = "agent-1"
+        def run(self, task):
+            return result
+
+    task, action = runtime_pair()
+    outcome = CanonicalWorkerAdapter(Gate()).execute(
+        Agent(), task, action, calls_used=0, execution_id="exec-1",
+    )
+    assert outcome.result is None
+    assert not outcome.verification.valid
+    assert outcome.verification.reason == reason
