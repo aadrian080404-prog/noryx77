@@ -1040,3 +1040,15 @@ This pass traced the actual `Hypersynth.run()` allocation/execution path against
 - Added tests for derived contract classes, substituted trust registries and the canonical registry success path.
 - Code commit: `512d7fdc0f690061d0cc0fc949c9cae1cd23790f`; test commit: `7bd612d25f1cfb76632fcec742d8a2f8793a7cda`.
 - The HYPERSYNTH runtime still does not construct and pass an envelope to the adapter, nor does it obtain a verified authenticated principal from an upstream principal authority. This remains a mandatory integration gate; the agent identity is not substituted for principal identity.
+
+
+### Verification, Recovery, State Journal and Provider authority boundaries — W02/W03/W04/W05/W06
+
+- W06/W02: `VerificationEngine` now requires exact built-in `TaskSpec`, result collection, `AgentResult`, `VerificationResult`, and canonical expected identity strings. This closes subclass/hostile-string acceptance at the aggregate result gate; it is structural validation, not an independent semantic verifier.
+- W04: `RecoveryController` now accepts only an exact built-in integer for its concurrency bound, rejecting booleans, floats, integer subclasses and out-of-range values. This does not enable concurrent HYPERSYNTH dispatch or establish distributed fencing.
+- W03: `StateJournal` now requires an exact positive integer capacity and exact `StateCommit` objects at append. SQLite durability and optional authenticated encryption remain as previously documented; key custody and cross-store atomic commit remain external/open.
+- W05/W12: `ProviderExecutionGateway` now accepts only the canonical `ProviderOperationLedger` implementation as its reconciliation authority, rejecting derived/substituted ledger objects. This does not establish signed external receipts or settlement finality.
+- Added regression tests for derived result/collection classes, hostile expected identities, invalid recovery bounds, invalid journal capacities and substituted provider ledger authorities.
+- Code commits: `9e9b25aabad6a8cee5ab128f477de39e211f588a`, `168b546674908053e289b12e6fde82b497e530eb`, `75bf9f6ce43c7e97e4b8c9daeaec8bcab2e0003f`, `fd73717cc7e4f0a4d8765c4a9b33e8c96f2d78c1`.
+- Test commits: `b0eccaeb63acaced0efe9fa737070c8993ae54c2`, `3d5c6b16cbc38605f9c1b24b16f527291d2cc2b9`, `57366a8ac305fdf00748e2dfbf27669bcaedd38f`, `2b64b247bd959483a4a227af33ee4078a040e65d`.
+- All changes are local boundary hardening. They do not replace authenticated principal propagation, production independent verification, distributed recovery, OS egress enforcement, KMS/HSM, or financial finality.
