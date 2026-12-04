@@ -801,3 +801,38 @@ The initial regression exposed a second hidden coupling:
 - The new tests and code have not yet been executed by CI on this exact branch head. No pass count is claimed.
 - The full integration gate remains open for runtime-owned qualification evidence, identity trust revalidation, canonical UIF/context/action digests, recovery epoch binding, provider-ledger dispatch, independent semantic verification and durable commit/memory sequencing.
 - External platform dependencies remain separate: KMS/HSM key authority and recovery, OS-level egress enforcement, federated membership/consensus, and trusted independently sourced FINCH holdout data cannot be certified by repository-local unit tests alone.
+
+
+## 32. Canonical evidence serialization and current runtime integration gate — 2026-12-04
+
+### Exact code head and verification snapshot
+- Code head inspected: `9c5b80c411ed031d4d7636c0cab1bfd4e6a9f3b4`.
+- `core/canonical_digest.py` introduces deterministic, fail-closed JSON serialization for exact built-in JSON values; it rejects unsupported objects, custom container subclasses, non-finite floats, invalid UTF-8 strings and integers outside the signed 64-bit range. This is a repository-local canonicalization contract, not an RFC 8785 claim.
+- `core/evidence_digest.py` uses that serializer for context snapshot and action-spec digests.
+- `core/provider_operation_ledger.py` now uses the same canonical serializer for the request digest. A payload that cannot be represented under the strict contract is rejected before the SQLite operation record is inserted.
+- Regression tests cover custom dict subclasses, NaN, out-of-range integers and nested arbitrary objects; the ledger remains empty after rejection.
+- Relevant commits: `88df9c7db91beb39fcd79645a86b54c21e2f8580` (canonical digest), `0eb695e43dec157204f60653f39a164b470067df` (digest tests), `1d27f71a4ae858369254aef81cb6f86c9c62e038` (provider ledger canonical payload digest), `9c5b80c411ed031d4d7636c0cab1bfd4e6a9f3b4` (strict payload rejection tests).
+- Exact-head GitHub Actions snapshot: NORYX7 Tests, Core Verification, JARVIS Polyglot, Source Secrecy and Runner Smoke completed successfully. Foundation Verification completed compile and full pytest steps successfully; the NORYX Browser verification step was still running at the last observation. Do not mark the six-workflow gate green until Foundation completes.
+- PR #213 remains open, draft and unmerged. Its base SHA is `7d900bc75843ea968aa5886d251dbfac83a5d93c`; the frozen baseline commit remains `0eb4994d951327625e1fe0590f44b54d90f7dd22`. Neither protected ref was targeted by this work.
+
+### Cross-workstream source audit at this head
+- W01/W10 — Qualification and identity: the operational fabric checks skill/version eligibility at selection and again at result admission. The registry evidence is not a signed independent reviewer attestation, and the worker envelope is not yet populated from the live qualification record.
+- W02 — Canonical worker: `CanonicalWorkerAdapter` is used by the HYPERSYNTH execution loop and preserves the ToolExecutor capability path, direct-agent ActionGate path, optional RecoveryController guard and result identity checks. `WorkerExecutionEnvelope` remains a data contract: the loop does not yet construct it or call `validate_runtime_bindings`.
+- W03/W09 — State, memory and keys: encrypted persistence is available when a cipher/key ID is supplied; `StateJournal` still supports a plaintext compatibility mode when both are omitted. External KMS/HSM authority, rotation, revocation and recovery remain open.
+- W04 — Recovery: bounded in-process concurrent admission and epoch fencing exist. The canonical adapter still uses serialized `run_if_normal`; it does not yet use the concurrent admission API. This is intentional until operation identity, effect classification, provider reconciliation and recovery cancellation semantics are bound end to end.
+- W05/W12 — Provider effects and financial finality: the durable SQLite ledger binds completion to the provider recorded at dispatch and now hashes strict canonical request payloads. The ledger is not universally wired into every canonical runtime effect; provider-specific status reconciliation, signed provider receipts, settlement and double-entry finality remain open.
+- W06 — Independent verification: current verification is structural and locally executed. No separately operated semantic verifier or independently sourced proof authority is established.
+- W07 — FINCH: calibration/holdout mechanics and train/holdout evidence separation exist; a trusted, independently sourced real-world holdout set is not established.
+- W08 — Egress: application-level policy and expiring leases exist; OS firewall, DNS/IP pinning, redirect/socket enforcement and physical radio control are not established.
+- W11 — Federation: durable signed-vote evidence and fixed-epoch quorum checks exist; distributed consensus, membership reconfiguration, transport and replicated state are not established.
+
+### Next safe integration sequence
+1. Add no synthetic values to the envelope. First expose runtime-owned sources for principal identity, qualification revision/evidence, stable UIF route identity, ContextSnapshot digest, capability metadata and recovery epoch.
+2. Construct and validate the envelope before dispatch; re-resolve the live authorities at dispatch and result admission. Missing or changed bindings must reject before the worker callback.
+3. Bind every externally effective operation to a caller-stable provider operation ID and the durable ledger before enabling retries or parallel execution.
+4. Keep StateJournal encryption policy explicit by runtime profile; do not silently change legacy callers, but do not describe plaintext compatibility as a secure production profile.
+5. Preserve independent verification and durable state commit as separate gates. Memory remains post-commit only.
+6. Only then consider bounded HYPERSYNTH concurrency through the same adapter, with dependency/effect classification and recovery-transition tests.
+
+### Acceptance boundary
+- This checkpoint proves strict local serialization and rejection-before-ledger-insert for the covered payload classes. It does not prove provider idempotency, external reconciliation, semantic verification, key custody, cross-store atomicity, distributed execution or production readiness.
