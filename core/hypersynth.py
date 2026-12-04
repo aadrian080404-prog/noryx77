@@ -279,8 +279,7 @@ class Hypersynth:
         uif_assessment = DomainAssessment(specialist_route.domain, str(results[-1].output), evidence=evidence, confidence=0.0, uncertainty=1.0, contradictions=(), risk_level="normal", strategy=specialist_route.strategy)
         fabric_result = self.universal_intelligence.assess(routed_task, (uif_assessment,), budget=specialist_route.budget)
         self.audit.record("universal_intelligence_assessed", task_id=routed_task.task_id, execution_id=routed_task.execution_id, domain=specialist_route.domain, evidence_coverage=fabric_result.evidence_coverage, evidence_provenance="structural_only_uncalibrated", commit_eligible=fabric_result.commit_eligible, verification_reason=fabric_result.verification.reason)
-        if not fabric_result.commit_eligible:
-            return self._reject("verification", routed_task, VerificationResult(False, "universal_intelligence", "fabric_commit_denied"), results=tuple(results), hypotheses=hypotheses, simulations=simulations, universal_intelligence=fabric_result, subtask_routes=subtask_routes, subtask_verification=subtask_gate)
+
         timeout = self._deadline_rejection(routed_task, "metacognition", deadline_check)
         if timeout: return dict(timeout, results=tuple(results))
         final_output = results[-1].output
@@ -293,6 +292,9 @@ class Hypersynth:
         if self.recovery is not None:
             try: self.recovery.require_normal(expected_epoch=recovery_epoch)
             except PermissionError as exc: return self._reject("metacognition", routed_task, VerificationResult(False, "recovery", str(exc)), results=tuple(results), hypotheses=hypotheses, simulations=simulations)
+        if not fabric_result.commit_eligible:
+            self.audit.record("hypersynth_execution_completed_uncommitted", task_id=routed_task.task_id, execution_id=routed_task.execution_id, reason="independent_calibrated_verification_required")
+            return {"status": "completed_uncommitted", "phase": "verification", "commit_status": "blocked", "commit_eligible": False, "commit_block_reason": "independent_calibrated_verification_required", "context": context, "plan": plan, "hypotheses": hypotheses, "simulations": simulations, "results": tuple(results), "verification": output_check, "reflection": reflection, "execution_id": routed_task.execution_id, "universal_intelligence": fabric_result, "specialist_route": specialist_route, "subtask_routes": subtask_routes, "subtask_verification": subtask_gate, "audit": self.audit.snapshot()}
         final_state = self._state("metacognition", routed_task, context, confidence=reflection.confidence)
         return {"status": "completed", "phase": final_state.phase, "state": final_state, "context": context, "plan": plan, "hypotheses": hypotheses, "simulations": simulations, "results": tuple(results), "verification": output_check, "reflection": reflection, "execution_id": routed_task.execution_id, "universal_intelligence": fabric_result, "specialist_route": specialist_route, "subtask_routes": subtask_routes, "subtask_verification": subtask_gate, "audit": self.audit.snapshot()}
 
