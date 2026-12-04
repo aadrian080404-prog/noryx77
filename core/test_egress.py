@@ -141,3 +141,32 @@ class EgressTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_rejects_url_like_and_ambiguous_host_values(self):
+        for host in (
+            "https://example.com", "example.com/path", "user@example.com",
+            "example.com:443", "example..com", "-example.com",
+            "example-.com", "example.com\\n", "bad host.example",
+        ):
+            with self.subTest(host=host):
+                with self.assertRaises(ValueError):
+                    EgressRequest("agent", host, 443)
+
+    def test_rejects_non_builtin_identity_fields_and_integer_subclasses(self):
+        class HostString(str):
+            pass
+
+        class PortInt(int):
+            pass
+
+        with self.assertRaises(ValueError):
+            EgressRequest("agent", HostString("example.com"), 443)
+        with self.assertRaises(ValueError):
+            EgressRequest("agent", "example.com", PortInt(443))
+        with self.assertRaises(ValueError):
+            EgressRequest("agent", "example.com", 443, HostString("tcp"))
+
+    def test_accepts_valid_dns_names_and_ip_literals(self):
+        self.assertEqual(EgressPolicy._canonical_host("Example.COM."), "example.com")
+        self.assertEqual(EgressPolicy._canonical_host("2001:0db8::1"), "2001:db8::1")
+
