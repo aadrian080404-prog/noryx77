@@ -975,3 +975,12 @@ This pass traced the actual `Hypersynth.run()` allocation/execution path against
 - Foundation Verification's full pytest step passed; NORYX Browser verification was still running at the last job snapshot. No Foundation overall pass is claimed for that HEAD.
 - The UIF and capability metadata changes above are newer than `57070c7` and require fresh six-workflow CI. No previous test count is transferred to them.
 - PR #213 remains open, draft and unmerged; main and the frozen architecture baseline remain untouched.
+
+
+### Agent attestation representation hardening — W01
+
+- `AgentAttestation.is_well_formed()` now requires an exact `AgentIdentity` and exact built-in `bytes` for statement/signature. `AgentIdentityAuthority.verify()` rejects attestation subclasses before calling their methods.
+- Added regression tests for bytes subclasses and an extended attestation subclass.
+- Code commit: `adcab0dccfc40e7c3261908715b93ec8012eb1ac`.
+- Test commit: `79a62b77b81179cd579fe7c10a7d69487cfc5320`.
+- This further hardens local identity representation validation; it does not add persistent trust anchors, key rotation/revocation authority, signed reviewer qualification or authenticated runtime-principal propagation.
