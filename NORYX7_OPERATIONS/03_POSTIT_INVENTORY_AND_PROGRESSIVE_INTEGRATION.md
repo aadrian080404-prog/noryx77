@@ -896,3 +896,35 @@ This pass traced the actual `Hypersynth.run()` allocation/execution path against
 - **W03/W05/W06/W07/W08/W09/W11/W12 remain concurrent gates:** encrypted state/memory durability and external key authority; provider reconciliation/finality; independent semantic verification; trusted holdout provenance; OS-level egress enforcement; KMS/HSM lifecycle; distributed federation consensus; and cross-system financial finality remain separate acceptance criteria. No weaker workstream may authorize commit on behalf of another.
 - **Exact-HEAD CI:** all six workflows on `5b1351245a0a337fe7cfa478679133e42ef0f9ee` completed successfully. NORYX7 Tests and Core Verification each report **1,029 passed, 1 warning, 12 subtests passed**; Foundation Verification completed compile, full pytest and NORYX Browser verification successfully; JARVIS Polyglot, Source Secrecy and Runner Smoke passed. The warning is an upstream OpenTelemetry deprecation; GitHub also reports Node.js 20 action deprecation during cleanup. Neither is a test failure.
 - PR #213 remains open, draft and unmerged. `main` and the frozen architecture baseline remain untouched.
+
+
+## 34. Runtime-envelope validation hardening — 2026-12-05
+
+### Exact branch changes
+- Code commit `d48df7e6b674dbea7504acddddb1321c0529b670`: qualification-envelope validation now accepts only an exact `SkillQualification` snapshot with built-in string identity/status/digest fields and an exact positive integer revision. It no longer calls `str()` on an arbitrary revision object. The registry lookup must return the exact qualification record type; missing, malformed or substituted records fail closed.
+- Test commit `91673e1d0b4cc142ec3bd18cbf78992f3579425d`: added negative tests for boolean, float, zero and negative qualification revisions, plus a malformed registry result.
+- The previous exact-head six-workflow CI success applies to `a525053591afa921511d4c17f3536232f54cc56b`; it does not cover these two new commits. Fresh CI is required before this cycle is called verified.
+
+### Corrected runtime integration map
+- The UIF route now has a deterministic `SpecialistRoute.route_id`, and `WorkerExecutionEnvelope.validate_runtime_bindings()` now compares a supplied exact route object against the envelope route ID. This check is implemented but remains optional until the adapter passes the route as a mandatory runtime binding.
+- The validator also compares a supplied qualification snapshot and re-reads the registry. The HYPERSYNTH allocation path already has the selected agent, exact route and qualification snapshot in scope, but `CanonicalWorkerAdapter.execute()` still does not receive or validate the envelope.
+- The envelope validator's optional arguments are still optional. Therefore the existence of these checks does not yet prove that every canonical worker invocation supplies route, qualification, identity, context, capability and recovery evidence.
+- The inspected HYPERSYNTH entry point does not yet expose an authenticated `principal_id` to the adapter. The principal must come from the authenticated ingress/runtime context; the worker's `agent_id` or `AgentIdentity.agent_id` is a different namespace and must never be substituted.
+- The adapter does not yet derive a provider operation ID from a ledger-prepared operation, nor does it validate effect metadata before dispatch. Non-pure operations remain blocked from envelope construction unless a stable operation ID is actually prepared and reconciled by the provider ledger.
+
+### Next safe gate
+1. Add a typed authenticated-principal object at the runtime ingress and thread its immutable principal ID through `OperationalNORYXRuntime` → `Hypersynth.run()` → child worker allocation. No fallback or agent-ID alias.
+2. At the allocation boundary, build one envelope from the actual child task/action, selected agent identity, qualification snapshot, subtask route, canonical interaction-context snapshot, capability registry metadata and captured recovery epoch.
+3. Make the canonical adapter require the envelope and all authorities for the configured operational profile; validate before any callback, then revalidate qualification, identity and recovery at result admission.
+4. Bind non-pure effects only after the provider ledger has prepared the exact stable operation ID and provider request digest. Reject unknown effect classification.
+5. Keep the current HYPERSYNTH loop sequential until this single envelope path and provider/recovery boundaries are fully tested. The separate coordinator is not a substitute.
+
+### Workstream state
+- W01/W10: qualification snapshot validation hardened; authenticated principal and mandatory live identity binding still open.
+- W02: route/qualification validator checks added; canonical adapter/envelope integration still open.
+- W03/W09: unchanged; persistent encrypted state profile, external key authority and key recovery remain open.
+- W04: bounded recovery admission exists; canonical worker adapter still uses serialized `run_if_normal`; no HYPERSYNTH parallelism.
+- W05/W12: durable provider ledger exists but is not universally wired; provider operation preparation, status reconciliation, signed receipt and settlement remain open.
+- W06/W07: independent semantic verifier and trusted holdout/calibration provenance remain open.
+- W08: application-level egress only; OS/network enforcement remains open.
+- W11: fixed-epoch durable vote journal only; distributed consensus and membership lifecycle remain open.
