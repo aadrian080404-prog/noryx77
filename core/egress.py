@@ -37,10 +37,10 @@ class EgressPolicy:
     """
 
     def __init__(self, *, max_rules: int = MAX_RULES, sqlite_path: str | None = None, clock=None) -> None:
-        if isinstance(max_rules, bool) or not isinstance(max_rules, int) or not 0 < max_rules <= MAX_RULES:
+        if type(max_rules) is not int or not 0 < max_rules <= MAX_RULES:
             raise ValueError("invalid_egress_capacity")
         if sqlite_path is not None and (
-            not isinstance(sqlite_path, str) or not sqlite_path.strip() or sqlite_path == ":memory:"
+            type(sqlite_path) is not str or not sqlite_path.strip() or sqlite_path == ":memory:"
         ):
             raise ValueError("durable_egress_policy_path_required")
         if clock is not None and not callable(clock):
@@ -119,9 +119,9 @@ class EgressPolicy:
 
     def open_network_lease(self, lease_id: str, *, expires_at: int) -> None:
         """Temporarily enable policy-authorized egress; closed by default."""
-        if not isinstance(lease_id, str) or not lease_id.strip() or len(lease_id.encode("utf-8")) > 256:
+        if type(lease_id) is not str or not lease_id.strip() or len(lease_id.encode("utf-8")) > 256:
             raise ValueError("invalid_network_lease_id")
-        if isinstance(expires_at, bool) or not isinstance(expires_at, int) or expires_at < 1:
+        if type(expires_at) is not int or expires_at < 1:
             raise ValueError("invalid_network_lease_expiry")
         with self._lock:
             self._ensure_open()
@@ -197,13 +197,13 @@ class EgressPolicy:
                 )
 
     def authorize(self, request: EgressRequest) -> bool:
-        if not isinstance(request, EgressRequest):
+        if type(request) is not EgressRequest:
             return False
         try:
             now = self._clock()
         except Exception:
             return False
-        if isinstance(now, bool) or not isinstance(now, int) or now < 0:
+        if type(now) is not int or now < 0:
             return False
         rule = self._rule(request)
         with self._lock:
