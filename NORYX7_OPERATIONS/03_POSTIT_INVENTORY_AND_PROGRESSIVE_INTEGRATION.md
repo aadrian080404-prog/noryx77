@@ -1002,3 +1002,13 @@ This pass traced the actual `Hypersynth.run()` allocation/execution path against
 - HYPERSYNTH still does not obtain a verified authenticated principal from an upstream principal authority. Agent identity must not be substituted for that principal.
 - Therefore the newly hardened adapter input checks are not equivalent to mandatory envelope binding. No production claim is made for end-to-end envelope enforcement.
 - W03/W09 persistent key authority, W04 distributed recovery fencing, W05 provider receipt reconciliation, W06 independent semantic verifier, W07 holdout provenance, W08 OS egress enforcement, W10 reviewer attestation lifecycle, W11 distributed membership consensus and W12 settlement finality remain separate acceptance gates.
+
+
+### Provider gateway dispatch-input hardening — W05/W12
+
+- `ProviderExecutionGateway.execute()` now requires exact built-in non-empty strings for principal ID, capability, logical target and authorization capability. A supplied operation ID must also be exact non-empty text.
+- These checks occur before provider resolution, authorization callbacks and provider dispatch.
+- Added regression coverage for malformed IDs and hostile principal string subclasses, asserting no provider side effect.
+- Code commit: `8f7cabb4f67828864d0b6efd1a600401f97bd0d1`.
+- Test commits: `2f84440724ea046bc96216304072e040bb449a56`, `fbbefff4d9ce780601bb0da07a26e28bf6ecf25d`.
+- This protects the gateway's local input boundary only. It does not create signed provider receipts, external reconciliation authority or financial settlement finality.
