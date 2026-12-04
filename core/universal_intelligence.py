@@ -162,13 +162,15 @@ class UniversalIntelligenceFabric:
         contradiction = any(bool(item.contradictions) for item in assessments)
         high_risk = any(item.risk_level.lower() in {"high", "critical"} for item in assessments)
         high_uncertainty = any(float(item.uncertainty) > 0.5 for item in assessments)
-        if contradiction or high_uncertainty:
+        if contradiction:
             verification = VerificationResult(False, "universal_intelligence", "contradiction_or_uncertainty", (f"evidence_coverage={coverage:.3f}", f"budget={budget}", f"risk_high={high_risk}"))
         elif self.independent_verifier is None:
             # Numeric confidence/evidence scores are descriptive inputs, not
             # independent semantic proof. The composition root must explicitly
             # supply a trusted verifier before the fabric can authorize commit.
             verification = VerificationResult(False, "universal_intelligence", "independent_verifier_unavailable", (f"evidence_coverage={coverage:.3f}", f"budget={budget}", "calibration=unavailable"))
+        elif high_uncertainty:
+            verification = VerificationResult(False, "universal_intelligence", "contradiction_or_uncertainty", (f"evidence_coverage={coverage:.3f}", f"budget={budget}", f"risk_high={high_risk}"))
         else:
             try:
                 independent_check = self.independent_verifier(task, assessments)
