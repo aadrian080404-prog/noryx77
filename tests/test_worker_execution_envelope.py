@@ -400,22 +400,23 @@ def test_runtime_bindings_reject_action_digest_mismatch():
 
 
 def test_runtime_bindings_revalidate_capability_metadata_and_recovery_epoch():
-    from types import SimpleNamespace
+    from core.tools import CapabilityMetadata
 
     task, action = runtime_pair()
     item = envelope()
-    metadata = SimpleNamespace(
-        name="search", version="1.0.0", effect_class="pure", risk_class="normal",
-    )
+    metadata = CapabilityMetadata("search", "1.0.0", "pure", "normal")
     item.validate_runtime_bindings(
         task, action, principal_id="principal-1", capability_metadata=metadata, recovery_epoch=3,
     )
     with pytest.raises(ValueError, match="worker_capability_metadata_mismatch"):
         item.validate_runtime_bindings(
             task, action, principal_id="principal-1",
-            capability_metadata=SimpleNamespace(
-                name="search", version="2.0.0", effect_class="pure", risk_class="normal",
-            ),
+            capability_metadata=CapabilityMetadata("search", "2.0.0", "pure", "normal"),
+        )
+    with pytest.raises(ValueError, match="worker_capability_metadata_mismatch"):
+        item.validate_runtime_bindings(
+            task, action, principal_id="principal-1",
+            capability_metadata=object(),
         )
     with pytest.raises(ValueError, match="worker_recovery_epoch_mismatch"):
         item.validate_runtime_bindings(task, action, principal_id="principal-1", recovery_epoch=4)
