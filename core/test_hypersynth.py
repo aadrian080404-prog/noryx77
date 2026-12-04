@@ -14,6 +14,7 @@ from .reasoning import Hypothesis, InternalSimulator, SimulationResult
 from .router import ResourceRouter
 from .security import SecurityBoundary
 from .verification import VerificationEngine
+from .skill_qualification import SkillQualificationRegistry
 
 
 class HypersynthTests(unittest.TestCase):
@@ -218,6 +219,36 @@ class HypersynthTests(unittest.TestCase):
         self.assertEqual(len(result["plan"].steps), 3)
         self.assertEqual(len(result["results"]), 3)
         self.assertEqual({item.agent_id for item in result["results"]}, {"first-agent"})
+
+
+    def test_runtime_operational_fabric_blocks_unqualified_dispatch(self):
+        qualifications = SkillQualificationRegistry(
+            authorize_approver=lambda actor, agent, skill, digest: actor == "reviewer",
+        )
+        runtime = HypersynthRuntime(self.verifier, self.router, qualification_registry=qualifications)
+        result = runtime.run(self.task(task_id="unqualified-runtime"))
+        self.assertEqual(result["status"], "rejected")
+        self.assertEqual(result["phase"], "allocation")
+        self.assertEqual(result["verification"].reason, "agent_skill_not_qualified")
+
+    def test_runtime_operational_fabric_dispatches_qualified_agent(self):
+        qualifications = SkillQualificationRegistry(
+            authorize_approver=lambda actor, agent, skill, digest: actor == "reviewer",
+        )
+        agent_id = self.router.available()[0]
+        evidence = "a" * 64
+        qualifications.propose(agent_id, "research", "1", proposer_id="owner")
+        qualifications.transition(agent_id, "research", "1", expected_status="proposed",
+                                   new_status="sandboxed", actor_id="sandbox", evidence_digest=evidence)
+        qualifications.transition(agent_id, "research", "1", expected_status="sandboxed",
+                                   new_status="tested", actor_id="test-runner", evidence_digest=evidence,
+                                   tests_passed=True)
+        qualifications.transition(agent_id, "research", "1", expected_status="tested",
+                                   new_status="approved", actor_id="reviewer", evidence_digest=evidence)
+        runtime = HypersynthRuntime(self.verifier, self.router, qualification_registry=qualifications)
+        result = runtime.run(self.task(task_id="qualified-runtime"))
+        self.assertEqual(result["status"], "completed")
+        self.assertTrue(result["verification"].valid)
 
 
 if __name__ == "__main__": unittest.main()
