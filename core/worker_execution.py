@@ -75,3 +75,27 @@ class WorkerExecutionEnvelope:
                 raise ValueError("invalid_provider_operation_id")
             if len(self.provider_operation_id.encode("utf-8")) > self.MAX_TEXT_BYTES:
                 raise ValueError("provider_operation_id_too_long")
+
+    def validate_runtime_bindings(self, task, action) -> None:
+        """Reject a TaskSpec/ActionSpec pair that does not match this envelope.
+
+        This checks structural identity only. It does not replace ActionGate,
+        supervisor admission, qualification lookups, recovery fencing or effect
+        reconciliation; those authorities must still run at execution time.
+        """
+        from .contracts import ActionSpec, TaskSpec
+
+        if not isinstance(task, TaskSpec) or not task.is_well_formed():
+            raise ValueError("worker_task_invalid")
+        if not isinstance(action, ActionSpec) or not action.is_well_formed():
+            raise ValueError("worker_action_invalid")
+        if task.task_id != self.step_id or task.task_id != self.task_id:
+            raise ValueError("worker_task_identity_mismatch")
+        if task.execution_id != self.execution_id or action.execution_id != self.execution_id:
+            raise ValueError("worker_execution_identity_mismatch")
+        if task.risk_class != action.risk_class:
+            raise ValueError("worker_risk_class_mismatch")
+        if action.action_id != "act:" + self.step_id:
+            raise ValueError("worker_action_identity_mismatch")
+        if action.action_type != self.capability_id:
+            raise ValueError("worker_capability_mismatch")
