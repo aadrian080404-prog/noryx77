@@ -186,3 +186,39 @@ def test_rejects_ambiguous_numeric_host_not_accepted_as_ip_literal():
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_egress_rejects_derived_request_and_lease_identifiers():
+    class ExtendedRequest(EgressRequest):
+        pass
+
+    class HostileString(str):
+        def strip(self, *args, **kwargs):
+            raise AssertionError("untrusted_string_method_called")
+
+    policy = EgressPolicy(clock=lambda: 10)
+    policy.allow("agent", "example.com", 443)
+    policy.open_network_lease("lease", expires_at=20)
+    derived = ExtendedRequest("agent", "example.com", 443)
+    assert policy.authorize(derived) is False
+    with pytest.raises(ValueError, match="invalid_network_lease_id"):
+        policy.open_network_lease(HostileString("lease"), expires_at=20)
+
+
+@pytest.mark.parametrize("value", [True, 1.0, 0])
+def test_egress_rejects_noncanonical_policy_integer_values(value):
+    with pytest.raises(ValueError, match="invalid_egress_capacity"):
+        EgressPolicy(max_rules=value)
+    policy = EgressPolicy(clock=lambda: 10)
+    with pytest.raises(ValueError, match="invalid_network_lease_expiry"):
+        policy.open_network_lease("lease", expires_at=value)
+
+
+def test_egress_rejects_integer_subclass_clock_value():
+    class ClockInt(int):
+        pass
+
+    policy = EgressPolicy(clock=lambda: ClockInt(10))
+    policy.allow("agent", "example.com", 443)
+    policy.open_network_lease("lease", expires_at=20)
+    assert policy.authorize(EgressRequest("agent", "example.com", 443)) is False
