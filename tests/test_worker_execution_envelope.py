@@ -358,3 +358,81 @@ def test_canonical_worker_adapter_rejects_misattributed_or_unverified_results(re
     assert outcome.result is None
     assert not outcome.verification.valid
     assert outcome.verification.reason == reason
+
+
+def test_runtime_bindings_revalidate_action_and_context_digests():
+    from core.context import ContextSnapshot
+    from core.evidence_digest import action_spec_digest, context_snapshot_digest
+
+    task, action = runtime_pair()
+    context = ContextSnapshot("root-task-1", {"objective": "find evidence"}, ("root-task-1",), 1)
+    item = envelope(
+        action_spec_digest=action_spec_digest(action),
+        interaction_context_digest=context_snapshot_digest(context),
+    )
+    item.validate_runtime_bindings(task, action, context_snapshot=context)
+
+    changed_context = ContextSnapshot("root-task-1", {"objective": "different"}, ("root-task-1",), 1)
+    with pytest.raises(ValueError, match="worker_context_digest_mismatch"):
+        item.validate_runtime_bindings(task, action, context_snapshot=changed_context)
+
+
+def test_runtime_bindings_reject_action_digest_mismatch():
+    from core.evidence_digest import action_spec_digest
+
+    task, action = runtime_pair()
+    item = envelope(action_spec_digest="d" * 64)
+    assert action_spec_digest(action) != item.action_spec_digest
+    with pytest.raises(ValueError, match="worker_action_digest_mismatch"):
+        item.validate_runtime_bindings(task, action)
+
+
+def test_runtime_bindings_revalidate_capability_metadata_and_recovery_epoch():
+    from types import SimpleNamespace
+
+    task, action = runtime_pair()
+    item = envelope()
+    metadata = SimpleNamespace(
+        name="search", version="1.0.0", effect_class="pure", risk_class="normal",
+    )
+    item.validate_runtime_bindings(
+        task, action, capability_metadata=metadata, recovery_epoch=3,
+    )
+    with pytest.raises(ValueError, match="worker_capability_metadata_mismatch"):
+        item.validate_runtime_bindings(
+            task, action,
+            capability_metadata=SimpleNamespace(
+                name="search", version="2.0.0", effect_class="pure", risk_class="normal",
+            ),
+        )
+    with pytest.raises(ValueError, match="worker_recovery_epoch_mismatch"):
+        item.validate_runtime_bindings(task, action, recovery_epoch=4)
+
+
+def test_runtime_bindings_require_live_trusted_agent_identity_when_requested():
+    from core.identity import AgentIdentity, IdentityRegistry
+
+    task, action = runtime_pair()
+    item = envelope(agent_id="agent-1", principal_id="agent-1")
+    identity = AgentIdentity("agent-1", b"\\x01" * 32)
+    registry = IdentityRegistry()
+    registry.register(identity)
+    item.validate_runtime_bindings(
+        task, action, identity=identity, identity_registry=registry,
+    )
+
+    registry.revoke("agent-1")
+    with pytest.raises(ValueError, match="worker_identity_not_trusted"):
+        item.validate_runtime_bindings(
+            task, action, identity=identity, identity_registry=registry,
+        )
+
+
+def test_runtime_bindings_reject_identity_without_registry():
+    from core.identity import AgentIdentity
+
+    task, action = runtime_pair()
+    item = envelope(agent_id="agent-1", principal_id="agent-1")
+    identity = AgentIdentity("agent-1", b"\\x02" * 32)
+    with pytest.raises(ValueError, match="worker_identity_not_trusted"):
+        item.validate_runtime_bindings(task, action, identity=identity)
