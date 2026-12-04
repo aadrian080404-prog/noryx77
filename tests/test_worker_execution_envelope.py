@@ -506,3 +506,74 @@ def test_capability_path_rejects_null_output_even_if_verifier_claims_valid():
     assert outcome.result is None
     assert not outcome.verification.valid
     assert outcome.verification.reason == "worker_result_malformed"
+
+
+def test_runtime_bindings_revalidate_exact_specialist_route():
+    from core.universal_intelligence import SpecialistRoute
+
+    task, action = runtime_pair()
+    route = SpecialistRoute("software_engineering", "pythagorean", "specialist", "test route")
+    item = envelope(uif_route_id=route.route_id)
+    item.validate_runtime_bindings(
+        task, action, principal_id="principal-1", specialist_route=route,
+    )
+
+    other_route = SpecialistRoute("finance_economics", "eurelian", "deep", "different route")
+    with pytest.raises(ValueError, match="worker_uif_route_mismatch"):
+        item.validate_runtime_bindings(
+            task, action, principal_id="principal-1", specialist_route=other_route,
+        )
+
+
+def test_runtime_bindings_revalidate_qualification_revision_and_evidence():
+    from core.skill_qualification import SkillQualification
+
+    task, action = runtime_pair()
+    snapshot = SkillQualification(
+        "agent-1", "research", "2.1.0", "approved", "a" * 64, "reviewer-1", 4,
+    )
+
+    class Registry:
+        current = snapshot
+        def get(self, agent_id, skill_name, version):
+            return self.current
+
+    registry = Registry()
+    item = envelope()
+    item.validate_runtime_bindings(
+        task, action, principal_id="principal-1",
+        qualification_snapshot=snapshot, qualification_registry=registry,
+    )
+
+    registry.current = SkillQualification(
+        "agent-1", "research", "2.1.0", "approved", "b" * 64, "reviewer-2", 5,
+    )
+    with pytest.raises(ValueError, match="worker_qualification_changed"):
+        item.validate_runtime_bindings(
+            task, action, principal_id="principal-1",
+            qualification_snapshot=snapshot, qualification_registry=registry,
+        )
+
+
+def test_runtime_bindings_reject_unqualified_or_unbound_snapshot():
+    from core.skill_qualification import SkillQualification
+
+    task, action = runtime_pair()
+    suspended = SkillQualification(
+        "agent-1", "research", "2.1.0", "suspended", "a" * 64, "reviewer-1", 4,
+    )
+
+    class Registry:
+        def get(self, agent_id, skill_name, version):
+            return suspended
+
+    with pytest.raises(ValueError, match="worker_qualification_snapshot_mismatch"):
+        envelope().validate_runtime_bindings(
+            task, action, principal_id="principal-1",
+            qualification_snapshot=suspended, qualification_registry=Registry(),
+        )
+    with pytest.raises(ValueError, match="worker_qualification_snapshot_mismatch"):
+        envelope().validate_runtime_bindings(
+            task, action, principal_id="principal-1",
+            qualification_snapshot=suspended,
+        )
