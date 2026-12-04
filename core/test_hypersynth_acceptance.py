@@ -91,8 +91,8 @@ class HypersynthAcceptanceTests(unittest.TestCase):
         kernel = Hypersynth(self.verifier, router, action_gate=self.gate())
         result = kernel.run(self.task(task_id="missing-verification"))
         self.assertEqual(result["status"], "rejected")
-        self.assertEqual(result["phase"], "verification")
-        self.assertEqual(result["verification"].reason, "null_output")
+        self.assertEqual(result["phase"], "execution")
+        self.assertEqual(result["verification"].reason, "worker_result_verification_invalid")
 
     def test_runtime_unexpected_failure_is_fail_closed(self):
         class ExplodingVerifier(VerificationEngine):
