@@ -7,11 +7,12 @@ indeterminate effects fenced until an explicit reconciliation decision.
 from __future__ import annotations
 
 import hashlib
-import json
 import sqlite3
 from dataclasses import dataclass
 from threading import RLock
 from typing import Any, Callable
+
+from .canonical_digest import canonical_json_bytes
 
 
 @dataclass(frozen=True)
@@ -80,11 +81,10 @@ class ProviderOperationLedger:
     @staticmethod
     def _digest_request(principal_id: str, capability: str, target: str, payload: Any) -> str:
         try:
-            canonical = json.dumps(
+            canonical = canonical_json_bytes(
                 {"principal_id": principal_id, "capability": capability,
-                 "logical_target": target, "payload": payload},
-                sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False,
-            ).encode("utf-8")
+                 "logical_target": target, "payload": payload}
+            )
         except (TypeError, ValueError) as exc:
             raise ValueError("provider_payload_not_canonicalizable") from exc
         return hashlib.sha256(canonical).hexdigest()
