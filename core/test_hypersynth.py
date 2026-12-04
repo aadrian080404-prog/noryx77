@@ -161,7 +161,7 @@ class HypersynthTests(unittest.TestCase):
     def test_null_agent_output_is_rejected(self):
         class NullAgent:
             agent_id = "null"
-            def run(self, task): return AgentResult(self.agent_id, task.task_id, "completed", None, VerificationResult(True, "result"), task.execution_id)
+            def run(self, task): return AgentResult(self.agent_id, task.task_id, "completed", None, VerificationResult(True, "agent_result"), task.execution_id)
         router = ResourceRouter(); router.register(NullAgent())
         result = HypersynthRuntime(self.verifier, router).run(self.task(task_id="null"))
         self.assertEqual(result["status"], "rejected"); self.assertEqual(result["phase"], "verification"); self.assertEqual(result["verification"].reason, "null_output")
@@ -172,7 +172,7 @@ class HypersynthTests(unittest.TestCase):
             def run(self, task): return AgentResult("forged-agent", task.task_id, "completed", "ok", VerificationResult(True, "result"), task.execution_id)
         router = ResourceRouter(); router.register(ForgingAgent())
         result = HypersynthRuntime(self.verifier, router).run(self.task(task_id="identity-tamper"))
-        self.assertEqual(result["status"], "rejected"); self.assertEqual(result["phase"], "verification"); self.assertEqual(result["verification"].reason, "agent_identity_mismatch")
+        self.assertEqual(result["status"], "rejected"); self.assertEqual(result["phase"], "execution"); self.assertEqual(result["verification"].reason, "worker_result_agent_mismatch")
 
     def test_simulation_identity_mismatch_is_fail_closed(self):
         class TamperingSimulator:
