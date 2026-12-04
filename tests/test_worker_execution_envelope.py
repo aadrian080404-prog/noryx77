@@ -146,3 +146,47 @@ def test_runtime_bindings_accept_exact_task_and_action_identity():
 def test_runtime_bindings_reject_identity_and_capability_mismatches(task, action, reason):
     with pytest.raises(ValueError, match=reason):
         envelope().validate_runtime_bindings(task, action)
+
+
+
+def test_canonical_worker_adapter_executes_direct_agent_through_action_gate():
+    from core.worker_execution import CanonicalWorkerAdapter
+    from core.contracts import VerificationResult
+
+    class Gate:
+        def authorize_and_execute(self, action, callback, *, calls_used, execution_id):
+            return type("Decision", (), {
+                "allowed": True,
+                "verification": VerificationResult(True, "action_gate", "authorized"),
+            })(), callback()
+
+    class Agent:
+        agent_id = "agent-1"
+        def run(self, task):
+            from core.contracts import AgentResult
+            return AgentResult(self.agent_id, task.task_id, "completed", "ok",
+                                VerificationResult(True, "agent_result", "verified"),
+                                task.execution_id)
+
+    task, action = runtime_pair()
+    result = CanonicalWorkerAdapter(Gate()).execute(
+        Agent(), task, action, calls_used=0, execution_id="exec-1",
+    )
+    assert result.verification.valid
+    assert result.result.agent_id == "agent-1"
+    assert result.result.task_id == "step-1"
+
+
+def test_canonical_worker_adapter_rejects_execution_identity_mismatch():
+    from core.worker_execution import CanonicalWorkerAdapter
+    class Gate:
+        def authorize_and_execute(self, *args, **kwargs):
+            raise AssertionError("gate_must_not_run")
+    class Agent:
+        agent_id = "agent-1"
+    task, action = runtime_pair()
+    result = CanonicalWorkerAdapter(Gate()).execute(
+        Agent(), task, action, calls_used=0, execution_id="different",
+    )
+    assert not result.verification.valid
+    assert result.verification.reason == "worker_execution_identity_mismatch"
