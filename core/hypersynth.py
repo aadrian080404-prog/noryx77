@@ -272,10 +272,13 @@ class Hypersynth:
         self.audit.record("subtask_uif_aggregate", task_id=routed_task.task_id, execution_id=routed_task.execution_id, evidence=tuple({"subtask_id": item.subtask_id, "agent_id": item.agent_id, "verified": item.verified} for item in subtask_gate.evidence), commit_eligible=subtask_gate.commit_eligible, verification_reason=subtask_gate.verification.reason)
         if not subtask_gate.commit_eligible:
             return self._reject("verification", routed_task, subtask_gate.verification, results=tuple(results), hypotheses=hypotheses, simulations=simulations, subtask_routes=subtask_routes, subtask_verification=subtask_gate)
-        evidence = tuple(Evidence(f"{item.agent_id}:{item.subtask_id}", item.agent_id, item.output, 1.0 if item.verified else 0.0) for item in subtask_gate.evidence)
-        uif_assessment = DomainAssessment(specialist_route.domain, str(results[-1].output), evidence=evidence, confidence=1.0, uncertainty=0.0, contradictions=(), risk_level="normal", strategy=specialist_route.strategy)
+        # A local structural gate proves result shape and identity, not semantic
+        # truth or calibrated probability. Keep this evidence uncalibrated and
+        # fail closed until an independent calibrated verifier supplies provenance.
+        evidence = tuple(Evidence(f"{item.agent_id}:{item.subtask_id}", item.agent_id, item.output, 0.0) for item in subtask_gate.evidence)
+        uif_assessment = DomainAssessment(specialist_route.domain, str(results[-1].output), evidence=evidence, confidence=0.0, uncertainty=1.0, contradictions=(), risk_level="normal", strategy=specialist_route.strategy)
         fabric_result = self.universal_intelligence.assess(routed_task, (uif_assessment,), budget=specialist_route.budget)
-        self.audit.record("universal_intelligence_assessed", task_id=routed_task.task_id, execution_id=routed_task.execution_id, domain=specialist_route.domain, evidence_coverage=fabric_result.evidence_coverage, commit_eligible=fabric_result.commit_eligible, verification_reason=fabric_result.verification.reason)
+        self.audit.record("universal_intelligence_assessed", task_id=routed_task.task_id, execution_id=routed_task.execution_id, domain=specialist_route.domain, evidence_coverage=fabric_result.evidence_coverage, evidence_provenance="structural_only_uncalibrated", commit_eligible=fabric_result.commit_eligible, verification_reason=fabric_result.verification.reason)
         if not fabric_result.commit_eligible:
             return self._reject("verification", routed_task, VerificationResult(False, "universal_intelligence", "fabric_commit_denied"), results=tuple(results), hypotheses=hypotheses, simulations=simulations, universal_intelligence=fabric_result, subtask_routes=subtask_routes, subtask_verification=subtask_gate)
         timeout = self._deadline_rejection(routed_task, "metacognition", deadline_check)
