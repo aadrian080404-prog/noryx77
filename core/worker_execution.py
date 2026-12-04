@@ -90,7 +90,7 @@ class WorkerExecutionEnvelope:
                 raise ValueError("provider_operation_id_too_long")
 
     def validate_runtime_bindings(
-        self, task, action, *, context_snapshot=None, capability_metadata=None,
+        self, task, action, *, principal_id, context_snapshot=None, capability_metadata=None,
         identity=None, identity_registry=None, recovery_epoch=None,
     ) -> None:
         """Revalidate supplied runtime evidence against this immutable envelope.
@@ -108,6 +108,10 @@ class WorkerExecutionEnvelope:
             raise ValueError("worker_task_invalid")
         if not isinstance(action, ActionSpec) or not action.is_well_formed():
             raise ValueError("worker_action_invalid")
+        if type(principal_id) is not str or not principal_id.strip():
+            raise ValueError("worker_principal_binding_required")
+        if principal_id != self.principal_id:
+            raise ValueError("worker_principal_identity_mismatch")
         if context_snapshot is not None:
             if context_snapshot_digest(context_snapshot) != self.interaction_context_digest:
                 raise ValueError("worker_context_digest_mismatch")
