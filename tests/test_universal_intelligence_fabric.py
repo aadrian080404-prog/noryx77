@@ -94,3 +94,24 @@ def test_fabric_rejects_untrusted_or_wrong_stage_verifier_result():
     )
     assert not result.commit_eligible
     assert result.verification.reason == "independent_semantic_verification_failed"
+
+
+
+def test_specialist_route_has_stable_semantic_route_id():
+    from core.universal_intelligence import SpecialistRoute
+
+    first = SpecialistRoute("software_engineering", "eurelian", "specialist", "rationale A")
+    same_route = SpecialistRoute("software_engineering", "eurelian", "specialist", "rationale B")
+    changed_route = SpecialistRoute("software_engineering", "apollonian", "specialist", "rationale A")
+
+    assert first.route_id == same_route.route_id
+    assert first.route_id != changed_route.route_id
+    assert len(first.route_id) == 64
+
+
+def test_malformed_specialist_route_cannot_be_identified():
+    import pytest
+    from core.universal_intelligence import SpecialistRoute
+
+    with pytest.raises(ValueError, match="invalid_specialist_route"):
+        _ = SpecialistRoute("", "eurelian", "specialist", "reason").route_id
