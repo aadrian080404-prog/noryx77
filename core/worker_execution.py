@@ -129,6 +129,13 @@ class WorkerExecutionEnvelope:
             if (
                 type(qualification_snapshot) is not SkillQualification
                 or qualification_registry is None
+                or type(qualification_snapshot.agent_id) is not str
+                or type(qualification_snapshot.skill_name) is not str
+                or type(qualification_snapshot.version) is not str
+                or type(qualification_snapshot.status) is not str
+                or type(qualification_snapshot.evidence_digest) is not str
+                or type(qualification_snapshot.revision) is not int
+                or qualification_snapshot.revision < 1
                 or qualification_snapshot.agent_id != self.agent_id
                 or qualification_snapshot.skill_name != self.required_skill
                 or qualification_snapshot.version != self.skill_version
@@ -143,6 +150,8 @@ class WorkerExecutionEnvelope:
                 )
             except Exception as exc:
                 raise ValueError("worker_qualification_registry_unavailable") from exc
+            if type(current_qualification) is not SkillQualification:
+                raise ValueError("worker_qualification_registry_unavailable")
             if current_qualification != qualification_snapshot:
                 raise ValueError("worker_qualification_changed")
         if capability_metadata is not None:
