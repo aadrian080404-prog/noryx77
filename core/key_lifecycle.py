@@ -38,10 +38,14 @@ class KeyLifecycle:
         self._history: dict[tuple[str, int], KeyRecord] = {}
         self._lock = RLock()
 
-    def register(self, key_id: str, *, version: int = 1) -> KeyRecord:
-        if not isinstance(key_id, str) or not key_id.strip():
+    @staticmethod
+    def _validate_key_id(key_id: str) -> None:
+        if type(key_id) is not str or not key_id.strip():
             raise ValueError("invalid_key_id")
-        if isinstance(version, bool) or not isinstance(version, int) or version < 1:
+
+    def register(self, key_id: str, *, version: int = 1) -> KeyRecord:
+        self._validate_key_id(key_id)
+        if type(version) is not int or version < 1:
             raise ValueError("invalid_key_version")
         with self._lock:
             if key_id in self._records:
@@ -52,6 +56,7 @@ class KeyLifecycle:
             return record
 
     def rotate(self, key_id: str) -> KeyRecord:
+        self._validate_key_id(key_id)
         with self._lock:
             current = self._records.get(key_id)
             if current is None:
@@ -68,6 +73,7 @@ class KeyLifecycle:
             return record
 
     def retire(self, key_id: str) -> KeyRecord:
+        self._validate_key_id(key_id)
         with self._lock:
             current = self._records.get(key_id)
             if current is None:
@@ -80,6 +86,7 @@ class KeyLifecycle:
             return record
 
     def revoke(self, key_id: str) -> KeyRecord:
+        self._validate_key_id(key_id)
         with self._lock:
             current = self._records.get(key_id)
             if current is None:
@@ -90,6 +97,7 @@ class KeyLifecycle:
             return record
 
     def require_active(self, key_id: str) -> KeyRecord:
+        self._validate_key_id(key_id)
         with self._lock:
             record = self._records.get(key_id)
             if record is None:
@@ -99,8 +107,7 @@ class KeyLifecycle:
             return record
 
     def get_version(self, key_id: str, version: int) -> KeyRecord:
-        if type(key_id) is not str or not key_id.strip():
-            raise ValueError("invalid_key_id")
+        self._validate_key_id(key_id)
         if type(version) is not int or version < 1:
             raise ValueError("invalid_key_version")
         with self._lock:
