@@ -103,13 +103,13 @@ class WorkerExecutionEnvelope:
         """
         from .contracts import ActionSpec, TaskSpec
         from .evidence_digest import action_spec_digest, context_snapshot_digest
-        from .identity import AgentIdentity
+        from .identity import AgentIdentity, IdentityRegistry
         from .universal_intelligence import SpecialistRoute
         from .skill_qualification import SkillQualification
 
-        if not isinstance(task, TaskSpec) or not task.is_well_formed():
+        if type(task) is not TaskSpec or not task.is_well_formed():
             raise ValueError("worker_task_invalid")
-        if not isinstance(action, ActionSpec) or not action.is_well_formed():
+        if type(action) is not ActionSpec or not action.is_well_formed():
             raise ValueError("worker_action_invalid")
         if type(principal_id) is not str or not principal_id.strip():
             raise ValueError("worker_principal_binding_required")
@@ -173,7 +173,7 @@ class WorkerExecutionEnvelope:
             if (
                 type(identity) is not AgentIdentity
                 or identity.agent_id != self.agent_id
-                or identity_registry is None
+                or type(identity_registry) is not IdentityRegistry
                 or not identity_registry.is_trusted(identity)
             ):
                 raise ValueError("worker_identity_not_trusted")
