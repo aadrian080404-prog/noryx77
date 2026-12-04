@@ -16,7 +16,7 @@ MAX_SIGNATURE_BYTES = 4096
 
 
 def _identity(value: str, field: str) -> str:
-    if not isinstance(value, str) or not value.strip() or len(value.encode("utf-8")) > 256:
+    if type(value) is not str or not value.strip() or len(value.encode("utf-8")) > 256:
         raise ValueError(f"invalid_{field}")
     return value
 
@@ -33,11 +33,11 @@ class NodeVote:
         _identity(self.node_id, "node_id")
         if isinstance(self.epoch, bool) or not isinstance(self.epoch, int) or self.epoch < 0:
             raise ValueError("invalid_membership_epoch")
-        if not isinstance(self.proposal_digest, str) or not _DIGEST.fullmatch(self.proposal_digest):
+        if type(self.proposal_digest) is not str or not _DIGEST.fullmatch(self.proposal_digest):
             raise ValueError("invalid_proposal_digest")
         if not isinstance(self.approved, bool):
             raise ValueError("invalid_vote_decision")
-        if not isinstance(self.signature, bytes) or not 1 <= len(self.signature) <= MAX_SIGNATURE_BYTES:
+        if type(self.signature) is not bytes or not 1 <= len(self.signature) <= MAX_SIGNATURE_BYTES:
             raise ValueError("invalid_vote_signature")
 
 
@@ -87,7 +87,7 @@ class FederationQuorum:
         proposal_digest: str,
         epoch: int,
     ) -> QuorumResult:
-        if not isinstance(proposal_digest, str) or not _DIGEST.fullmatch(proposal_digest):
+        if type(proposal_digest) is not str or not _DIGEST.fullmatch(proposal_digest):
             raise ValueError("invalid_proposal_digest")
         if isinstance(epoch, bool) or not isinstance(epoch, int) or epoch != self.epoch:
             raise PermissionError("membership_epoch_mismatch")
