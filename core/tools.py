@@ -27,30 +27,36 @@ class CapabilityRegistry:
         self, name, handler, *, risk_class="normal",
         version="1", effect_class="unknown",
     ):
-        if not isinstance(name, str) or not name.strip() or not callable(handler):
+        if type(name) is not str or not name.strip() or not callable(handler):
             raise ValueError("invalid_capability")
         if name in self._capabilities:
             raise ValueError("capability_already_registered")
-        if not isinstance(risk_class, str) or not risk_class.strip():
+        if type(risk_class) is not str or not risk_class.strip():
             raise ValueError("invalid_capability_risk")
         if (
-            not isinstance(version, str) or not version.strip()
+            type(version) is not str or not version.strip()
             or len(version.encode("utf-8")) > 64
         ):
             raise ValueError("invalid_capability_version")
-        if not isinstance(effect_class, str) or effect_class not in self.EFFECT_CLASSES:
+        if type(effect_class) is not str or effect_class not in self.EFFECT_CLASSES:
             raise ValueError("invalid_capability_effect_class")
         self._capabilities[name] = (handler, risk_class, version, effect_class)
 
     def resolve(self, name):
+        if type(name) is not str:
+            return None
         item = self._capabilities.get(name)
         return None if item is None else item[0]
 
     def risk(self, name):
+        if type(name) is not str:
+            return None
         item = self._capabilities.get(name)
         return None if item is None else item[1]
 
     def metadata(self, name):
+        if type(name) is not str:
+            return None
         item = self._capabilities.get(name)
         if item is None:
             return None
