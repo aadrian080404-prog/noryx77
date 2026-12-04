@@ -212,3 +212,11 @@ def test_gateway_rejects_hostile_principal_without_invoking_string_methods():
             authorize=lambda *_: True,
         )
     assert calls == []
+
+
+def test_gateway_rejects_derived_ledger_authority():
+    class ExtendedLedger(ProviderOperationLedger):
+        pass
+
+    with pytest.raises(TypeError, match="invalid_provider_operation_ledger"):
+        ProviderExecutionGateway(operation_ledger=ExtendedLedger.__new__(ExtendedLedger))
