@@ -29,6 +29,7 @@ from .security import SecurityBoundary
 from .state import NORYXState, StateStore
 from .state_journal import StateJournal
 from .verification import VerificationEngine
+from .skill_qualification import SkillQualificationRegistry
 
 
 class NORYXRuntime:
@@ -46,8 +47,12 @@ class NORYXRuntime:
         memory_store_key_id: str | None = None,
         model_fabric=None,
         user_understanding: UserUnderstandingEngine | None = None,
+        qualification_registry: SkillQualificationRegistry | None = None,
     ):
         self.limits = limits or RuntimeLimits()
+        if qualification_registry is not None and not isinstance(qualification_registry, SkillQualificationRegistry):
+            raise TypeError("invalid_skill_qualification_registry")
+        self.qualification_registry = qualification_registry
         self._model_fabric = model_fabric
         if user_understanding is not None and not isinstance(user_understanding, UserUnderstandingEngine):
             raise TypeError("invalid_user_understanding_engine")
@@ -112,6 +117,7 @@ class NORYXRuntime:
             limits=self.limits,
             memory=self.memory,
             recovery=self.recovery,
+            qualification_registry=self.qualification_registry,
         )
         self.capability_registry = self.hypersynth.tool_executor.capabilities
         self.tool_executor = self.hypersynth.tool_executor
