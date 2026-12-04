@@ -105,3 +105,45 @@ def test_federation_vote_requires_exact_bytes_signature():
 
     with pytest.raises(ValueError, match="invalid_vote_signature"):
         NodeVote("node-a", 1, "a" * 64, True, SignatureBytes(b"sig"))
+
+
+def test_federation_rejects_derived_vote_and_sequence_types():
+    class ExtendedVote(NodeVote):
+        pass
+
+    class ExtendedList(list):
+        pass
+
+    class ExtendedTuple(tuple):
+        pass
+
+    with pytest.raises(TypeError, match="node_vote_required"):
+        quorum().evaluate(
+            (ExtendedVote("node-a", 7, DIGEST, True, b"valid"),),
+            proposal_digest=DIGEST,
+            epoch=7,
+        )
+    with pytest.raises(TypeError, match="vote_sequence_required"):
+        quorum().evaluate(
+            ExtendedList((vote("node-a"),)),
+            proposal_digest=DIGEST,
+            epoch=7,
+        )
+    with pytest.raises(ValueError, match="three_or_more"):
+        FederationQuorum(
+            ExtendedTuple(("node-a", "node-b", "node-c")),
+            epoch=7,
+            verify_signature=lambda item: True,
+        )
+
+
+@pytest.mark.parametrize("epoch", [True, 7.0, -1])
+def test_federation_requires_exact_nonnegative_integer_epochs(epoch):
+    with pytest.raises(ValueError, match="invalid_membership_epoch"):
+        NodeVote("node-a", epoch, DIGEST, True, b"sig")
+    with pytest.raises(ValueError, match="invalid_membership_epoch"):
+        FederationQuorum(
+            ("node-a", "node-b", "node-c"),
+            epoch=epoch,
+            verify_signature=lambda item: True,
+        )
