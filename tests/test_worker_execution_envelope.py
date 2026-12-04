@@ -675,3 +675,49 @@ def test_canonical_worker_adapter_rejects_noncanonical_dispatch_identity_inputs(
         HostileAgent(), task, action, calls_used=0, execution_id="exec-1",
     )
     assert rejected_agent.verification.reason == "worker_agent_identity_required"
+
+
+def test_runtime_bindings_reject_derived_contracts_and_substituted_identity_registry():
+    from core.identity import AgentIdentityAuthority, IdentityRegistry
+
+    task, action = runtime_pair()
+    item = envelope()
+
+    class ExtendedTask(TaskSpec):
+        pass
+
+    class ExtendedAction(ActionSpec):
+        pass
+
+    class ForgedRegistry:
+        def is_trusted(self, identity):
+            return True
+
+    identity, _ = AgentIdentityAuthority.generate("agent-1")
+    registry = IdentityRegistry()
+    registry.register(identity)
+
+    derived_task = ExtendedTask(
+        task.task_id, task.task_type, task.objective, task.input,
+        task.constraints, task.verification_requirements, task.risk_class, task.execution_id,
+    )
+    with pytest.raises(ValueError, match="worker_task_invalid"):
+        item.validate_runtime_bindings(derived_task, action, principal_id="principal-1")
+
+    derived_action = ExtendedAction(
+        action.action_id, action.action_type, action.target, action.parameters,
+        action.risk_class, action.requires_authorization, action.execution_id,
+    )
+    with pytest.raises(ValueError, match="worker_action_invalid"):
+        item.validate_runtime_bindings(task, derived_action, principal_id="principal-1")
+
+    with pytest.raises(ValueError, match="worker_identity_not_trusted"):
+        item.validate_runtime_bindings(
+            task, action, principal_id="principal-1",
+            identity=identity, identity_registry=ForgedRegistry(),
+        )
+
+    item.validate_runtime_bindings(
+        task, action, principal_id="principal-1",
+        identity=identity, identity_registry=registry,
+    )
