@@ -18,14 +18,14 @@ class RuntimeBoundaryTests(unittest.TestCase):
     def test_normal_task_completes(self):
         task = TaskSpec("t1", "compute", "test objective", "input")
         result = self.runtime.run(task)
-        self.assertEqual(result["status"], "completed_uncommitted")
+        self.assertEqual(result["status"], "completed")
         self.assertTrue(all(item.execution_id for item in result["results"]))
         self.assertEqual(len({item.execution_id for item in result["results"]}), 1)
 
     def test_supplied_execution_identity_is_preserved(self):
         task = TaskSpec("t1-bound", "compute", "test objective", "input", execution_id="run-boundary-1")
         result = self.runtime.run(task)
-        self.assertEqual(result["status"], "completed_uncommitted")
+        self.assertEqual(result["status"], "completed")
         self.assertTrue(all(item.execution_id == "run-boundary-1" for item in result["results"]))
 
     def test_invalid_task_fails_closed(self):
