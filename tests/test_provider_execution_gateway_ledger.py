@@ -80,3 +80,83 @@ def test_gateway_ledger_marks_lost_provider_response_indeterminate(tmp_path):
     assert record.attempt_count == 1
     assert len(calls) == 1
     ledger.close()
+
+
+def test_reconciled_applied_operation_remains_fenced_against_replay(tmp_path):
+    ledger = ProviderOperationLedger(
+        str(tmp_path / "gateway-reconciled-applied.sqlite"),
+        authorize_reconciler=lambda actor, operation_id: actor == "independent-reviewer",
+    )
+    calls = []
+
+    def provider(payload):
+        calls.append(payload)
+        raise TimeoutError("response lost after dispatch")
+
+    gateway = ProviderExecutionGateway(operation_ledger=ledger)
+    gateway.register(Provider("primary", frozenset({"payment"}), provider))
+    with pytest.raises(ProviderOutcomeIndeterminate):
+        gateway.execute(
+            "payment", {"amount": 25}, principal_id="principal",
+            logical_target="merchant:2", authorize_capability="payment_execute",
+            authorize=lambda *_: True, operation_id="payment-applied-1",
+        )
+
+    reconciled = ledger.reconcile(
+        "payment-applied-1", actor_id="independent-reviewer",
+        outcome="applied", receipt_digest="a" * 64,
+    )
+    assert reconciled.status == "reconciled_applied"
+    assert reconciled.provider == "primary"
+    assert reconciled.reconciler_id == "independent-reviewer"
+
+    with pytest.raises(RuntimeError, match="provider_operation_state_conflict"):
+        gateway.execute(
+            "payment", {"amount": 25}, principal_id="principal",
+            logical_target="merchant:2", authorize_capability="payment_execute",
+            authorize=lambda *_: True, operation_id="payment-applied-1",
+        )
+    assert len(calls) == 1
+    ledger.close()
+
+
+def test_reconciled_not_applied_operation_can_resume_with_same_stable_id(tmp_path):
+    ledger = ProviderOperationLedger(
+        str(tmp_path / "gateway-reconciled-not-applied.sqlite"),
+        authorize_reconciler=lambda actor, operation_id: actor == "independent-reviewer",
+    )
+    calls = []
+
+    def provider(payload):
+        calls.append(payload)
+        if len(calls) == 1:
+            raise TimeoutError("response lost")
+        return {"settled": True}
+
+    gateway = ProviderExecutionGateway(operation_ledger=ledger)
+    gateway.register(Provider("primary", frozenset({"payment"}), provider))
+    with pytest.raises(ProviderOutcomeIndeterminate):
+        gateway.execute(
+            "payment", {"amount": 25}, principal_id="principal",
+            logical_target="merchant:2", authorize_capability="payment_execute",
+            authorize=lambda *_: True, operation_id="payment-not-applied-1",
+        )
+
+    reconciled = ledger.reconcile(
+        "payment-not-applied-1", actor_id="independent-reviewer",
+        outcome="not_applied", receipt_digest="b" * 64,
+    )
+    assert reconciled.status == "reconciled_not_applied"
+
+    result = gateway.execute(
+        "payment", {"amount": 25}, principal_id="principal",
+        logical_target="merchant:2", authorize_capability="payment_execute",
+        authorize=lambda *_: True, operation_id="payment-not-applied-1",
+    )
+    assert result.output == {"settled": True}
+    assert result.operation_id == "payment-not-applied-1"
+    assert ledger.get("payment-not-applied-1").status == "succeeded"
+    assert ledger.get("payment-not-applied-1").attempt_count == 2
+    assert len(calls) == 2
+    ledger.close()
+
