@@ -69,3 +69,20 @@ def test_action_spec_digest_rejects_custom_mapping_implementation():
     action = ActionSpec("act:1", "read", "target", MappingProxyType({"a": 1}), "normal", True, "exec-1")
     with pytest.raises(ValueError, match="action_spec_parameters_must_be_builtin_dict"):
         action_spec_digest(action)
+
+def test_context_snapshot_digest_rejects_subclasses():
+    class ExtendedSnapshot(ContextSnapshot):
+        pass
+
+    snapshot = ExtendedSnapshot("task-1", {}, (), 1)
+    with pytest.raises(ValueError, match="context_snapshot_required"):
+        context_snapshot_digest(snapshot)
+
+
+def test_action_spec_digest_rejects_subclasses():
+    class ExtendedAction(ActionSpec):
+        pass
+
+    action = ExtendedAction("act:1", "read", "target", {}, "normal", True, "exec-1")
+    with pytest.raises(ValueError, match="action_spec_invalid"):
+        action_spec_digest(action)
