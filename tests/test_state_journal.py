@@ -244,3 +244,17 @@ def test_state_journal_rejects_hostile_path_and_key_identifier_subclasses(tmp_pa
             cipher=cipher,
             key_id=HostileString("journal-key"),
         )
+
+
+@pytest.mark.parametrize("max_commits", [True, 1.0, 0, -1])
+def test_state_journal_rejects_noncanonical_capacity_values(tmp_path, max_commits):
+    with pytest.raises(ValueError, match="max_commits_must_be_positive"):
+        StateJournal(str(tmp_path / "invalid-capacity.db"), max_commits=max_commits)
+
+
+def test_state_journal_rejects_integer_subclass_capacity(tmp_path):
+    class ExtendedInt(int):
+        pass
+
+    with pytest.raises(ValueError, match="max_commits_must_be_positive"):
+        StateJournal(str(tmp_path / "derived-capacity.db"), max_commits=ExtendedInt(10))
