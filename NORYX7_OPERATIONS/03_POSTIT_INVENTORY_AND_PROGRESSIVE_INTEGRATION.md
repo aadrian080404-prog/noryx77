@@ -1052,3 +1052,11 @@ This pass traced the actual `Hypersynth.run()` allocation/execution path against
 - Code commits: `9e9b25aabad6a8cee5ab128f477de39e211f588a`, `168b546674908053e289b12e6fde82b497e530eb`, `75bf9f6ce43c7e97e4b8c9daeaec8bcab2e0003f`, `fd73717cc7e4f0a4d8765c4a9b33e8c96f2d78c1`.
 - Test commits: `b0eccaeb63acaced0efe9fa737070c8993ae54c2`, `3d5c6b16cbc38605f9c1b24b16f527291d2cc2b9`, `57366a8ac305fdf00748e2dfbf27669bcaedd38f`, `2b64b247bd959483a4a227af33ee4078a040e65d`.
 - All changes are local boundary hardening. They do not replace authenticated principal propagation, production independent verification, distributed recovery, OS egress enforcement, KMS/HSM, or financial finality.
+
+
+### FINCH event and calibration input boundary — W07
+
+- FINCH now requires exact built-in text and numeric representations for observation fields, event graph capacities, anomaly baseline, forecast horizon and forecast limit; derived observation objects are rejected by graph admission.
+- Added regression coverage for hostile text subclasses, integer/float subclasses, derived observations and derived forecast limits.
+- Code commit: `425e1eee9118dbdbf8be34247d3910d6787c9420`; test commit: `70471a8e1922be2d7ffb524772d77efd98becde2`.
+- This hardens local deterministic input handling only. It does not improve the statistical validity of FINCH forecasts, establish trusted holdout provenance, or make heuristic severity averages into calibrated probabilities.
