@@ -13,7 +13,7 @@ from .contracts import ActionSpec
 
 def context_snapshot_digest(snapshot: ContextSnapshot) -> str:
     """Digest a ContextSnapshot or fail closed on unsupported context values."""
-    if not isinstance(snapshot, ContextSnapshot):
+    if type(snapshot) is not ContextSnapshot:
         raise ValueError("context_snapshot_required")
     if not isinstance(snapshot.task_id, str) or not snapshot.task_id.strip():
         raise ValueError("context_snapshot_task_id_required")
@@ -37,7 +37,7 @@ def context_snapshot_digest(snapshot: ContextSnapshot) -> str:
 
 def action_spec_digest(action: ActionSpec) -> str:
     """Digest the complete action contract, including all parameters."""
-    if not isinstance(action, ActionSpec) or not action.is_well_formed():
+    if type(action) is not ActionSpec or not action.is_well_formed():
         raise ValueError("action_spec_invalid")
     # ActionSpec permits any Mapping by contract. This digest boundary accepts
     # only a built-in dict to avoid executing arbitrary Mapping implementations.
