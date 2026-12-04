@@ -438,3 +438,33 @@ def test_runtime_bindings_reject_identity_without_registry():
     identity = AgentIdentity("agent-1", b"\\x02" * 32)
     with pytest.raises(ValueError, match="worker_identity_not_trusted"):
         item.validate_runtime_bindings(task, action, identity=identity)
+
+
+def test_envelope_rejects_hostile_string_subclasses():
+    class HostileString(str):
+        def strip(self):
+            raise AssertionError("custom string method must not be called")
+
+    with pytest.raises(ValueError, match="task_id_required"):
+        envelope(task_id=HostileString("root-task-1"))
+
+
+def test_envelope_rejects_integer_subclasses_for_recovery_epoch():
+    class ExtendedInt(int):
+        pass
+
+    with pytest.raises(ValueError, match="invalid_recovery_epoch"):
+        envelope(recovery_epoch=ExtendedInt(3))
+
+
+def test_identity_binding_keeps_principal_and_agent_namespaces_distinct():
+    from core.identity import AgentIdentity, IdentityRegistry
+
+    task, action = runtime_pair()
+    identity = AgentIdentity("agent-1", b"\\x03" * 32)
+    registry = IdentityRegistry()
+    registry.register(identity)
+    item = envelope(agent_id="agent-1", principal_id="principal-1")
+    item.validate_runtime_bindings(
+        task, action, identity=identity, identity_registry=registry,
+    )
