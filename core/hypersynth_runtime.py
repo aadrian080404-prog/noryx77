@@ -164,12 +164,12 @@ class HypersynthRuntime:
                     result["verification"] = check
                     result["audit"] = self.audit.snapshot()
                     return result
-            if deadline_exceeded() and result.get("status") == "completed":
+            if deadline_exceeded() and result.get("status") in {"completed", "completed_uncommitted"}:
                 check = VerificationResult(False, "limits", "task_time_limit_exceeded")
                 self.audit.record("hypersynth_rejected", task_id=task_id, phase="verification", reason=check.reason)
                 return {"status":"rejected","phase":"verification","verification":check,"audit":self.audit.snapshot()}
             self.recovery.require_normal(expected_epoch=recovery_epoch)
-            if result.get("status") == "completed":
+            if result.get("status") in {"completed", "completed_uncommitted"}:
                 result_check = result.get("verification")
                 if (not isinstance(result_check, VerificationResult) or not result_check.is_well_formed() or not result_check.valid or result_check.stage != "hypersynth_result"):
                     check = VerificationResult(False, "runtime", "invalid_kernel_verification")
