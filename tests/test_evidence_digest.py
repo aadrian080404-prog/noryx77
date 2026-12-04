@@ -86,3 +86,22 @@ def test_action_spec_digest_rejects_subclasses():
     action = ExtendedAction("act:1", "read", "target", {}, "normal", True, "exec-1")
     with pytest.raises(ValueError, match="action_spec_invalid"):
         action_spec_digest(action)
+
+def test_action_spec_digest_rejects_string_subclasses_before_contract_methods():
+    class HostileString(str):
+        def strip(self):
+            raise AssertionError("custom string method must not be called")
+
+    action = ActionSpec(HostileString("act:1"), "read", "target", {}, "normal", True, "exec-1")
+    with pytest.raises(ValueError, match="action_spec_text_field_must_be_builtin_string"):
+        action_spec_digest(action)
+
+
+def test_context_snapshot_digest_rejects_string_subclasses():
+    class HostileString(str):
+        def strip(self):
+            raise AssertionError("custom string method must not be called")
+
+    snapshot = ContextSnapshot(HostileString("task-1"), {}, (), 1)
+    with pytest.raises(ValueError, match="context_snapshot_task_id_required"):
+        context_snapshot_digest(snapshot)
