@@ -84,3 +84,24 @@ def test_vote_batch_cannot_exceed_fixed_membership_size():
             proposal_digest=DIGEST,
             epoch=7,
         )
+
+
+
+def test_federation_vote_rejects_hostile_string_subclasses():
+    class HostileString(str):
+        def strip(self):
+            raise AssertionError("hostile strip must not execute")
+
+    digest = "a" * 64
+    with pytest.raises(ValueError, match="invalid_node_id"):
+        NodeVote(HostileString("node-a"), 1, digest, True, b"sig")
+    with pytest.raises(ValueError, match="invalid_proposal_digest"):
+        NodeVote("node-a", 1, HostileString(digest), True, b"sig")
+
+
+def test_federation_vote_requires_exact_bytes_signature():
+    class SignatureBytes(bytes):
+        pass
+
+    with pytest.raises(ValueError, match="invalid_vote_signature"):
+        NodeVote("node-a", 1, "a" * 64, True, SignatureBytes(b"sig"))
