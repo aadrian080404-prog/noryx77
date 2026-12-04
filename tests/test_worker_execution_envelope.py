@@ -1,0 +1,82 @@
+import dataclasses
+
+import pytest
+
+from core.worker_execution import WorkerExecutionEnvelope
+
+
+def envelope(**overrides):
+    values = {
+        "task_id": "task-1",
+        "execution_id": "exec-1",
+        "step_id": "step-1",
+        "principal_id": "principal-1",
+        "agent_id": "agent-1",
+        "required_skill": "research",
+        "skill_version": "2.1.0",
+        "qualification_revision": "revision-4",
+        "qualification_evidence_digest": "a" * 64,
+        "recovery_epoch": 3,
+        "uif_route_id": "route-1",
+        "interaction_context_digest": "b" * 64,
+        "action_spec_digest": "c" * 64,
+        "capability_id": "capability.search",
+        "capability_version": "1.0.0",
+        "effect_class": "pure",
+    }
+    values.update(overrides)
+    return WorkerExecutionEnvelope(**values)
+
+
+def test_envelope_is_frozen_and_slot_backed():
+    item = envelope()
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        item.agent_id = "agent-2"
+    assert not hasattr(item, "__dict__")
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "task_id", "execution_id", "step_id", "principal_id", "agent_id",
+        "required_skill", "skill_version", "qualification_revision",
+        "qualification_evidence_digest", "uif_route_id",
+        "interaction_context_digest", "action_spec_digest",
+        "capability_id", "capability_version",
+    ],
+)
+def test_required_bindings_reject_empty_values(field):
+    with pytest.raises(ValueError, match=f"{field}_required"):
+        envelope(**{field: "  "})
+
+
+@pytest.mark.parametrize("epoch", [-1, True, 1.5, "3"])
+def test_recovery_epoch_must_be_a_non_negative_integer(epoch):
+    with pytest.raises(ValueError, match="invalid_recovery_epoch"):
+        envelope(recovery_epoch=epoch)
+
+
+@pytest.mark.parametrize("effect_class", ["", "parallel", "safe", None])
+def test_effect_class_must_be_explicit(effect_class):
+    with pytest.raises(ValueError, match="invalid_effect_class"):
+        envelope(effect_class=effect_class)
+
+
+@pytest.mark.parametrize("effect_class", ["idempotent", "non_idempotent", "unknown"])
+def test_non_pure_effect_requires_stable_provider_operation_id(effect_class):
+    with pytest.raises(ValueError, match="provider_operation_id_required_for_effect"):
+        envelope(effect_class=effect_class)
+
+
+def test_non_pure_effect_accepts_stable_operation_id():
+    item = envelope(effect_class="idempotent", provider_operation_id="op-123")
+    assert item.provider_operation_id == "op-123"
+
+
+def test_pure_effect_does_not_need_provider_operation_id():
+    assert envelope().provider_operation_id is None
+
+
+def test_text_binding_length_is_bounded():
+    with pytest.raises(ValueError, match="agent_id_too_long"):
+        envelope(agent_id="x" * 257)
