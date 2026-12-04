@@ -4,7 +4,7 @@ from threading import RLock
 
 from .contracts import AgentResult, TaskSpec, VerificationResult
 from .supervisor import AgentDecision, AgentSupervisor
-from .skill_qualification import SkillQualificationRegistry
+from .skill_qualification import SkillQualification, SkillQualificationRegistry
 
 
 class OperationalAgentFabric:
@@ -74,6 +74,30 @@ class OperationalAgentFabric:
             self._next_by_skill[skill] = (start + 1) % len(eligible)
         return candidates
 
+    def qualification_snapshot(self, task: TaskSpec, agent_id: str) -> SkillQualification | None:
+        """Capture the exact approved qualification revision used for one dispatch."""
+        if self.qualification_registry is None:
+            return None
+        if not isinstance(task, TaskSpec) or not task.is_well_formed():
+            raise ValueError("invalid_qualification_context")
+        if type(agent_id) is not str or not agent_id.strip():
+            raise ValueError("invalid_qualification_agent")
+        version = self._required_skill_version(task)
+        record = self.qualification_registry.get(agent_id, task.task_type, version)
+        if record is None or record.status not in {"approved", "monitored"}:
+            raise PermissionError("agent_skill_not_qualified")
+        if (
+            record.agent_id != agent_id
+            or record.skill_name != task.task_type
+            or record.version != version
+            or type(record.revision) is not int
+            or record.revision < 1
+            or type(record.evidence_digest) is not str
+            or len(record.evidence_digest) != 64
+        ):
+            raise PermissionError("qualification_snapshot_invalid")
+        return record
+
     def select(self, task: TaskSpec, preferred=None):
         if self.qualification_registry is None:
             selected, decision = self.supervisor.select(task, preferred=preferred)
@@ -120,16 +144,28 @@ class OperationalAgentFabric:
     def admit(
         self, task: TaskSpec, result: AgentResult,
         *, selected_agent_id: str | None = None,
+        qualification_snapshot: SkillQualification | None = None,
     ) -> VerificationResult:
         if self.qualification_registry is not None:
             if not isinstance(task, TaskSpec) or not isinstance(result, AgentResult):
                 return VerificationResult(False, "agent_result", "invalid_qualification_context")
+            if type(qualification_snapshot) is not SkillQualification:
+                return VerificationResult(False, "agent_result", "qualification_snapshot_required")
             try:
                 skill_version = self._required_skill_version(task)
             except ValueError:
                 return VerificationResult(False, "agent_result", "invalid_required_skill_version")
-            if not self.qualification_registry.is_eligible(result.agent_id, task.task_type, skill_version):
+            if (
+                qualification_snapshot.agent_id != result.agent_id
+                or qualification_snapshot.skill_name != task.task_type
+                or qualification_snapshot.version != skill_version
+            ):
+                return VerificationResult(False, "agent_result", "qualification_snapshot_binding_mismatch")
+            current = self.qualification_registry.get(result.agent_id, task.task_type, skill_version)
+            if current is None or current.status not in {"approved", "monitored"}:
                 return VerificationResult(False, "agent_result", "agent_skill_qualification_revoked")
+            if current != qualification_snapshot:
+                return VerificationResult(False, "agent_result", "agent_skill_qualification_changed")
         check = self.supervisor.admit(task, result, selected_agent_id=selected_agent_id)
         if self.audit:
             self.audit.record(
@@ -147,10 +183,16 @@ class OperationalAgentFabric:
         if not decision.accepted or selected is None:
             return None, VerificationResult(False, "allocation", decision.reason)
         try:
+            qualification_snapshot = self.qualification_snapshot(task, selected.agent_id)
             result = selected.run(task)
+        except PermissionError as exc:
+            return None, VerificationResult(False, "allocation", str(exc).strip() or "qualification_denied")
         except Exception:
             return None, VerificationResult(False, "execution", "agent_execution_failure")
-        admission = self.admit(task, result, selected_agent_id=selected.agent_id)
+        admission = self.admit(
+            task, result, selected_agent_id=selected.agent_id,
+            qualification_snapshot=qualification_snapshot,
+        )
         return result, admission
 
     def status(self) -> dict[str, object]:
