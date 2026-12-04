@@ -37,7 +37,7 @@ def context_snapshot_digest(snapshot: ContextSnapshot) -> str:
 
 def action_spec_digest(action: ActionSpec) -> str:
     """Digest the complete action contract, including all parameters."""
-    if type(action) is not ActionSpec or not action.is_well_formed():
+    if type(action) is not ActionSpec:
         raise ValueError("action_spec_invalid")
     for field_name in ("action_id", "action_type", "target", "risk_class", "execution_id"):
         if type(getattr(action, field_name)) is not str:
@@ -48,6 +48,8 @@ def action_spec_digest(action: ActionSpec) -> str:
     # only a built-in dict to avoid executing arbitrary Mapping implementations.
     if type(action.parameters) is not dict:
         raise ValueError("action_spec_parameters_must_be_builtin_dict")
+    if not action.is_well_formed():
+        raise ValueError("action_spec_invalid")
 
     return canonical_sha256({
         "schema": "noryx7.action-spec.v1",
