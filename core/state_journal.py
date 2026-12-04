@@ -18,6 +18,7 @@ from typing import Any
 
 from .state import NORYXState, StateCommit
 from .crypto import AuthenticatedCipher, EncryptedEnvelope
+from .canonical_digest import canonical_json_bytes
 
 
 class StateJournal:
@@ -65,7 +66,7 @@ class StateJournal:
             "principal_id": commit.principal_id,
             "principal_key_fingerprint": commit.principal_key_fingerprint,
         }
-        return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        return canonical_json_bytes(payload).decode("utf-8")
 
     @classmethod
     def _digest(cls, commit: StateCommit) -> str:
@@ -90,10 +91,7 @@ class StateJournal:
         )
 
     def _serialize_state(self, commit: StateCommit) -> str:
-        plaintext = json.dumps(
-            asdict(commit.state), ensure_ascii=False,
-            sort_keys=True, separators=(",", ":"),
-        ).encode("utf-8")
+        plaintext = canonical_json_bytes(asdict(commit.state))
         if self._cipher is None:
             return plaintext.decode("utf-8")
         aad = self._state_aad(
