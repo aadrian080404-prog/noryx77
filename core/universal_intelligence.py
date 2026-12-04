@@ -64,10 +64,10 @@ class SpecialistRoute:
 
     def is_well_formed(self) -> bool:
         return (
-            isinstance(self.domain, str) and bool(self.domain.strip())
-            and isinstance(self.strategy, str) and bool(self.strategy.strip())
-            and isinstance(self.budget, str) and bool(self.budget.strip())
-            and isinstance(self.rationale, str) and bool(self.rationale.strip())
+            type(self.domain) is str and bool(self.domain.strip())
+            and type(self.strategy) is str and bool(self.strategy.strip())
+            and type(self.budget) is str and bool(self.budget.strip())
+            and type(self.rationale) is str and bool(self.rationale.strip())
         )
 
     @property
