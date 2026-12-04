@@ -2,7 +2,7 @@ import dataclasses
 
 import pytest
 
-from core.contracts import ActionSpec, TaskSpec
+from core.contracts import ActionSpec, AgentResult, TaskSpec, VerificationResult
 from core.worker_execution import WorkerExecutionEnvelope
 
 
@@ -277,9 +277,9 @@ def test_canonical_worker_adapter_uses_tool_executor_capability_path():
         (None, "worker_result_malformed"),
         ("untyped-output", "worker_result_malformed"),
         (
-            __import__("core.contracts", fromlist=["AgentResult", "VerificationResult"]).AgentResult(
+            AgentResult(
                 "other-agent", "step-1", "completed", "ok",
-                __import__("core.contracts", fromlist=["VerificationResult"]).VerificationResult(
+                VerificationResult(
                     True, "agent_result", "verified"
                 ),
                 "exec-1",
@@ -287,9 +287,9 @@ def test_canonical_worker_adapter_uses_tool_executor_capability_path():
             "worker_result_agent_mismatch",
         ),
         (
-            __import__("core.contracts", fromlist=["AgentResult", "VerificationResult"]).AgentResult(
+            AgentResult(
                 "agent-1", "other-step", "completed", "ok",
-                __import__("core.contracts", fromlist=["VerificationResult"]).VerificationResult(
+                VerificationResult(
                     True, "agent_result", "verified"
                 ),
                 "exec-1",
@@ -297,9 +297,9 @@ def test_canonical_worker_adapter_uses_tool_executor_capability_path():
             "worker_result_task_mismatch",
         ),
         (
-            __import__("core.contracts", fromlist=["AgentResult", "VerificationResult"]).AgentResult(
+            AgentResult(
                 "agent-1", "step-1", "completed", "ok",
-                __import__("core.contracts", fromlist=["VerificationResult"]).VerificationResult(
+                VerificationResult(
                     True, "agent_result", "verified"
                 ),
                 "other-exec",
@@ -307,9 +307,9 @@ def test_canonical_worker_adapter_uses_tool_executor_capability_path():
             "worker_result_execution_mismatch",
         ),
         (
-            __import__("core.contracts", fromlist=["AgentResult", "VerificationResult"]).AgentResult(
+            AgentResult(
                 "agent-1", "step-1", "failed", "ok",
-                __import__("core.contracts", fromlist=["VerificationResult"]).VerificationResult(
+                VerificationResult(
                     True, "agent_result", "verified"
                 ),
                 "exec-1",
@@ -317,15 +317,15 @@ def test_canonical_worker_adapter_uses_tool_executor_capability_path():
             "worker_result_not_completed",
         ),
         (
-            __import__("core.contracts", fromlist=["AgentResult", "VerificationResult"]).AgentResult(
+            AgentResult(
                 "agent-1", "step-1", "completed", "ok", None, "exec-1"
             ),
             "worker_result_verification_invalid",
         ),
         (
-            __import__("core.contracts", fromlist=["AgentResult", "VerificationResult"]).AgentResult(
+            AgentResult(
                 "agent-1", "step-1", "completed", "ok",
-                __import__("core.contracts", fromlist=["VerificationResult"]).VerificationResult(
+                VerificationResult(
                     True, "tool", "verified"
                 ),
                 "exec-1",
