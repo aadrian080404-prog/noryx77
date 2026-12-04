@@ -56,8 +56,8 @@ def test_recovery_epoch_must_be_a_non_negative_integer(epoch):
         envelope(recovery_epoch=epoch)
 
 
-@pytest.mark.parametrize("effect_class", ["", "parallel", "safe", None])
-def test_effect_class_must_be_explicit(effect_class):
+@pytest.mark.parametrize("effect_class", ["", "parallel", "safe", None, [], {}])
+def test_effect_class_must_be_explicit_and_typed(effect_class):
     with pytest.raises(ValueError, match="invalid_effect_class"):
         envelope(effect_class=effect_class)
 
@@ -80,3 +80,9 @@ def test_pure_effect_does_not_need_provider_operation_id():
 def test_text_binding_length_is_bounded():
     with pytest.raises(ValueError, match="agent_id_too_long"):
         envelope(agent_id="x" * 257)
+
+
+@pytest.mark.parametrize("operation_id", ["", " ", 42, []])
+def test_optional_pure_operation_id_must_be_valid_when_supplied(operation_id):
+    with pytest.raises(ValueError, match="invalid_provider_operation_id"):
+        envelope(provider_operation_id=operation_id)
