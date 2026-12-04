@@ -156,8 +156,9 @@ class AgentIdentityAuthority:
     def verify(attestation: AgentAttestation, registry: IdentityRegistry | None = None) -> bool:
         if type(attestation) is not AgentAttestation or not attestation.is_well_formed():
             return False
-        if registry is not None and not registry.is_trusted(attestation.identity):
-            return False
+        if registry is not None:
+            if type(registry) is not IdentityRegistry or not registry.is_trusted(attestation.identity):
+                return False
         try:
             Ed25519PublicKey.from_public_bytes(attestation.identity.public_key).verify(
                 attestation.signature,
@@ -171,4 +172,6 @@ class AgentIdentityAuthority:
     def verify_identity(identity: AgentIdentity, registry: IdentityRegistry | None = None) -> bool:
         if type(identity) is not AgentIdentity or not identity.is_well_formed():
             return False
-        return registry is None or registry.is_trusted(identity)
+        if registry is None:
+            return True
+        return type(registry) is IdentityRegistry and registry.is_trusted(identity)
