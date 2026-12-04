@@ -202,5 +202,18 @@ class AgentIdentityTests(unittest.TestCase):
         self.assertFalse(AgentIdentityAuthority.verify(forged, registry))
 
 
+    def test_identity_verification_rejects_substituted_registry(self):
+        identity, private_key = AgentIdentityAuthority.generate("agent-a")
+        attestation = AgentIdentityAuthority.sign(identity, private_key, b"boot-state:v1")
+
+        class ForgedRegistry:
+            def is_trusted(self, candidate):
+                return True
+
+        forged_registry = ForgedRegistry()
+        self.assertFalse(AgentIdentityAuthority.verify(attestation, forged_registry))
+        self.assertFalse(AgentIdentityAuthority.verify_identity(identity, forged_registry))
+
+
 if __name__ == "__main__":
     unittest.main()
