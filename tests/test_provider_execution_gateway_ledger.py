@@ -160,3 +160,54 @@ def test_reconciled_not_applied_operation_can_resume_with_same_stable_id(tmp_pat
     assert len(calls) == 2
     ledger.close()
 
+
+
+@pytest.mark.parametrize(
+    "field,value,reason",
+    [
+        ("principal_id", None, "provider_principal_required"),
+        ("capability", "", "provider_capability_required"),
+        ("logical_target", "", "provider_logical_target_required"),
+        ("authorize_capability", "", "provider_authorize_capability_required"),
+        ("operation_id", 7, "invalid_provider_operation_id"),
+    ],
+)
+def test_gateway_rejects_malformed_dispatch_identity_before_provider_call(
+    field, value, reason,
+):
+    class HostileString(str):
+        def strip(self, *args, **kwargs):
+            raise AssertionError("untrusted_string_method_called")
+
+    calls = []
+    gateway = ProviderExecutionGateway()
+    gateway.register(Provider("primary", frozenset({"chat"}), lambda p: calls.append(p)))
+    values = {
+        "capability": "chat",
+        "principal_id": "principal",
+        "logical_target": "provider:chat",
+        "authorize_capability": "provider_execute",
+        "authorize": lambda *_: True,
+        "operation_id": "operation-1",
+    }
+    values[field] = value
+    with pytest.raises((ValueError, PermissionError), match=reason):
+        gateway.execute(**values)
+    assert calls == []
+
+
+def test_gateway_rejects_hostile_principal_without_invoking_string_methods():
+    class HostileString(str):
+        def strip(self, *args, **kwargs):
+            raise AssertionError("untrusted_string_method_called")
+
+    calls = []
+    gateway = ProviderExecutionGateway()
+    gateway.register(Provider("primary", frozenset({"chat"}), lambda p: calls.append(p)))
+    with pytest.raises(PermissionError, match="provider_principal_required"):
+        gateway.execute(
+            "chat", {}, principal_id=HostileString("principal"),
+            logical_target="provider:chat", authorize_capability="provider_execute",
+            authorize=lambda *_: True,
+        )
+    assert calls == []
