@@ -27,7 +27,7 @@ class StateJournal:
     SCHEMA_VERSION = 1
 
     def __init__(self, path: str, *, max_commits: int = 10_000, cipher: AuthenticatedCipher | None = None, key_id: str | None = None) -> None:
-        if not isinstance(path, str) or not path.strip():
+        if type(path) is not str or not path.strip():
             raise ValueError("journal_path_required")
         if isinstance(max_commits, bool) or not isinstance(max_commits, int) or max_commits < 1:
             raise ValueError("max_commits_must_be_positive")
@@ -35,7 +35,7 @@ class StateJournal:
             raise ValueError("state_journal_cipher_and_key_id_required_together")
         if cipher is not None and not isinstance(cipher, AuthenticatedCipher):
             raise TypeError("invalid_state_journal_cipher")
-        if key_id is not None and (not isinstance(key_id, str) or not key_id.strip()):
+        if key_id is not None and (type(key_id) is not str or not key_id.strip()):
             raise ValueError("invalid_state_journal_key_id")
         self.path = path
         self.max_commits = max_commits
