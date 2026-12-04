@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 from .contracts import TaskSpec, VerificationResult
+from .canonical_digest import canonical_sha256
 
 
 @dataclass(frozen=True)
@@ -68,6 +69,18 @@ class SpecialistRoute:
             and isinstance(self.budget, str) and bool(self.budget.strip())
             and isinstance(self.rationale, str) and bool(self.rationale.strip())
         )
+
+    @property
+    def route_id(self) -> str:
+        """Stable digest of routing semantics, excluding explanatory rationale."""
+        if not self.is_well_formed():
+            raise ValueError("invalid_specialist_route")
+        return canonical_sha256({
+            "schema": "noryx7/specialist-route/v1",
+            "domain": self.domain,
+            "strategy": self.strategy,
+            "budget": self.budget,
+        })
 
 
 @dataclass(frozen=True)
