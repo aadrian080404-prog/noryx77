@@ -32,8 +32,14 @@ def envelope(**overrides):
 def runtime_pair():
     task = TaskSpec("step-1", "research", "find evidence", {"q": "x"},
                     risk_class="normal", execution_id="exec-1")
-    action = ActionSpec("act:step-1", "search", target="find evidence",
-                        risk_class="normal", execution_id="exec-1")
+    action = ActionSpec(
+        "act:step-1", "search", target="find evidence",
+        parameters={
+            "task_id": "step-1", "task_type": "research",
+            "risk_class": "normal", "execution_id": "exec-1",
+        },
+        risk_class="normal", execution_id="exec-1",
+    )
     return task, action
 
 
@@ -91,6 +97,16 @@ def test_text_binding_length_is_bounded():
         envelope(agent_id="x" * 257)
 
 
+@pytest.mark.parametrize(
+    "field",
+    ["qualification_evidence_digest", "interaction_context_digest", "action_spec_digest"],
+)
+@pytest.mark.parametrize("digest", ["", "abc", "g" * 64, "A" * 64, "f" * 63])
+def test_evidence_and_binding_digests_must_be_sha256_hex(field, digest):
+    with pytest.raises(ValueError, match=f"{field}_invalid_digest"):
+        envelope(**{field: digest})
+
+
 @pytest.mark.parametrize("operation_id", ["", " ", 42, []])
 def test_optional_pure_operation_id_must_be_valid_when_supplied(operation_id):
     with pytest.raises(ValueError, match="invalid_provider_operation_id"):
@@ -115,6 +131,16 @@ def test_runtime_bindings_accept_exact_task_and_action_identity():
          ActionSpec("act:other", "search", execution_id="exec-1"), "worker_action_identity_mismatch"),
         (TaskSpec("step-1", "research", "find evidence", {}, execution_id="exec-1"),
          ActionSpec("act:step-1", "write", execution_id="exec-1"), "worker_capability_mismatch"),
+        (TaskSpec("step-1", "research", "find evidence", {}, execution_id="exec-1"),
+         ActionSpec("act:step-1", "search", target="different", parameters={
+             "task_id": "step-1", "task_type": "research",
+             "risk_class": "normal", "execution_id": "exec-1",
+         }, execution_id="exec-1"), "worker_action_target_mismatch"),
+        (TaskSpec("step-1", "research", "find evidence", {}, execution_id="exec-1"),
+         ActionSpec("act:step-1", "search", target="find evidence", parameters={
+             "task_id": "other", "task_type": "research",
+             "risk_class": "normal", "execution_id": "exec-1",
+         }, execution_id="exec-1"), "worker_action_task_binding_mismatch"),
     ],
 )
 def test_runtime_bindings_reject_identity_and_capability_mismatches(task, action, reason):
