@@ -4,7 +4,7 @@ from dataclasses import replace
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from .identity import AgentIdentityAuthority, IdentityRegistry
+from .identity import AgentIdentity, AgentAttestation, AgentIdentityAuthority, IdentityRegistry
 
 
 class AgentIdentityTests(unittest.TestCase):
@@ -151,6 +151,55 @@ class AgentIdentityTests(unittest.TestCase):
 
         forged = ExtendedAttestation(attestation.identity, attestation.statement, attestation.signature)
         self.assertFalse(AgentIdentityAuthority.verify(forged))
+
+
+    def test_identity_registry_rejects_derived_identity_types(self):
+        identity, _ = AgentIdentityAuthority.generate("agent-a")
+
+        class ExtendedIdentity(AgentIdentity):
+            pass
+
+        derived = ExtendedIdentity(identity.agent_id, identity.public_key, identity.version)
+        registry = IdentityRegistry()
+        with self.assertRaisesRegex(ValueError, "invalid_agent_identity"):
+            registry.register(derived)
+        self.assertFalse(registry.is_trusted(derived))
+        self.assertFalse(AgentIdentityAuthority.verify_identity(derived))
+
+    def test_identity_registry_revoke_rejects_hostile_string_subclass(self):
+        class HostileString(str):
+            def strip(self, *args, **kwargs):
+                raise AssertionError("untrusted_string_method_called")
+
+        registry = IdentityRegistry()
+        with self.assertRaisesRegex(ValueError, "invalid_agent_id"):
+            registry.revoke(HostileString("agent-a"))
+
+    def test_identity_authority_rejects_hostile_input_subclasses(self):
+        class HostileString(str):
+            def strip(self, *args, **kwargs):
+                raise AssertionError("untrusted_string_method_called")
+
+        class HostileBytes(bytes):
+            pass
+
+        with self.assertRaisesRegex(ValueError, "invalid_agent_id"):
+            AgentIdentityAuthority.generate(HostileString("agent-a"))
+
+        identity, private_key = AgentIdentityAuthority.generate("agent-a")
+        with self.assertRaisesRegex(TypeError, "statement_must_be_exact_bytes"):
+            AgentIdentityAuthority.sign(identity, private_key, HostileBytes(b"statement"))
+
+    def test_identity_registry_rejects_extended_attestation_identity(self):
+        identity, private_key = AgentIdentityAuthority.generate("agent-a")
+        registry = IdentityRegistry()
+        attestation = AgentIdentityAuthority.sign(identity, private_key, b"boot-state:v1")
+        registry.register(identity)
+        class ExtendedIdentity(AgentIdentity):
+            pass
+        extended = ExtendedIdentity(identity.agent_id, identity.public_key, identity.version)
+        forged = AgentAttestation(extended, attestation.statement, attestation.signature)
+        self.assertFalse(AgentIdentityAuthority.verify(forged, registry))
 
 
 if __name__ == "__main__":
