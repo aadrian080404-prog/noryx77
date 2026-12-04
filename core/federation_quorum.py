@@ -31,11 +31,11 @@ class NodeVote:
 
     def __post_init__(self) -> None:
         _identity(self.node_id, "node_id")
-        if isinstance(self.epoch, bool) or not isinstance(self.epoch, int) or self.epoch < 0:
+        if type(self.epoch) is not int or self.epoch < 0:
             raise ValueError("invalid_membership_epoch")
         if type(self.proposal_digest) is not str or not _DIGEST.fullmatch(self.proposal_digest):
             raise ValueError("invalid_proposal_digest")
-        if not isinstance(self.approved, bool):
+        if type(self.approved) is not bool:
             raise ValueError("invalid_vote_decision")
         if type(self.signature) is not bytes or not 1 <= len(self.signature) <= MAX_SIGNATURE_BYTES:
             raise ValueError("invalid_vote_signature")
@@ -62,12 +62,12 @@ class FederationQuorum:
         epoch: int,
         verify_signature: Callable[[NodeVote], bool],
     ) -> None:
-        if not isinstance(members, (tuple, list)) or not 3 <= len(members) <= MAX_MEMBERS:
+        if type(members) not in (tuple, list) or not 3 <= len(members) <= MAX_MEMBERS:
             raise ValueError("federation_requires_three_or_more_members")
         normalized = tuple(_identity(member, "member_id") for member in members)
         if len(set(normalized)) != len(normalized):
             raise ValueError("duplicate_federation_member")
-        if isinstance(epoch, bool) or not isinstance(epoch, int) or epoch < 0:
+        if type(epoch) is not int or epoch < 0:
             raise ValueError("invalid_membership_epoch")
         if not callable(verify_signature):
             raise TypeError("vote_signature_verifier_required")
@@ -89,9 +89,9 @@ class FederationQuorum:
     ) -> QuorumResult:
         if type(proposal_digest) is not str or not _DIGEST.fullmatch(proposal_digest):
             raise ValueError("invalid_proposal_digest")
-        if isinstance(epoch, bool) or not isinstance(epoch, int) or epoch != self.epoch:
+        if type(epoch) is not int or epoch != self.epoch:
             raise PermissionError("membership_epoch_mismatch")
-        if not isinstance(votes, (tuple, list)):
+        if type(votes) not in (tuple, list):
             raise TypeError("vote_sequence_required")
         if len(votes) > len(self._members):
             raise ValueError("vote_count_exceeds_membership")
@@ -100,7 +100,7 @@ class FederationQuorum:
         approvals: list[str] = []
         rejections: list[str] = []
         for vote in votes:
-            if not isinstance(vote, NodeVote):
+            if type(vote) is not NodeVote:
                 raise TypeError("node_vote_required")
             if vote.node_id not in self._members:
                 raise PermissionError("vote_from_nonmember")
