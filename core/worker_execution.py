@@ -92,6 +92,7 @@ class WorkerExecutionEnvelope:
     def validate_runtime_bindings(
         self, task, action, *, principal_id, context_snapshot=None, capability_metadata=None,
         identity=None, identity_registry=None, recovery_epoch=None,
+        specialist_route=None, qualification_snapshot=None, qualification_registry=None,
     ) -> None:
         """Revalidate supplied runtime evidence against this immutable envelope.
 
@@ -103,6 +104,8 @@ class WorkerExecutionEnvelope:
         from .contracts import ActionSpec, TaskSpec
         from .evidence_digest import action_spec_digest, context_snapshot_digest
         from .identity import AgentIdentity
+        from .universal_intelligence import SpecialistRoute
+        from .skill_qualification import SkillQualification
 
         if not isinstance(task, TaskSpec) or not task.is_well_formed():
             raise ValueError("worker_task_invalid")
@@ -115,6 +118,33 @@ class WorkerExecutionEnvelope:
         if context_snapshot is not None:
             if context_snapshot_digest(context_snapshot) != self.interaction_context_digest:
                 raise ValueError("worker_context_digest_mismatch")
+        if specialist_route is not None:
+            if (
+                type(specialist_route) is not SpecialistRoute
+                or not specialist_route.is_well_formed()
+                or specialist_route.route_id != self.uif_route_id
+            ):
+                raise ValueError("worker_uif_route_mismatch")
+        if qualification_snapshot is not None or qualification_registry is not None:
+            if (
+                type(qualification_snapshot) is not SkillQualification
+                or qualification_registry is None
+                or qualification_snapshot.agent_id != self.agent_id
+                or qualification_snapshot.skill_name != self.required_skill
+                or qualification_snapshot.version != self.skill_version
+                or str(qualification_snapshot.revision) != self.qualification_revision
+                or qualification_snapshot.evidence_digest != self.qualification_evidence_digest
+                or qualification_snapshot.status not in {"approved", "monitored"}
+            ):
+                raise ValueError("worker_qualification_snapshot_mismatch")
+            try:
+                current_qualification = qualification_registry.get(
+                    self.agent_id, self.required_skill, self.skill_version,
+                )
+            except Exception as exc:
+                raise ValueError("worker_qualification_registry_unavailable") from exc
+            if current_qualification != qualification_snapshot:
+                raise ValueError("worker_qualification_changed")
         if capability_metadata is not None:
             if (
                 getattr(capability_metadata, "name", None) != self.capability_id
