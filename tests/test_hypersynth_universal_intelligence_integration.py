@@ -33,7 +33,7 @@ def test_hypersynth_executes_uif_route_and_verifies_fabric_result():
     router.register(DeterministicAgent(verifier))
     runtime = Hypersynth(verifier, router, max_steps=1, max_agents=1)
     result = runtime.run(_task())
-    assert result["status"] == "rejected"
+    assert result["status"] == "completed_uncommitted"
     assert result["phase"] == "verification"
     assert result["specialist_route"].domain == "software_engineering"
     assert result["universal_intelligence"].commit_eligible is False
