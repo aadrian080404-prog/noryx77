@@ -155,11 +155,18 @@ class WorkerExecutionEnvelope:
             if current_qualification != qualification_snapshot:
                 raise ValueError("worker_qualification_changed")
         if capability_metadata is not None:
+            from .tools import CapabilityMetadata
+
             if (
-                getattr(capability_metadata, "name", None) != self.capability_id
-                or getattr(capability_metadata, "version", None) != self.capability_version
-                or getattr(capability_metadata, "effect_class", None) != self.effect_class
-                or getattr(capability_metadata, "risk_class", None) != action.risk_class
+                type(capability_metadata) is not CapabilityMetadata
+                or type(capability_metadata.name) is not str
+                or type(capability_metadata.version) is not str
+                or type(capability_metadata.effect_class) is not str
+                or type(capability_metadata.risk_class) is not str
+                or capability_metadata.name != self.capability_id
+                or capability_metadata.version != self.capability_version
+                or capability_metadata.effect_class != self.effect_class
+                or capability_metadata.risk_class != action.risk_class
             ):
                 raise ValueError("worker_capability_metadata_mismatch")
         if identity is not None or identity_registry is not None:
