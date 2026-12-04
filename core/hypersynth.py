@@ -20,6 +20,7 @@ from .recovery import RecoveryController
 from .subtask_uif import SubtaskUIFRouter
 from .subtask_verification import verify_subtasks
 from .universal_intelligence import DomainAssessment, Evidence, UniversalIntelligenceFabric
+from .worker_execution import CanonicalWorkerAdapter
 
 
 @dataclass(frozen=True)
@@ -60,6 +61,7 @@ class Hypersynth:
         self.metacognition = metacognition or MetacognitionEngine()
         self.recovery = recovery
         self.tool_executor = tool_executor
+        self.worker_adapter = CanonicalWorkerAdapter(self.action_gate, tool_executor=tool_executor, recovery=recovery)
         self.universal_intelligence = universal_intelligence or UniversalIntelligenceFabric()
         if not isinstance(self.universal_intelligence, UniversalIntelligenceFabric): raise TypeError("invalid_universal_intelligence_fabric")
         self.subtask_uif_router = subtask_uif_router or SubtaskUIFRouter(self.universal_intelligence)
@@ -237,32 +239,18 @@ class Hypersynth:
             timeout = self._deadline_rejection(routed_task, "execution", deadline_check)
             if timeout: return dict(timeout, results=tuple(results))
             action = ActionSpec("act:" + child.task_id, step.action_type, target=step.objective, parameters={"input": routed_task.input, "constraints": dict(child.constraints), "task_id": child.task_id, "task_type": child.task_type, "verification_requirements": tuple(child.verification_requirements), "risk_class": child.risk_class, "execution_id": routed_task.execution_id}, risk_class=step.risk_class, execution_id=routed_task.execution_id)
-            try:
-                capability = self.tool_executor is not None and self.tool_executor.capabilities.resolve(step.action_type) is not None
-                if capability:
-                    operation = lambda: self.tool_executor.execute(action, calls_used=index, execution_id=routed_task.execution_id, principal=getattr(agent, "identity", None))
-                    if self.recovery is not None:
-                        def guarded(): return operation()
-                        capability_result = self.recovery.run_if_normal(guarded, expected_epoch=recovery_epoch)
-                    else: capability_result = operation()
-                    capability_output, capability_check = capability_result
-                    if not capability_check.valid: return self._reject("execution", routed_task, capability_check, results=tuple(results))
-                    result = AgentResult(agent.agent_id, child.task_id, "completed", capability_output, VerificationResult(True, "agent_result", "capability_result_verified"), routed_task.execution_id)
-                else:
-                    run_parameters = inspect.signature(agent.run).parameters
-                    accepts_context = "interaction_context" in run_parameters or any(parameter.kind is inspect.Parameter.VAR_KEYWORD for parameter in run_parameters.values())
-                    if interaction_context is not None and accepts_context:
-                        operation = lambda: self.action_gate.authorize_and_execute(action, lambda: agent.run(child, interaction_context=interaction_context), calls_used=index, execution_id=routed_task.execution_id)
-                    else:
-                        operation = lambda: self.action_gate.authorize_and_execute(action, lambda: agent.run(child), calls_used=index, execution_id=routed_task.execution_id)
-                    if self.recovery is not None: decision, result = self.recovery.run_if_normal(operation, expected_epoch=recovery_epoch)
-                    else: decision, result = operation()
-                    if not decision.allowed:
-                        check = decision.verification
-                        if check.reason == "execution_failure": check = VerificationResult(False, "execution", "execution_failure")
-                        return self._reject("execution", routed_task, check, results=tuple(results))
-            except Exception:
-                return self._reject("execution", routed_task, VerificationResult(False, "execution", "agent_execution_failure"), results=tuple(results))
+            execution = self.worker_adapter.execute(
+                agent, child, action,
+                calls_used=index,
+                execution_id=routed_task.execution_id,
+                recovery_epoch=recovery_epoch,
+                interaction_context=interaction_context,
+            )
+            result = execution.result
+            if not execution.verification.valid:
+                return self._reject("execution", routed_task, execution.verification, results=tuple(results))
+            if result is None:
+                return self._reject("execution", routed_task, VerificationResult(False, "execution", "worker_result_missing"), results=tuple(results))
             timeout = self._deadline_rejection(routed_task, "execution", deadline_check)
             if timeout: return dict(timeout, results=tuple(results))
             admission = (self.operational_fabric.admit(child, result, selected_agent_id=agent.agent_id) if self.operational_fabric is not None else self.supervisor.admit(child, result, selected_agent_id=agent.agent_id))
