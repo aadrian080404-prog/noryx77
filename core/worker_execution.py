@@ -6,6 +6,7 @@ provider call, recovery transition, or commit on its own.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 from typing import ClassVar
 
 
@@ -57,6 +58,15 @@ class WorkerExecutionEnvelope:
             if len(value.encode("utf-8")) > self.MAX_TEXT_BYTES:
                 raise ValueError(f"{field_name}_too_long")
 
+        for field_name in (
+            "qualification_evidence_digest",
+            "interaction_context_digest",
+            "action_spec_digest",
+        ):
+            value = getattr(self, field_name)
+            if re.fullmatch(r"[0-9a-f]{64}", value) is None:
+                raise ValueError(f"{field_name}_invalid_digest")
+
         if isinstance(self.recovery_epoch, bool) or not isinstance(self.recovery_epoch, int):
             raise ValueError("invalid_recovery_epoch")
         if self.recovery_epoch < 0:
@@ -99,3 +109,13 @@ class WorkerExecutionEnvelope:
             raise ValueError("worker_action_identity_mismatch")
         if action.action_type != self.capability_id:
             raise ValueError("worker_capability_mismatch")
+        if action.target != task.objective:
+            raise ValueError("worker_action_target_mismatch")
+        expected_parameters = {
+            "task_id": task.task_id,
+            "task_type": task.task_type,
+            "risk_class": task.risk_class,
+            "execution_id": task.execution_id,
+        }
+        if any(action.parameters.get(key) != value for key, value in expected_parameters.items()):
+            raise ValueError("worker_action_task_binding_mismatch")
