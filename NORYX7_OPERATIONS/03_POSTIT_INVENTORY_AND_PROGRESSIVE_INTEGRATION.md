@@ -836,3 +836,44 @@ The initial regression exposed a second hidden coupling:
 
 ### Acceptance boundary
 - This checkpoint proves strict local serialization and rejection-before-ledger-insert for the covered payload classes. It does not prove provider idempotency, external reconciliation, semantic verification, key custody, cross-store atomicity, distributed execution or production readiness.
+
+
+## 33. Full-cycle closure audit — 2026-12-04
+
+### Current branch and CI evidence
+- PR #213 head at audit start: `354bee61123f0f56f5eb25e2a24d0eb8bfd7d3e0`; PR remains open, draft and unmerged.
+- On this exact head, NORYX7 Tests, Core Verification, JARVIS Polyglot, Source Secrecy and Runner Smoke completed successfully.
+- Foundation Verification is still running. Python compilation and the complete pytest step have completed successfully; NORYX Browser verification is still running. The six-workflow gate is therefore not yet fully green.
+- The previous Foundation run on `9c5b80c411ed031d4d7636c0cab1bfd4e6a9f3b4` has since completed successfully, including browser verification. That result does not transfer to `354bee6`.
+- Protected base remains `7d900bc75843ea968aa5886d251dbfac83a5d93c`; frozen baseline remains `0eb4994d951327625e1fe0590f44b54d90f7dd22`.
+
+### Runtime path inspection — W01/W02/W04/W05/W06/W10/W12
+- `Hypersynth.run()` does call `CanonicalWorkerAdapter.execute()` for each allocated step. The adapter preserves two execution paths: registered capability through `ToolExecutor` (which invokes its ActionGate) and direct agent execution through `ActionGate`; optional RecoveryController fencing and result identity checks remain present.
+- The execution loop still does not construct `WorkerExecutionEnvelope` or call `validate_runtime_bindings()`. The envelope remains an unused-by-runtime data contract.
+- The execution loop has the actual task, action, selected agent, routed task constraints, ContextSnapshot, subtask route, optional recovery epoch and capability registry available in different scopes. It does not yet expose all of them as one immutable, revalidated execution binding.
+- `OperationalAgentFabric` checks skill/version eligibility at selection and result admission, but the exact qualification record/revision/evidence digest is not returned as an immutable dispatch receipt to the adapter.
+- The current UIF `SpecialistRoute` has domain, strategy, budget and rationale, but no stable route identifier or signed route authority. A route ID must not be synthesized from a display string and then treated as proof.
+- `IdentityRegistry` can verify an agent trust anchor. The adapter currently passes `agent.identity` to ToolExecutor when present, but does not independently bind a principal ID, agent identity, and trust-registry result into an envelope before callback execution.
+- The provider ledger has strict canonical request hashing and provider-bound completion transitions, but the canonical adapter does not prepare/begin/finish ledger operations for every external capability. No ledger-backed operation ID may be inferred from an arbitrary task ID.
+- Recovery has a bounded concurrent admission API, but the canonical adapter still uses `run_if_normal`. Keep HYPERSYNTH sequential until envelope validation, effect classification, provider reconciliation and in-flight recovery semantics are connected end to end.
+
+### Newly confirmed W06 integrity issue — confidence provenance
+- In `Hypersynth.run()`, each accepted subtask evidence item is currently assigned strength `1.0` when its local result gate passes; the aggregate `DomainAssessment` is then constructed with confidence `1.0` and uncertainty `0.0`.
+- The local result gate verifies result structure, identity, status and the result's declared verification record. It is not a calibrated probability estimate and is not an independent semantic proof.
+- `UniversalIntelligenceFabric.assess()` uses uncertainty and evidence strength when calculating evidence coverage and commit eligibility. Therefore these constants can make the fabric assessment appear more certain than the underlying verification warrants.
+- This is a release-blocking evidence-provenance issue for claims of independent verification or high-assurance commitment. Do not paper over it by replacing the constants with other guessed numbers. The next implementation must define typed evidence provenance and derive confidence/uncertainty only from a calibrated, validated source; absent such a source, the assessment must remain explicitly uncalibrated and must not gain commit authority from a fabricated score.
+- No code change is claimed for this issue in this audit commit.
+
+### Remaining workstream closure conditions
+- W01/W10: pass a live qualification receipt and trusted identity binding into the worker envelope; re-check both before result admission; later add signed independent reviewer attestations and trust-authority lifecycle.
+- W02: construct the envelope from actual runtime-owned values, validate it before dispatch, and revalidate mutable authorities at result admission. Missing fields must fail before invoking the worker.
+- W03/W09: choose explicit secure runtime profiles for encrypted StateJournal/memory; integrate external key authority, rotation, revocation and recovery. Preserve legacy compatibility only as an explicitly non-production profile.
+- W04: after operation identity/effect semantics are bound, use bounded concurrent admission for independent plan steps and test that recovery fences new work and drains/invalidates in-flight work correctly.
+- W05/W12: prepare the stable provider operation in the ledger before external dispatch; bind provider identity and response to the same operation; reconcile indeterminate outcomes before retry; add signed provider receipts and settlement/double-entry finality.
+- W06/W07: separate structural checks from semantic verification; eliminate unproven confidence constants; require independently sourced holdout evidence and calibration before probability language or confidence-driven commitment.
+- W08: retain application-level policy, but add enforceable OS/network controls (firewall, DNS/IP/redirect/socket handling) before claiming device-level connectivity sovereignty.
+- W11: retain the existing fixed-epoch vote journal as local evidence; add authenticated transport, membership lifecycle, replicated state and a real consensus protocol before distributed-consensus claims.
+
+### Cycle outcome
+- Completed in this cycle: exact-head repository/PR/CI refresh; source-level audit across the canonical execution, identity, qualification, context/UIF, recovery, provider ledger and state-journal boundaries; recorded the confidence-provenance blocker and concrete closure criteria for W01–W12.
+- Not completed and not represented as complete: runtime envelope integration, universal provider-ledger wiring, independent semantic verification, trusted FINCH data, OS-level egress enforcement, external KMS/HSM, distributed consensus, cross-store atomic finality, and production readiness. These require additional code, tests, external authorities or infrastructure; a documentation pass cannot truthfully close them.
