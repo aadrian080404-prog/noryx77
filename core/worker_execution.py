@@ -216,6 +216,12 @@ class CanonicalWorkerAdapter:
                     VerificationResult(True, "agent_result", "capability_result_verified"),
                     execution_id,
                 )
+                result_check = self._verify_result_identity(
+                    result, agent_id=agent.agent_id, task_id=task.task_id,
+                    execution_id=execution_id,
+                )
+                if not result_check.valid:
+                    return WorkerStepExecution(None, result_check)
                 return WorkerStepExecution(result, VerificationResult(True, "execution", "worker_step_executed"))
 
             run_parameters = inspect.signature(agent.run).parameters
@@ -267,7 +273,7 @@ class CanonicalWorkerAdapter:
     @staticmethod
     def _verify_result_identity(result, *, agent_id: str, task_id: str, execution_id: str) -> VerificationResult:
         """Validate worker output identity and its own verification claim."""
-        if not isinstance(result, AgentResult) or not result.is_well_formed():
+        if not isinstance(result, AgentResult) or not result.is_well_formed() or result.output is None:
             return VerificationResult(False, "execution", "worker_result_malformed")
         if result.agent_id != agent_id:
             return VerificationResult(False, "execution", "worker_result_agent_mismatch")
