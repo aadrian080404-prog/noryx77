@@ -18,14 +18,14 @@ class RuntimeBoundaryTests(unittest.TestCase):
     def test_normal_task_completes(self):
         task = TaskSpec("t1", "compute", "test objective", "input")
         result = self.runtime.run(task)
-        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["status"], "completed_uncommitted")
         self.assertTrue(all(item.execution_id for item in result["results"]))
         self.assertEqual(len({item.execution_id for item in result["results"]}), 1)
 
     def test_supplied_execution_identity_is_preserved(self):
         task = TaskSpec("t1-bound", "compute", "test objective", "input", execution_id="run-boundary-1")
         result = self.runtime.run(task)
-        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["status"], "completed_uncommitted")
         self.assertTrue(all(item.execution_id == "run-boundary-1" for item in result["results"]))
 
     def test_invalid_task_fails_closed(self):
@@ -150,7 +150,7 @@ class RuntimeBoundaryTests(unittest.TestCase):
 
     def test_top_level_runtime_exposes_bounded_hypersynth_mode(self):
         result = self.runtime.run_hypersynth(TaskSpec("hs1", "compute", "test objective", "input"))
-        self.assertEqual(result["status"], "completed"); self.assertTrue(result["results"]); self.assertTrue(result["results"][-1].verification.valid); self.assertIn("hypersynth_start", [event["event"] for event in result["audit"]])
+        self.assertEqual(result["status"], "completed_uncommitted"); self.assertTrue(result["results"]); self.assertTrue(result["results"][-1].verification.valid); self.assertIn("hypersynth_start", [event["event"] for event in result["audit"]])
 
     def test_top_level_hypersynth_mode_uses_runtime_limits(self):
         runtime = NORYXRuntime(RuntimeLimits(max_input_chars=3))
