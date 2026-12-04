@@ -231,15 +231,16 @@ class CanonicalWorkerAdapter:
         calls_used: int, execution_id: str, recovery_epoch=None,
         interaction_context=None,
     ) -> WorkerStepExecution:
-        if not isinstance(task, TaskSpec) or not task.is_well_formed():
+        if type(task) is not TaskSpec or not task.is_well_formed():
             return WorkerStepExecution(None, VerificationResult(False, "execution", "worker_task_invalid"))
-        if not isinstance(action, ActionSpec) or not action.is_well_formed():
+        if type(action) is not ActionSpec or not action.is_well_formed():
             return WorkerStepExecution(None, VerificationResult(False, "execution", "worker_action_invalid"))
-        if not isinstance(execution_id, str) or not execution_id.strip():
+        if type(execution_id) is not str or not execution_id.strip():
             return WorkerStepExecution(None, VerificationResult(False, "execution", "worker_execution_identity_required"))
         if task.execution_id != execution_id or action.execution_id != execution_id:
             return WorkerStepExecution(None, VerificationResult(False, "execution", "worker_execution_identity_mismatch"))
-        if not isinstance(getattr(agent, "agent_id", None), str) or not agent.agent_id.strip():
+        agent_id = getattr(agent, "agent_id", None)
+        if type(agent_id) is not str or not agent_id.strip():
             return WorkerStepExecution(None, VerificationResult(False, "execution", "worker_agent_identity_required"))
 
         try:
