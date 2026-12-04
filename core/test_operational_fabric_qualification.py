@@ -170,3 +170,50 @@ def test_dispatch_rejects_malformed_required_skill_version():
     assert selected is None
     assert not decision.accepted
     assert decision.reason == "invalid_required_skill_version"
+
+def test_qualification_revision_change_during_execution_blocks_result_admission():
+    qualifications = SkillQualificationRegistry(
+        authorize_approver=lambda actor, agent, skill, digest: actor == "reviewer",
+    )
+    qualify(qualifications, "agent-a")
+
+    def advance_qualification_revision():
+        qualifications.transition(
+            "agent-a", "research", "1", expected_status="approved",
+            new_status="monitored", actor_id="monitor", evidence_digest=TESTS,
+        )
+
+    _, fabric = build_fabric(
+        ("agent-a",), qualifications, on_run=advance_qualification_revision,
+    )
+    task = TaskSpec(
+        "task-revision-change", "research", "analyze evidence", "data",
+        execution_id="exec-revision-change",
+    )
+
+    result, check = fabric.dispatch(task)
+
+    assert result is not None
+    assert not check.valid
+    assert check.reason == "agent_skill_qualification_changed"
+
+
+def test_qualification_snapshot_is_required_when_qualification_is_enabled():
+    qualifications = SkillQualificationRegistry(
+        authorize_approver=lambda actor, agent, skill, digest: actor == "reviewer",
+    )
+    qualify(qualifications, "agent-a")
+    verifier, fabric = build_fabric(("agent-a",), qualifications)
+    task = TaskSpec(
+        "task-no-snapshot", "research", "analyze evidence", "data",
+        execution_id="exec-no-snapshot",
+    )
+    selected, decision = fabric.select(task)
+    assert decision.accepted
+    result = selected.run(task)
+
+    check = fabric.admit(task, result, selected_agent_id=selected.agent_id)
+
+    assert not check.valid
+    assert check.reason == "qualification_snapshot_required"
+
