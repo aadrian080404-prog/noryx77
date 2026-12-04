@@ -8,7 +8,7 @@ from core.worker_execution import WorkerExecutionEnvelope
 
 def envelope(**overrides):
     values = {
-        "task_id": "step-1",
+        "task_id": "root-task-1",
         "execution_id": "exec-1",
         "step_id": "step-1",
         "principal_id": "principal-1",
