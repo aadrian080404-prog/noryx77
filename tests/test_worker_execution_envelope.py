@@ -2,12 +2,13 @@ import dataclasses
 
 import pytest
 
+from core.contracts import ActionSpec, TaskSpec
 from core.worker_execution import WorkerExecutionEnvelope
 
 
 def envelope(**overrides):
     values = {
-        "task_id": "task-1",
+        "task_id": "step-1",
         "execution_id": "exec-1",
         "step_id": "step-1",
         "principal_id": "principal-1",
@@ -20,12 +21,20 @@ def envelope(**overrides):
         "uif_route_id": "route-1",
         "interaction_context_digest": "b" * 64,
         "action_spec_digest": "c" * 64,
-        "capability_id": "capability.search",
+        "capability_id": "search",
         "capability_version": "1.0.0",
         "effect_class": "pure",
     }
     values.update(overrides)
     return WorkerExecutionEnvelope(**values)
+
+
+def runtime_pair():
+    task = TaskSpec("step-1", "research", "find evidence", {"q": "x"},
+                    risk_class="normal", execution_id="exec-1")
+    action = ActionSpec("act:step-1", "search", target="find evidence",
+                        risk_class="normal", execution_id="exec-1")
+    return task, action
 
 
 def test_envelope_is_frozen_and_slot_backed():
@@ -86,3 +95,28 @@ def test_text_binding_length_is_bounded():
 def test_optional_pure_operation_id_must_be_valid_when_supplied(operation_id):
     with pytest.raises(ValueError, match="invalid_provider_operation_id"):
         envelope(provider_operation_id=operation_id)
+
+
+def test_runtime_bindings_accept_exact_task_and_action_identity():
+    task, action = runtime_pair()
+    envelope().validate_runtime_bindings(task, action)
+
+
+@pytest.mark.parametrize(
+    "task,action,reason",
+    [
+        (TaskSpec("other", "research", "find evidence", {}, execution_id="exec-1"),
+         ActionSpec("act:step-1", "search", execution_id="exec-1"), "worker_task_identity_mismatch"),
+        (TaskSpec("step-1", "research", "find evidence", {}, execution_id="exec-2"),
+         ActionSpec("act:step-1", "search", execution_id="exec-2"), "worker_execution_identity_mismatch"),
+        (TaskSpec("step-1", "research", "find evidence", {}, risk_class="high", execution_id="exec-1"),
+         ActionSpec("act:step-1", "search", risk_class="normal", execution_id="exec-1"), "worker_risk_class_mismatch"),
+        (TaskSpec("step-1", "research", "find evidence", {}, execution_id="exec-1"),
+         ActionSpec("act:other", "search", execution_id="exec-1"), "worker_action_identity_mismatch"),
+        (TaskSpec("step-1", "research", "find evidence", {}, execution_id="exec-1"),
+         ActionSpec("act:step-1", "write", execution_id="exec-1"), "worker_capability_mismatch"),
+    ],
+)
+def test_runtime_bindings_reject_identity_and_capability_mismatches(task, action, reason):
+    with pytest.raises(ValueError, match=reason):
+        envelope().validate_runtime_bindings(task, action)
