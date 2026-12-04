@@ -84,7 +84,11 @@ class EgressPolicy:
         except ValueError:
             # Treat this field as a DNS hostname, never as a URL, URI authority,
             # socket path, or resolver-specific shorthand.
-            if len(value) > 253 or any(ch in value for ch in "/\\@:%?#[]"):
+            if (
+                len(value) > 253
+                or any(ch in value for ch in "/\\@:%?#[]")
+                or all(ch.isdigit() or ch == "." for ch in value)
+            ):
                 raise ValueError("invalid_host")
             labels = value.split(".")
             if any(
