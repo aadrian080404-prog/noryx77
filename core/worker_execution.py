@@ -215,7 +215,44 @@ class CanonicalWorkerAdapter:
                         check = VerificationResult(False, "execution", "execution_failure")
                     return WorkerStepExecution(None, check)
                 return WorkerStepExecution(None, VerificationResult(False, "execution", "action_denied"))
+
+            # Authorization is not result admission. Reject malformed or
+            # misattributed worker output before the caller can aggregate it.
+            result_check = self._verify_result_identity(
+                result, agent_id=agent.agent_id, task_id=task.task_id,
+                execution_id=execution_id,
+            )
+            if not result_check.valid:
+                return WorkerStepExecution(None, result_check)
             return WorkerStepExecution(result, VerificationResult(True, "execution", "worker_step_executed"))
+
+        except PermissionError as exc:
+            reason = str(exc).strip() or "recovery_or_authorization_denied"
+            return WorkerStepExecution(None, VerificationResult(False, "execution", reason))
+        except Exception:
+            return WorkerStepExecution(None, VerificationResult(False, "execution", "agent_execution_failure"))
+
+    @staticmethod
+    def _verify_result_identity(result, *, agent_id: str, task_id: str, execution_id: str) -> VerificationResult:
+        """Validate worker output identity and its own verification claim."""
+        if not isinstance(result, AgentResult) or not result.is_well_formed():
+            return VerificationResult(False, "execution", "worker_result_malformed")
+        if result.agent_id != agent_id:
+            return VerificationResult(False, "execution", "worker_result_agent_mismatch")
+        if result.task_id != task_id:
+            return VerificationResult(False, "execution", "worker_result_task_mismatch")
+        if result.execution_id != execution_id:
+            return VerificationResult(False, "execution", "worker_result_execution_mismatch")
+        if result.status != "completed":
+            return VerificationResult(False, "execution", "worker_result_not_completed")
+        if (
+            not isinstance(result.verification, VerificationResult)
+            or not result.verification.is_well_formed()
+            or not result.verification.valid
+            or result.verification.stage != "agent_result"
+        ):
+            return VerificationResult(False, "execution", "worker_result_verification_invalid")
+        return VerificationResult(True, "execution", "worker_result_identity_verified")
         except PermissionError as exc:
             reason = str(exc).strip() or "recovery_or_authorization_denied"
             return WorkerStepExecution(None, VerificationResult(False, "execution", reason))
