@@ -27,7 +27,7 @@ class RecoveryController:
     """
 
     def __init__(self, *, max_concurrent_operations: int = 2) -> None:
-        if isinstance(max_concurrent_operations, bool) or not isinstance(max_concurrent_operations, int) or not 1 <= max_concurrent_operations <= 256:
+        if type(max_concurrent_operations) is not int or not 1 <= max_concurrent_operations <= 256:
             raise ValueError("invalid_recovery_concurrency_bound")
         self._state = RecoveryState.NORMAL
         self._epoch = 0
