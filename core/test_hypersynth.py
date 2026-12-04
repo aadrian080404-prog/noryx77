@@ -15,6 +15,7 @@ from .router import ResourceRouter
 from .security import SecurityBoundary
 from .verification import VerificationEngine
 from .skill_qualification import SkillQualificationRegistry
+from .runtime import NORYXRuntime
 
 
 class HypersynthTests(unittest.TestCase):
@@ -249,6 +250,33 @@ class HypersynthTests(unittest.TestCase):
         result = runtime.run(self.task(task_id="qualified-runtime"))
         self.assertEqual(result["status"], "completed")
         self.assertTrue(result["verification"].valid)
+
+
+    def test_noryx_runtime_blocks_unqualified_direct_dispatch(self):
+        qualifications = SkillQualificationRegistry(
+            authorize_approver=lambda actor, agent, skill, digest: actor == "reviewer",
+        )
+        runtime = NORYXRuntime(qualification_registry=qualifications)
+        result = runtime.run(self.task(task_id="direct-unqualified"))
+        self.assertEqual(result["status"], "rejected")
+        self.assertEqual(result["reason"], "agent_skill_not_qualified")
+
+    def test_noryx_runtime_dispatches_only_approved_agent(self):
+        qualifications = SkillQualificationRegistry(
+            authorize_approver=lambda actor, agent, skill, digest: actor == "reviewer",
+        )
+        evidence = "b" * 64
+        qualifications.propose("deterministic", "research", "1", proposer_id="owner")
+        qualifications.transition("deterministic", "research", "1", expected_status="proposed",
+                                   new_status="sandboxed", actor_id="sandbox", evidence_digest=evidence)
+        qualifications.transition("deterministic", "research", "1", expected_status="sandboxed",
+                                   new_status="tested", actor_id="test-runner", evidence_digest=evidence,
+                                   tests_passed=True)
+        qualifications.transition("deterministic", "research", "1", expected_status="tested",
+                                   new_status="approved", actor_id="reviewer", evidence_digest=evidence)
+        runtime = NORYXRuntime(qualification_registry=qualifications)
+        result = runtime.run(self.task(task_id="direct-qualified"))
+        self.assertEqual(result["status"], "completed")
 
 
 if __name__ == "__main__": unittest.main()
