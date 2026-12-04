@@ -53,11 +53,11 @@ class AgentAttestation:
 
     def is_well_formed(self) -> bool:
         return (
-            isinstance(self.identity, AgentIdentity)
+            type(self.identity) is AgentIdentity
             and self.identity.is_well_formed()
-            and isinstance(self.statement, bytes)
+            and type(self.statement) is bytes
             and len(self.statement) <= MAX_STATEMENT_SIZE
-            and isinstance(self.signature, bytes)
+            and type(self.signature) is bytes
             and len(self.signature) == SIGNATURE_SIZE
         )
 
@@ -152,7 +152,7 @@ class AgentIdentityAuthority:
 
     @staticmethod
     def verify(attestation: AgentAttestation, registry: IdentityRegistry | None = None) -> bool:
-        if not isinstance(attestation, AgentAttestation) or not attestation.is_well_formed():
+        if type(attestation) is not AgentAttestation or not attestation.is_well_formed():
             return False
         if registry is not None and not registry.is_trusted(attestation.identity):
             return False
