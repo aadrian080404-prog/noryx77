@@ -902,8 +902,16 @@ class NORYXRuntime:
             self.audit.record("task_timeout", task_id=task_id, reason="max_task_seconds_exceeded")
             return {"status": "rejected", "reason": "max_task_seconds_exceeded", "task_id": task_id}
         try:
-            agent = self.router.route(agent_id)
-            principal_id, principal_key_fingerprint = self._principal_binding(agent_id)
+            operational_fabric = self.hypersynth.operational_fabric
+            if operational_fabric is not None:
+                agent, qualification_decision = operational_fabric.select(task, preferred=agent_id)
+                if not qualification_decision.accepted or agent is None:
+                    return {"status": "rejected", "reason": qualification_decision.reason, "task_id": task_id}
+                if agent.agent_id != agent_id:
+                    return {"status": "rejected", "reason": "requested_agent_not_qualified", "task_id": task_id}
+            else:
+                agent = self.router.route(agent_id)
+            principal_id, principal_key_fingerprint = self._principal_binding(agent.agent_id)
         except LookupError:
             return {"status": "rejected", "reason": "agent_unavailable", "task_id": task_id}
         except PermissionError:
@@ -937,6 +945,14 @@ class NORYXRuntime:
             child = TaskSpec(subtask.subtask_id, subtask.task_type, subtask.objective, task.input,
                              task.constraints, task.verification_requirements, task.risk_class, execution_id)
             action = ActionSpec("act:" + child.task_id, "compute", execution_id=child.execution_id, risk_class=child.risk_class)
+            if operational_fabric is not None:
+                qualified_agent, qualification_decision = operational_fabric.select(child, preferred=agent.agent_id)
+                if (
+                    not qualification_decision.accepted
+                    or qualified_agent is None
+                    or qualified_agent.agent_id != agent.agent_id
+                ):
+                    return self._rejection(envelope, child.task_id, "agent_skill_qualification_changed", self.audit)
             try:
                 decision, result = self.recovery.run_if_normal(
                     lambda: self.action_gate.authorize_and_execute(
@@ -986,6 +1002,10 @@ class NORYXRuntime:
                 return self._rejection(envelope, child.task_id, "unverified_agent_result", self.audit)
             if result.verification.stage != "agent_result":
                 return self._rejection(envelope, child.task_id, "verification_stage_mismatch", self.audit)
+            if operational_fabric is not None:
+                admission = operational_fabric.admit(child, result, selected_agent_id=agent.agent_id)
+                if not admission.valid:
+                    return self._rejection(envelope, child.task_id, admission.reason, self.audit, verification=admission)
             if deadline_exceeded():
                 return self._rejection(envelope, child.task_id, "max_task_seconds_exceeded", self.audit)
             output = result.output
