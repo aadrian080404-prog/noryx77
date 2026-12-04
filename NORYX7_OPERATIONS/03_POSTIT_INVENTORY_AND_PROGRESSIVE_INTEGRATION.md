@@ -730,3 +730,53 @@ The initial regression exposed a second hidden coupling:
 - No HYPERSYNTH concurrency integration is claimed. The standalone coordinator's current worker path still calls `agent.run(child)` directly and does not preserve the HYPERSYNTH ToolExecutor, interaction-context, RecoveryController and supervisor-admission path. A direct wiring would therefore create a second execution pipeline and is not acceptable.
 - Before wiring, the integration must provide a single canonical worker callback (or equivalent adapter) that retains task/principal/execution identity, UIF constraints, ActionGate, ToolExecutor capability resolution, RecoveryController epoch checks, post-execution supervisor admission and result provenance. Parallel eligibility must be explicit and fail closed; unknown or side-effecting steps must not be parallelized. A future cancellation cannot be treated as rollback.
 - Current branch remains a draft PR. Protected refs `main` and `architecture-freeze-2026-09-06` remain untouched.
+
+
+## 30. Canonical worker result-admission hardening — 2026-12-04
+
+### Source finding
+- CanonicalWorkerAdapter already centralizes the direct-agent ActionGate path and the ToolExecutor capability path, with the optional RecoveryController guard.
+- Before this change, the direct-agent path returned worker_step_executed whenever ActionGate reported allowed=True. The adapter did not itself require a well-formed AgentResult, nor bind the returned agent ID, child task ID, execution ID, completed status and agent_result verification stage to the dispatched worker.
+- The HYPERSYNTH caller subsequently invokes supervisor admission, but the canonical adapter is a shared boundary and must not label a malformed or misattributed worker result as a successful step before that later check.
+
+### Implementation
+- Added CanonicalWorkerAdapter._verify_result_identity() and invoked it after ActionGate authorization and before returning a successful WorkerStepExecution.
+- The adapter now fails closed for:
+  - non-AgentResult or malformed result objects;
+  - a result attributed to a different agent;
+  - a result for a different child task;
+  - a result carrying a different execution ID;
+  - any status other than completed;
+  - missing, malformed, invalid or wrong-stage result verification.
+- The ToolExecutor capability path remains distinct and unchanged: it still requires a valid capability verification result and constructs the canonical AgentResult from the dispatched agent/task/execution identity.
+- Added parametrized regression cases for all eight malformed/misattributed/unverified outcomes.
+- Commits:
+  - 54be3456c0a0d809eae6aecbff75e58754174d2e — adapter result identity admission.
+  - c66377136ba27b9909f49dec994186c12edfa6a1 — negative result-boundary tests.
+  - 5d0dd94f17afa162a325799d13d82d8c46e4bc52 — test fixture cleanup.
+  - 1f7cf75b32e12246d44bc02f461e062b85664afb — removal of a duplicate exception-handler fragment found during source reinspection.
+
+### Exact-head verification status
+- PR #213 head after these commits: 1f7cf75b32e12246d44bc02f461e062b85664afb.
+- GitHub Actions workflow-run lookup returned no runs for this exact head at the time of this update. No new test count or CI success is claimed.
+- The prior successful CI evidence for HEAD 26c53192cbeb1557f82924fa7efe28ac87054cbf does not cover these changes.
+- This change hardens worker-result admission only. It does not complete WorkerExecutionEnvelope construction/binding, qualification and identity attestation, provider-ledger integration, independent semantic verification, durable state/memory atomicity, or HYPERSYNTH parallel execution.
+
+### Concurrent workstream audit and next dependencies
+- W01/W10 — Qualification and attestation: durable SQLite qualification and version-bound dispatch are present; signed independent reviewer attestations, authority rotation and federated trust lifecycle remain open.
+- W02 — Canonical worker: adapter result provenance is now checked locally; envelope construction and live revalidation are still not wired into the HYPERSYNTH loop.
+- W03/W09 — State, memory and keys: encrypted persistent memory and durable StateJournal paths exist, but key authority/lifecycle and cross-store atomic commit remain open; plaintext-compatible StateJournal configuration must be removed or explicitly prohibited in production profiles.
+- W04 — Recovery/fencing: bounded concurrent admission and epoch fencing exist locally. The current adapter still uses the serialized run_if_normal guard; replacing it requires an operation classification and explicit recovery transition/cancellation contract.
+- W05/W12 — Provider and financial finality: the SQLite operation ledger and provider identity binding exist, but the canonical adapter/runtime does not yet bind every external effect to the ledger. Provider status reconciliation, signed receipts, settlement and double-entry finality remain open.
+- W06 — Independent verification: current output checks are structural and the worker's own verification claim is not independent semantic proof. A separate verifier boundary and evidence provenance are required before commit eligibility.
+- W07 — FINCH: holdout separation and calibration mechanics exist; no trusted independently sourced production holdout dataset is established.
+- W08 — Egress: application-level allow-list/lease enforcement exists; OS firewall, DNS/IP pinning, redirect/socket enforcement and physical radio control remain unimplemented.
+- W11 — Federation: durable vote evidence and fixed-epoch quorum checks exist; membership reconfiguration, distributed consensus, transport and replicated state remain open.
+
+### Required integration order
+1. Build the envelope from actual runtime-owned task, principal, selected agent, qualification record/revision, UIF route, interaction context, action fingerprint, capability metadata and recovery snapshot. Do not synthesize missing IDs, versions, digests or effect classes.
+2. Validate the envelope before dispatch and re-resolve live qualification, identity trust, capability version, recovery epoch and provider operation state at the relevant authorization boundary.
+3. Make the adapter's success result an input to supervisor admission, not a commit token. Keep independent verification and durable StateJournal commit as separate gates.
+4. Bind non-pure effects to a caller-stable provider operation ID and the durable ledger. Indeterminate outcomes must stop for reconciliation; cancellation is not rollback.
+5. Enable bounded parallel execution only after each plan step passes the same envelope/authorization path and effect classification. Unknown or externally side-effecting steps remain sequential/denied until safe reconciliation exists.
+6. Persist memory only after the durable state commit, with key ID and recovery lifecycle checks.
