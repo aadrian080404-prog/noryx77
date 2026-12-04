@@ -976,6 +976,7 @@ class NORYXRuntime:
             child = TaskSpec(subtask.subtask_id, subtask.task_type, subtask.objective, task.input,
                              task.constraints, task.verification_requirements, task.risk_class, execution_id)
             action = ActionSpec("act:" + child.task_id, "compute", execution_id=child.execution_id, risk_class=child.risk_class)
+            qualification_snapshot = None
             if operational_fabric is not None:
                 qualified_agent, qualification_decision = operational_fabric.select(child, preferred=agent.agent_id)
                 if (
@@ -984,6 +985,12 @@ class NORYXRuntime:
                     or qualified_agent.agent_id != agent.agent_id
                 ):
                     return self._rejection(envelope, child.task_id, "agent_skill_qualification_changed", self.audit)
+                try:
+                    qualification_snapshot = operational_fabric.qualification_snapshot(
+                        child, qualified_agent.agent_id,
+                    )
+                except Exception:
+                    return self._rejection(envelope, child.task_id, "qualification_snapshot_unavailable", self.audit)
             try:
                 decision, result = self.recovery.run_if_normal(
                     lambda: self.action_gate.authorize_and_execute(
@@ -1034,7 +1041,10 @@ class NORYXRuntime:
             if result.verification.stage != "agent_result":
                 return self._rejection(envelope, child.task_id, "verification_stage_mismatch", self.audit)
             if operational_fabric is not None:
-                admission = operational_fabric.admit(child, result, selected_agent_id=agent.agent_id)
+                admission = operational_fabric.admit(
+                    child, result, selected_agent_id=agent.agent_id,
+                    qualification_snapshot=qualification_snapshot,
+                )
                 if not admission.valid:
                     return self._rejection(envelope, child.task_id, admission.reason, self.audit, verification=admission)
             if deadline_exceeded():
