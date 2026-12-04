@@ -253,8 +253,3 @@ class CanonicalWorkerAdapter:
         ):
             return VerificationResult(False, "execution", "worker_result_verification_invalid")
         return VerificationResult(True, "execution", "worker_result_identity_verified")
-        except PermissionError as exc:
-            reason = str(exc).strip() or "recovery_or_authorization_denied"
-            return WorkerStepExecution(None, VerificationResult(False, "execution", reason))
-        except Exception:
-            return WorkerStepExecution(None, VerificationResult(False, "execution", "agent_execution_failure"))
