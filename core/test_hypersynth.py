@@ -278,7 +278,7 @@ class HypersynthTests(unittest.TestCase):
                                    new_status="approved", actor_id="reviewer", evidence_digest=evidence)
         runtime = NORYXRuntime(qualification_registry=qualifications)
         result = runtime.run(self.task(task_id="direct-qualified"))
-        self.assertEqual(result["status"], "completed_uncommitted")
+        self.assertEqual(result["status"], "completed")
 
 
 if __name__ == "__main__": unittest.main()
