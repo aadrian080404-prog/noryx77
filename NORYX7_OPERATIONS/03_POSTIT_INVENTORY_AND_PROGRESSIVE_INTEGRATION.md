@@ -984,3 +984,21 @@ This pass traced the actual `Hypersynth.run()` allocation/execution path against
 - Code commit: `adcab0dccfc40e7c3261908715b93ec8012eb1ac`.
 - Test commit: `79a62b77b81179cd579fe7c10a7d69487cfc5320`.
 - This further hardens local identity representation validation; it does not add persistent trust anchors, key rotation/revocation authority, signed reviewer qualification or authenticated runtime-principal propagation.
+
+
+### Trust-registry and worker dispatch boundary hardening — 2026-12-05
+
+- W01: identity registry operations now require exact `AgentIdentity` / exact text identifiers; identity verification requires the canonical `IdentityRegistry` implementation when a registry is supplied. Attestation signing rejects non-exact statement bytes.
+- Added tests for derived identity objects, hostile text/bytes subclasses, and substituted trust-registry objects.
+- Code commits: `36b10383fd11b187d663123c2a269f34456cd0a0`, `4245a81bcde9a1b8f7cf2e550b1f9204065ad7dd`, `37c840245251d5dd4eccdddfb4c3d362805bdba3`.
+- Test commits: `48341b666a4df6ce88b6e0894c69ef76d5517ffb`, `f8bae6149f2a9264198da8c42e862ad90ce8948d`.
+- W02: `CanonicalWorkerAdapter.execute()` now rejects derived TaskSpec/ActionSpec classes, non-exact execution IDs, and non-exact agent IDs before reaching ActionGate or ToolExecutor.
+- Added negative regression coverage asserting the gate is never invoked for these malformed dispatch inputs.
+- Code commit: `9bb806fa3596aa92a3476f2830464f389a097424`; test commit: `d7b2182961c544a69d068195101b8c9466642799`.
+
+### Runtime integration boundary remains open
+
+- The HYPERSYNTH call site still invokes `CanonicalWorkerAdapter.execute()` without a `WorkerExecutionEnvelope`.
+- HYPERSYNTH still does not obtain a verified authenticated principal from an upstream principal authority. Agent identity must not be substituted for that principal.
+- Therefore the newly hardened adapter input checks are not equivalent to mandatory envelope binding. No production claim is made for end-to-end envelope enforcement.
+- W03/W09 persistent key authority, W04 distributed recovery fencing, W05 provider receipt reconciliation, W06 independent semantic verifier, W07 holdout provenance, W08 OS egress enforcement, W10 reviewer attestation lifecycle, W11 distributed membership consensus and W12 settlement finality remain separate acceptance gates.
