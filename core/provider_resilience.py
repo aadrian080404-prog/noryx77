@@ -85,11 +85,14 @@ class ResilientProviderExecutor:
         logical_target: str,
         authorize: Callable[[str, str, str], bool],
         operation_id: str | None = None,
+        authorize_capability: str = "provider_execute",
     ) -> ResilientProviderResult:
         if not isinstance(principal_id, str) or not principal_id.strip():
             raise PermissionError("provider_principal_required")
         if not callable(authorize):
             raise TypeError("provider_authorizer_required")
+        if type(authorize_capability) is not str or not authorize_capability.strip():
+            raise ValueError("provider_authorize_capability_required")
         if operation_id is None:
             if self.operation_ledger is not None:
                 raise ValueError("stable_provider_operation_id_required_with_ledger")
@@ -122,7 +125,7 @@ class ResilientProviderExecutor:
             # Resolve authorization before marking an external effect dispatched.
             # This keeps an authorization denial distinguishable from a provider-side
             # PermissionError, which may occur after the provider has acted.
-            if authorize(principal_id, "provider_execute", logical_target) is not True:
+            if authorize(principal_id, authorize_capability, logical_target) is not True:
                 raise PermissionError("execution_not_authorized")
             fabric = ExecutionFabric(authorize=lambda _action: True)
 
