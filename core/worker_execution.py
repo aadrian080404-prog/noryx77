@@ -56,7 +56,7 @@ class WorkerExecutionEnvelope:
         )
         for field_name in text_fields:
             value = getattr(self, field_name)
-            if not isinstance(value, str) or not value.strip():
+            if type(value) is not str or not value.strip():
                 raise ValueError(f"{field_name}_required")
             if len(value.encode("utf-8")) > self.MAX_TEXT_BYTES:
                 raise ValueError(f"{field_name}_too_long")
@@ -70,21 +70,21 @@ class WorkerExecutionEnvelope:
             if re.fullmatch(r"[0-9a-f]{64}", value) is None:
                 raise ValueError(f"{field_name}_invalid_digest")
 
-        if isinstance(self.recovery_epoch, bool) or not isinstance(self.recovery_epoch, int):
+        if type(self.recovery_epoch) is not int:
             raise ValueError("invalid_recovery_epoch")
         if self.recovery_epoch < 0:
             raise ValueError("invalid_recovery_epoch")
-        if not isinstance(self.effect_class, str) or self.effect_class not in self.VALID_EFFECT_CLASSES:
+        if type(self.effect_class) is not str or self.effect_class not in self.VALID_EFFECT_CLASSES:
             raise ValueError("invalid_effect_class")
 
         if self.effect_class != "pure":
             operation_id = self.provider_operation_id
-            if not isinstance(operation_id, str) or not operation_id.strip():
+            if type(operation_id) is not str or not operation_id.strip():
                 raise ValueError("provider_operation_id_required_for_effect")
             if len(operation_id.encode("utf-8")) > self.MAX_TEXT_BYTES:
                 raise ValueError("provider_operation_id_too_long")
         elif self.provider_operation_id is not None:
-            if not isinstance(self.provider_operation_id, str) or not self.provider_operation_id.strip():
+            if type(self.provider_operation_id) is not str or not self.provider_operation_id.strip():
                 raise ValueError("invalid_provider_operation_id")
             if len(self.provider_operation_id.encode("utf-8")) > self.MAX_TEXT_BYTES:
                 raise ValueError("provider_operation_id_too_long")
