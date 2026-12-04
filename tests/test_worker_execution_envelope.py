@@ -416,7 +416,7 @@ def test_runtime_bindings_require_live_trusted_agent_identity_when_requested():
 
     task, action = runtime_pair()
     item = envelope(agent_id="agent-1", principal_id="agent-1")
-    identity = AgentIdentity("agent-1", b"\\x01" * 32)
+    identity = AgentIdentity("agent-1", b"\x01" * 32)
     registry = IdentityRegistry()
     registry.register(identity)
     item.validate_runtime_bindings(
@@ -435,7 +435,7 @@ def test_runtime_bindings_reject_identity_without_registry():
 
     task, action = runtime_pair()
     item = envelope(agent_id="agent-1", principal_id="agent-1")
-    identity = AgentIdentity("agent-1", b"\\x02" * 32)
+    identity = AgentIdentity("agent-1", b"\x02" * 32)
     with pytest.raises(ValueError, match="worker_identity_not_trusted"):
         item.validate_runtime_bindings(task, action, identity=identity)
 
@@ -461,7 +461,7 @@ def test_identity_binding_keeps_principal_and_agent_namespaces_distinct():
     from core.identity import AgentIdentity, IdentityRegistry
 
     task, action = runtime_pair()
-    identity = AgentIdentity("agent-1", b"\\x03" * 32)
+    identity = AgentIdentity("agent-1", b"\x03" * 32)
     registry = IdentityRegistry()
     registry.register(identity)
     item = envelope(agent_id="agent-1", principal_id="principal-1")
