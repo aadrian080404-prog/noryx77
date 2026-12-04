@@ -1032,3 +1032,11 @@ This pass traced the actual `Hypersynth.run()` allocation/execution path against
 - Code commits: `9529490f341e1346759b8e3141ef966c76b40c9f`, `5b916ed63548cfaee26ed11b14ce2746c9d12ec5`, `ef9b9c5a7919e9a020dfbd187b6dc0ef914b30a2`.
 - Test commits: `90f00a742d5f2081f514e8e08ba454069a90ed73`, `09b618ae5f08f3d2d69e9c96bb051458988e9b6e`, `878d6e4eaf638ff123ec3594211f36771014d58a`.
 - These changes harden local input boundaries only. They do not add distributed membership reconfiguration/consensus, OS-level network enforcement, external key custody or provider/financial finality.
+
+
+### Worker envelope direct-validation hardening — W01/W02
+
+- `WorkerExecutionEnvelope.validate_runtime_bindings()` now rejects derived `TaskSpec` and `ActionSpec` objects and requires the canonical `IdentityRegistry` implementation when identity evidence is supplied. This prevents a caller-provided object with an always-true `is_trusted()` method from being treated as a trust authority.
+- Added tests for derived contract classes, substituted trust registries and the canonical registry success path.
+- Code commit: `512d7fdc0f690061d0cc0fc949c9cae1cd23790f`; test commit: `7bd612d25f1cfb76632fcec742d8a2f8793a7cda`.
+- The HYPERSYNTH runtime still does not construct and pass an envelope to the adapter, nor does it obtain a verified authenticated principal from an upstream principal authority. This remains a mandatory integration gate; the agent identity is not substituted for principal identity.
