@@ -61,7 +61,7 @@ class WorkerExecutionEnvelope:
             raise ValueError("invalid_recovery_epoch")
         if self.recovery_epoch < 0:
             raise ValueError("invalid_recovery_epoch")
-        if self.effect_class not in self.VALID_EFFECT_CLASSES:
+        if not isinstance(self.effect_class, str) or self.effect_class not in self.VALID_EFFECT_CLASSES:
             raise ValueError("invalid_effect_class")
 
         if self.effect_class != "pure":
