@@ -126,5 +126,32 @@ class AgentIdentityTests(unittest.TestCase):
         self.assertFalse(forged.is_well_formed())
 
 
+    def test_attestation_rejects_bytes_subclasses(self):
+        identity, private_key = AgentIdentityAuthority.generate("agent-a")
+        attestation = AgentIdentityAuthority.sign(identity, private_key, b"boot-state:v1")
+
+        class HostileBytes(bytes):
+            pass
+
+        forged_statement = replace(attestation, statement=HostileBytes(attestation.statement))
+        forged_signature = replace(attestation, signature=HostileBytes(attestation.signature))
+        self.assertFalse(forged_statement.is_well_formed())
+        self.assertFalse(AgentIdentityAuthority.verify(forged_statement))
+        self.assertFalse(forged_signature.is_well_formed())
+        self.assertFalse(AgentIdentityAuthority.verify(forged_signature))
+
+    def test_attestation_subclass_is_rejected(self):
+        from core.identity import AgentAttestation
+
+        identity, private_key = AgentIdentityAuthority.generate("agent-a")
+        attestation = AgentIdentityAuthority.sign(identity, private_key, b"boot-state:v1")
+
+        class ExtendedAttestation(AgentAttestation):
+            pass
+
+        forged = ExtendedAttestation(attestation.identity, attestation.statement, attestation.signature)
+        self.assertFalse(AgentIdentityAuthority.verify(forged))
+
+
 if __name__ == "__main__":
     unittest.main()
