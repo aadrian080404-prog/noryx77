@@ -958,3 +958,20 @@ This pass traced the actual `Hypersynth.run()` allocation/execution path against
 - Exact HEAD `64390b8225238d6a4f59c4f4bef952859c99fa39`: NORYX7 Tests, Core Verification, JARVIS Polyglot, Source Secrecy and Runner Smoke completed successfully. Foundation Verification remained pending with no jobs returned. No six-workflow green claim is made for this HEAD.
 - The W01 identity changes above are newer than that verified HEAD and require a fresh CI run. Prior successful test counts do not transfer to these commits.
 - PR #213 remains open, draft and unmerged. `main` and the frozen architecture baseline remain untouched.
+
+
+### UIF route and capability metadata boundary hardening — 2026-12-05
+
+- W02: `SpecialistRoute.is_well_formed()` now requires exact built-in strings for domain, strategy, budget and rationale. Hostile string subclasses are rejected before invoking overridden methods; the stable route ID remains derived only from canonical routing semantics.
+- Added regression coverage proving a hostile route string cannot pass well-formedness or obtain a route ID.
+- W02: `WorkerExecutionEnvelope.validate_runtime_bindings()` no longer reads capability metadata through arbitrary `getattr()`. When metadata is supplied it must be the exact `CapabilityMetadata` contract with built-in string fields, and all four fields must match the envelope/action.
+- Updated envelope tests to use the real capability metadata contract and reject an arbitrary substituted object.
+- Code commits: `0b3985b4e2d92223ef44f160a355e69bc3ca67e9` (UIF route), `8928cd6a7bcf163682ebeaeb632c9d4f12babcc5` (capability metadata).
+- Test commits: `3e333e52d3fc709c779ff03a58059233702d75ac`, `1bf413f5815a5e5ddc694c935b1b2469de93527f`.
+
+### Verification snapshot before these latest edits
+
+- Exact HEAD `57070c777e9702c2a648a9c1569591aa33d44d1e`: NORYX7 Tests **1032 passed**, Core Verification **1032 passed**, JARVIS Python/Rust/Go passed, Source Secrecy passed, Runner Smoke passed.
+- Foundation Verification's full pytest step passed; NORYX Browser verification was still running at the last job snapshot. No Foundation overall pass is claimed for that HEAD.
+- The UIF and capability metadata changes above are newer than `57070c7` and require fresh six-workflow CI. No previous test count is transferred to them.
+- PR #213 remains open, draft and unmerged; main and the frozen architecture baseline remain untouched.
