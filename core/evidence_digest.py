@@ -15,7 +15,7 @@ def context_snapshot_digest(snapshot: ContextSnapshot) -> str:
     """Digest a ContextSnapshot or fail closed on unsupported context values."""
     if type(snapshot) is not ContextSnapshot:
         raise ValueError("context_snapshot_required")
-    if not isinstance(snapshot.task_id, str) or not snapshot.task_id.strip():
+    if type(snapshot.task_id) is not str or not snapshot.task_id.strip():
         raise ValueError("context_snapshot_task_id_required")
     if type(snapshot.values) is not dict:
         raise ValueError("context_snapshot_values_must_be_builtin_dict")
@@ -39,6 +39,11 @@ def action_spec_digest(action: ActionSpec) -> str:
     """Digest the complete action contract, including all parameters."""
     if type(action) is not ActionSpec or not action.is_well_formed():
         raise ValueError("action_spec_invalid")
+    for field_name in ("action_id", "action_type", "target", "risk_class", "execution_id"):
+        if type(getattr(action, field_name)) is not str:
+            raise ValueError("action_spec_text_field_must_be_builtin_string")
+    if type(action.requires_authorization) is not bool:
+        raise ValueError("action_spec_authorization_flag_must_be_boolean")
     # ActionSpec permits any Mapping by contract. This digest boundary accepts
     # only a built-in dict to avoid executing arbitrary Mapping implementations.
     if type(action.parameters) is not dict:
