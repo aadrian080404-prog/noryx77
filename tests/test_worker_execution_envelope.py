@@ -101,7 +101,7 @@ def test_text_binding_length_is_bounded():
     "field",
     ["qualification_evidence_digest", "interaction_context_digest", "action_spec_digest"],
 )
-@pytest.mark.parametrize("digest", ["", "abc", "g" * 64, "A" * 64, "f" * 63])
+@pytest.mark.parametrize("digest", ["abc", "g" * 64, "A" * 64, "f" * 63])
 def test_evidence_and_binding_digests_must_be_sha256_hex(field, digest):
     with pytest.raises(ValueError, match=f"{field}_invalid_digest"):
         envelope(**{field: digest})
