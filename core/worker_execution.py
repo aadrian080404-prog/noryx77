@@ -273,7 +273,11 @@ class CanonicalWorkerAdapter:
     @staticmethod
     def _verify_result_identity(result, *, agent_id: str, task_id: str, execution_id: str) -> VerificationResult:
         """Validate worker output identity and its own verification claim."""
-        if not isinstance(result, AgentResult) or not result.is_well_formed() or result.output is None:
+        if not isinstance(result, AgentResult) or not result.is_well_formed():
+            return VerificationResult(False, "execution", "worker_result_malformed")
+        if result.verification is None or not isinstance(result.verification, VerificationResult):
+            return VerificationResult(False, "execution", "worker_result_verification_invalid")
+        if result.output is None:
             return VerificationResult(False, "execution", "worker_result_malformed")
         if result.agent_id != agent_id:
             return VerificationResult(False, "execution", "worker_result_agent_mismatch")
