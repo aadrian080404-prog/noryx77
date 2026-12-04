@@ -184,6 +184,7 @@ def test_gateway_rejects_malformed_dispatch_identity_before_provider_call(
     gateway.register(Provider("primary", frozenset({"chat"}), lambda p: calls.append(p)))
     values = {
         "capability": "chat",
+        "payload": {},
         "principal_id": "principal",
         "logical_target": "provider:chat",
         "authorize_capability": "provider_execute",
