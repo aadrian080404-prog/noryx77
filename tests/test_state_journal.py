@@ -227,3 +227,20 @@ def test_encrypted_journal_rejects_unconfigured_key_identity(tmp_path):
     with pytest.raises(RuntimeError, match="state_journal_key_id_mismatch"):
         journal.recover()
     journal.close()
+
+
+def test_state_journal_rejects_hostile_path_and_key_identifier_subclasses(tmp_path):
+    class HostileString(str):
+        def strip(self, *args, **kwargs):
+            raise AssertionError("untrusted_string_method_called")
+
+    with pytest.raises(ValueError, match="journal_path_required"):
+        StateJournal(HostileString(str(tmp_path / "hostile.db")))
+
+    cipher = AuthenticatedCipher(InMemoryKeyProvider({"journal-key": b"x" * 32}))
+    with pytest.raises(ValueError, match="invalid_state_journal_key_id"):
+        StateJournal(
+            str(tmp_path / "hostile-key.db"),
+            cipher=cipher,
+            key_id=HostileString("journal-key"),
+        )
