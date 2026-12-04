@@ -7,6 +7,8 @@ from core.worker_execution import WorkerExecutionEnvelope
 
 
 def envelope(**overrides):
+    from core.evidence_digest import action_spec_digest
+
     values = {
         "task_id": "root-task-1",
         "execution_id": "exec-1",
@@ -20,7 +22,7 @@ def envelope(**overrides):
         "recovery_epoch": 3,
         "uif_route_id": "route-1",
         "interaction_context_digest": "b" * 64,
-        "action_spec_digest": "c" * 64,
+        "action_spec_digest": action_spec_digest(runtime_pair()[1]),
         "capability_id": "search",
         "capability_version": "1.0.0",
         "effect_class": "pure",
