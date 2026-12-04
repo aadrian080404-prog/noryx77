@@ -29,7 +29,7 @@ class StateJournal:
     def __init__(self, path: str, *, max_commits: int = 10_000, cipher: AuthenticatedCipher | None = None, key_id: str | None = None) -> None:
         if type(path) is not str or not path.strip():
             raise ValueError("journal_path_required")
-        if isinstance(max_commits, bool) or not isinstance(max_commits, int) or max_commits < 1:
+        if type(max_commits) is not int or max_commits < 1:
             raise ValueError("max_commits_must_be_positive")
         if (cipher is None) != (key_id is None):
             raise ValueError("state_journal_cipher_and_key_id_required_together")
@@ -165,7 +165,7 @@ class StateJournal:
             raise RuntimeError("state_journal_closed")
 
     def append(self, commit: StateCommit) -> None:
-        if not isinstance(commit, StateCommit):
+        if type(commit) is not StateCommit:
             raise TypeError("state_commit_required")
         with self._lock:
             self._ensure_open()
