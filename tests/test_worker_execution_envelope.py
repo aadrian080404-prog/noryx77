@@ -468,3 +468,31 @@ def test_identity_binding_keeps_principal_and_agent_namespaces_distinct():
     item.validate_runtime_bindings(
         task, action, identity=identity, identity_registry=registry,
     )
+
+
+def test_capability_path_rejects_null_output_even_if_verifier_claims_valid():
+    from core.worker_execution import CanonicalWorkerAdapter
+
+    class Capabilities:
+        def resolve(self, action_type):
+            return object() if action_type == "search" else None
+
+    class ToolExecutor:
+        capabilities = Capabilities()
+        def execute(self, action, *, calls_used, execution_id, principal):
+            return None, VerificationResult(True, "tool_result", "claimed_valid")
+
+    class Gate:
+        def authorize_and_execute(self, *args, **kwargs):
+            raise AssertionError("capability_path_must_use_tool_executor")
+
+    class Agent:
+        agent_id = "agent-1"
+
+    task, action = runtime_pair()
+    outcome = CanonicalWorkerAdapter(
+        Gate(), tool_executor=ToolExecutor(),
+    ).execute(Agent(), task, action, calls_used=0, execution_id="exec-1")
+    assert outcome.result is None
+    assert not outcome.verification.valid
+    assert outcome.verification.reason == "worker_result_malformed"
