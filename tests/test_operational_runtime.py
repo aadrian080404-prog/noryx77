@@ -42,8 +42,10 @@ def test_operational_runtime_executes_primary_secondary_primary_through_tool_mes
     result = runtime.run_hypersynth(task)
     # The agents may complete their bounded collaboration, but their local
     # structural checks are not independent semantic proof or calibrated evidence.
-    assert result["status"] == "rejected"
+    assert result["status"] == "completed_uncommitted"
     assert result["phase"] == "verification"
+    assert result["state_commit"] is None
+    assert result["memory_persisted"] is False
     assert result["execution_id"] == task.execution_id
     assert result["universal_intelligence"].commit_eligible is False
     assert result["universal_intelligence"].assessments[0].uncertainty == 1.0
