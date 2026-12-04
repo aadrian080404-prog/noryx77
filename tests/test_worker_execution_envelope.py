@@ -202,10 +202,7 @@ def test_canonical_worker_adapter_preserves_interaction_context_and_recovery_epo
             self.epochs = []
         def run_if_normal(self, operation, *, expected_epoch):
             self.epochs.append(expected_epoch)
-            return type("Decision", (), {
-                "allowed": True,
-                "verification": VerificationResult(True, "action_gate", "authorized"),
-            })(), operation()
+            return operation()
 
     class Gate:
         def authorize_and_execute(self, action, callback, *, calls_used, execution_id):
