@@ -14,6 +14,7 @@ from .policy import PolicyEngine
 from .reasoning import CrossChecker, HypothesisEngine, InternalSimulator
 from .security import SecurityBoundary
 from .supervisor import AgentSupervisor
+from .operational_fabric import OperationalAgentFabric
 from .metacognition import MetacognitionEngine
 from .recovery import RecoveryController
 from .subtask_uif import SubtaskUIFRouter
@@ -34,7 +35,7 @@ class Hypersynth:
     """Bounded cognitive kernel with one immutable execution identity per run."""
     PHASES = ("perception", "context", "planning", "hypothesis", "simulation", "allocation", "execution", "verification", "metacognition")
 
-    def __init__(self, verifier, router, *, planner=None, decomposer=None, context_manager=None, action_gate=None, supervisor=None, memory=None, audit=None, max_steps=8, max_agents=2, hypothesis_engine=None, simulator=None, cross_checker=None, metacognition=None, recovery=None, tool_executor=None, universal_intelligence=None, subtask_uif_router=None):
+    def __init__(self, verifier, router, *, planner=None, decomposer=None, context_manager=None, action_gate=None, supervisor=None, memory=None, audit=None, max_steps=8, max_agents=2, hypothesis_engine=None, simulator=None, cross_checker=None, metacognition=None, recovery=None, tool_executor=None, universal_intelligence=None, subtask_uif_router=None, operational_fabric=None):
         if isinstance(max_steps, bool) or not isinstance(max_steps, int) or max_steps < 1: raise ValueError("max_steps must be a positive integer")
         if isinstance(max_agents, bool) or not isinstance(max_agents, int) or max_agents < 1: raise ValueError("max_agents must be a positive integer")
         self.verifier, self.router, self.max_steps, self.max_agents = verifier, router, max_steps, max_agents
@@ -50,6 +51,8 @@ class Hypersynth:
         self.action_gate = action_gate
         self.audit = audit or AuditLog()
         self.supervisor = supervisor or AgentSupervisor(router, verifier, audit=self.audit)
+        if operational_fabric is not None and not isinstance(operational_fabric, OperationalAgentFabric): raise TypeError("invalid_operational_agent_fabric")
+        self.operational_fabric = operational_fabric
         self.memory = memory
         self.hypothesis_engine = hypothesis_engine or HypothesisEngine()
         self.simulator = simulator or InternalSimulator()
@@ -223,7 +226,7 @@ class Hypersynth:
                 return self._reject("allocation", routed_task, VerificationResult(False, "subtask_routing", "subtask_route_constraints_failure"), subtask_routes=subtask_routes)
             child = TaskSpec(step.step_id, routed_task.task_type, step.objective, routed_task.input, child_constraints, routed_task.verification_requirements, step.risk_class, routed_task.execution_id)
             try:
-                selected, decision = self.supervisor.select(child, preferred=agent_id)
+                selected, decision = (self.operational_fabric.select(child, preferred=agent_id) if self.operational_fabric is not None else self.supervisor.select(child, preferred=agent_id))
             except Exception:
                 return self._reject("allocation", routed_task, VerificationResult(False, "allocation", "agent_selection_failure"))
             if not decision.accepted or selected is None:
@@ -262,7 +265,7 @@ class Hypersynth:
                 return self._reject("execution", routed_task, VerificationResult(False, "execution", "agent_execution_failure"), results=tuple(results))
             timeout = self._deadline_rejection(routed_task, "execution", deadline_check)
             if timeout: return dict(timeout, results=tuple(results))
-            admission = self.supervisor.admit(child, result, selected_agent_id=agent.agent_id)
+            admission = (self.operational_fabric.admit(child, result, selected_agent_id=agent.agent_id) if self.operational_fabric is not None else self.supervisor.admit(child, result, selected_agent_id=agent.agent_id))
             if not admission.valid: return self._reject("verification", routed_task, admission, results=tuple(results))
             if not isinstance(result, AgentResult): return self._reject("verification", routed_task, VerificationResult(False, "agent_result", "malformed_agent_result"), results=tuple(results))
             if result.execution_id != routed_task.execution_id: return self._reject("verification", routed_task, VerificationResult(False, "agent_result", "execution_identity_mismatch"), results=tuple(results))
