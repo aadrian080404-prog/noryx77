@@ -780,3 +780,24 @@ The initial regression exposed a second hidden coupling:
 4. Bind non-pure effects to a caller-stable provider operation ID and the durable ledger. Indeterminate outcomes must stop for reconciliation; cancellation is not rollback.
 5. Enable bounded parallel execution only after each plan step passes the same envelope/authorization path and effect classification. Unknown or externally side-effecting steps remain sequential/denied until safe reconciliation exists.
 6. Persist memory only after the durable state commit, with key ID and recovery lifecycle checks.
+
+
+## 31. Capability metadata foundation — 2026-12-04
+
+### Implementation
+- CapabilityRegistry now records immutable metadata for each registration: capability name, version, effect class and existing risk class.
+- Added metadata(name) as a read-only descriptor lookup; resolve(name) and risk(name) retain their previous behavior.
+- Effect classes are constrained to the closed vocabulary: pure, idempotent, non_idempotent, unknown.
+- Legacy registrations default to version 1 and effect_class unknown. This is intentionally conservative: existing handlers are not silently reclassified as pure or idempotent.
+- Added focused tests for metadata lookup, backward-compatible defaults, bounded version validation, closed effect-class validation and unknown capability lookup.
+- Commits:
+  - 54b7c919d91618a010e6da1206b109a2d0c27485 — registry metadata.
+  - c0712fa74a2bdbb5e41ef08fca828e7fb1541839 — metadata tests.
+
+### Scope and remaining gate
+- This is the metadata prerequisite for binding capability version/effect class into WorkerExecutionEnvelope; it does not yet create or validate an envelope in the HYPERSYNTH dispatch path.
+- Unknown/non-pure effect classes must not be treated as parallel-safe. A provider operation ID must come from the caller's durable operation identity and be bound to ProviderOperationLedger; it must not be generated as an untracked local hash.
+- Existing ToolExecutor dispatch semantics and the direct-agent ActionGate path are unchanged.
+- The new tests and code have not yet been executed by CI on this exact branch head. No pass count is claimed.
+- The full integration gate remains open for runtime-owned qualification evidence, identity trust revalidation, canonical UIF/context/action digests, recovery epoch binding, provider-ledger dispatch, independent semantic verification and durable commit/memory sequencing.
+- External platform dependencies remain separate: KMS/HSM key authority and recovery, OS-level egress enforcement, federated membership/consensus, and trusted independently sourced FINCH holdout data cannot be certified by repository-local unit tests alone.
