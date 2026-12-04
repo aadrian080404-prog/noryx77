@@ -75,11 +75,12 @@ class RuntimeEncryptedMemoryTests(unittest.TestCase):
                 input="input",
             )
         )
-        self.assertEqual(result["status"], "completed", result)
+        self.assertEqual(result["status"], "completed_uncommitted", result)
         execution_id = result["execution_id"]
-        self.assertTrue(result["memory_persisted"])
-        self.assertIsNotNone(runtime.state.get(execution_id))
-        self.assertEqual(len(memory.list(execution_id=execution_id)), 2)
+        self.assertFalse(result["memory_persisted"])
+        self.assertIsNone(result["state_commit"])
+        self.assertIsNone(runtime.state.get(execution_id))
+        self.assertEqual(len(memory.list(execution_id=execution_id)), 0)
         runtime.close()
 
 
