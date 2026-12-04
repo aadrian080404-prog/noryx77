@@ -89,19 +89,51 @@ class WorkerExecutionEnvelope:
             if len(self.provider_operation_id.encode("utf-8")) > self.MAX_TEXT_BYTES:
                 raise ValueError("provider_operation_id_too_long")
 
-    def validate_runtime_bindings(self, task, action) -> None:
-        """Reject a TaskSpec/ActionSpec pair that does not match this envelope.
+    def validate_runtime_bindings(
+        self, task, action, *, context_snapshot=None, capability_metadata=None,
+        identity=None, identity_registry=None, recovery_epoch=None,
+    ) -> None:
+        """Revalidate supplied runtime evidence against this immutable envelope.
 
-        This checks structural identity only. It does not replace ActionGate,
-        supervisor admission, qualification lookups, recovery fencing or effect
-        reconciliation; those authorities must still run at execution time.
+        Optional authorities are checked only when supplied. This method never
+        manufactures missing qualification, identity, route, or provider proof.
+        It does not replace ActionGate, supervisor admission, qualification
+        registry checks, recovery fencing or provider reconciliation.
         """
         from .contracts import ActionSpec, TaskSpec
+        from .evidence_digest import action_spec_digest, context_snapshot_digest
+        from .identity import AgentIdentity
 
         if not isinstance(task, TaskSpec) or not task.is_well_formed():
             raise ValueError("worker_task_invalid")
         if not isinstance(action, ActionSpec) or not action.is_well_formed():
             raise ValueError("worker_action_invalid")
+        if action_spec_digest(action) != self.action_spec_digest:
+            raise ValueError("worker_action_digest_mismatch")
+        if context_snapshot is not None:
+            if context_snapshot_digest(context_snapshot) != self.interaction_context_digest:
+                raise ValueError("worker_context_digest_mismatch")
+        if capability_metadata is not None:
+            if (
+                getattr(capability_metadata, "name", None) != self.capability_id
+                or getattr(capability_metadata, "version", None) != self.capability_version
+                or getattr(capability_metadata, "effect_class", None) != self.effect_class
+            ):
+                raise ValueError("worker_capability_metadata_mismatch")
+        if identity is not None or identity_registry is not None:
+            if (
+                type(identity) is not AgentIdentity
+                or identity.agent_id != self.agent_id
+                or identity.agent_id != self.principal_id
+                or identity_registry is None
+                or not identity_registry.is_trusted(identity)
+            ):
+                raise ValueError("worker_identity_not_trusted")
+        if recovery_epoch is not None:
+            if isinstance(recovery_epoch, bool) or type(recovery_epoch) is not int:
+                raise ValueError("worker_recovery_epoch_invalid")
+            if recovery_epoch != self.recovery_epoch:
+                raise ValueError("worker_recovery_epoch_mismatch")
         if task.task_id != self.step_id:
             raise ValueError("worker_task_identity_mismatch")
         if task.execution_id != self.execution_id or action.execution_id != self.execution_id:
