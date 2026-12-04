@@ -116,13 +116,13 @@ class WorkerExecutionEnvelope:
                 getattr(capability_metadata, "name", None) != self.capability_id
                 or getattr(capability_metadata, "version", None) != self.capability_version
                 or getattr(capability_metadata, "effect_class", None) != self.effect_class
+                or getattr(capability_metadata, "risk_class", None) != action.risk_class
             ):
                 raise ValueError("worker_capability_metadata_mismatch")
         if identity is not None or identity_registry is not None:
             if (
                 type(identity) is not AgentIdentity
                 or identity.agent_id != self.agent_id
-                or identity.agent_id != self.principal_id
                 or identity_registry is None
                 or not identity_registry.is_trusted(identity)
             ):
