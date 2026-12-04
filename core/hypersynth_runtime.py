@@ -17,11 +17,13 @@ from .security import SecurityBoundary
 from .verification import VerificationEngine
 from .tools import ToolExecutor
 from .frontier_capabilities import install_frontier_capabilities
+from .operational_fabric import OperationalAgentFabric
+from .skill_qualification import SkillQualificationRegistry
 
 
 class HypersynthRuntime:
     """Fail-closed facade owning HYPERSYNTH safety dependencies and context."""
-    def __init__(self, verifier=None, router=None, planner=None, audit=None, limits=None, memory=None, clock=None, recovery=None):
+    def __init__(self, verifier=None, router=None, planner=None, audit=None, limits=None, memory=None, clock=None, recovery=None, qualification_registry=None):
         self.audit = audit or AuditLog()
         self.verifier = verifier or VerificationEngine()
         self.router = router or ResourceRouter()
@@ -29,6 +31,8 @@ class HypersynthRuntime:
         self.clock = clock or time.monotonic
         self.policy = PolicyEngine()
         self.recovery = recovery or RecoveryController()
+        if qualification_registry is not None and not isinstance(qualification_registry, SkillQualificationRegistry): raise TypeError("invalid_skill_qualification_registry")
+        self.operational_fabric = OperationalAgentFabric(self.router, self.verifier, audit=self.audit, qualification_registry=qualification_registry) if qualification_registry is not None else None
         if not isinstance(self.recovery, RecoveryController): raise TypeError("invalid_recovery_controller")
         self.identity_registry = getattr(self.router, "identity_registry", None)
         self.security = SecurityBoundary(self.policy, self.verifier, self.recovery)
@@ -42,6 +46,7 @@ class HypersynthRuntime:
             self.verifier, self.router, planner=planner, action_gate=self.action_gate,
             memory=self.memory, audit=self.audit, max_steps=self.limits.max_actions_per_task,
             recovery=self.recovery, tool_executor=self.tool_executor,
+            operational_fabric=self.operational_fabric,
         )
 
     def _execute_agent_collaboration(self, target, parameters):
