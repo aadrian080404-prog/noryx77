@@ -35,11 +35,12 @@ class AgentIdentity:
 
     def is_well_formed(self) -> bool:
         return (
-            isinstance(self.agent_id, str)
+            type(self.agent_id) is str
             and bool(self.agent_id.strip())
             and len(self.agent_id.encode("utf-8")) <= MAX_ID_SIZE
-            and isinstance(self.public_key, bytes)
+            and type(self.public_key) is bytes
             and len(self.public_key) == PUBLIC_KEY_SIZE
+            and type(self.version) is int
             and self.version == IDENTITY_VERSION
         )
 
