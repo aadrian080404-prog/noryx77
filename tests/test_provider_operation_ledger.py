@@ -39,6 +39,30 @@ def _receipt(value="provider-reconciliation-receipt"):
     return hashlib.sha256(value.encode()).hexdigest()
 
 
+class CustomPayload(dict):
+    pass
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        CustomPayload({"amount": 1}),
+        {"amount": float("nan")},
+        {"amount": 1 << 63},
+        {"nested": object()},
+    ],
+)
+def test_provider_ledger_rejects_noncanonical_payloads_before_persisting(tmp_path, payload):
+    ledger = ProviderOperationLedger(str(tmp_path / "noncanonical.sqlite"))
+    with pytest.raises(ValueError, match="provider_payload_not_canonicalizable"):
+        ledger.prepare(
+            "noncanonical-op", principal_id="principal", capability="payment",
+            logical_target="merchant:1", payload=payload,
+        )
+    assert ledger.get("noncanonical-op") is None
+    ledger.close()
+
+
 def test_operation_ledger_persists_success_and_prevents_replay(tmp_path):
     path = str(tmp_path / "operations.sqlite")
     first = ProviderOperationLedger(path)
