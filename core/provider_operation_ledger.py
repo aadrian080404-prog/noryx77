@@ -73,7 +73,7 @@ class ProviderOperationLedger:
 
     @staticmethod
     def _text(value: str, field: str, limit: int = 256) -> str:
-        if not isinstance(value, str) or not value.strip() or len(value.encode("utf-8")) > limit:
+        if type(value) is not str or not value.strip() or len(value.encode("utf-8")) > limit:
             raise ValueError(f"invalid_{field}")
         return value
 
@@ -135,7 +135,7 @@ class ProviderOperationLedger:
         )
 
     def finish(self, operation_id: str, status: str, *, provider: str) -> ProviderOperation:
-        if status not in {"succeeded", "not_applied", "indeterminate"}:
+        if type(status) is not str or status not in {"succeeded", "not_applied", "indeterminate"}:
             raise ValueError("invalid_provider_operation_status")
         provider = self._text(provider, "provider")
         return self._transition(
@@ -147,10 +147,10 @@ class ProviderOperationLedger:
         self, operation_id: str, *, actor_id: str, outcome: str, receipt_digest: str,
     ) -> ProviderOperation:
         actor_id = self._text(actor_id, "reconciler_id")
-        if outcome not in {"applied", "not_applied"}:
+        if type(outcome) is not str or outcome not in {"applied", "not_applied"}:
             raise ValueError("invalid_reconciliation_outcome")
         if (
-            not isinstance(receipt_digest, str) or len(receipt_digest) != 64
+            type(receipt_digest) is not str or len(receipt_digest) != 64
             or any(ch not in "0123456789abcdef" for ch in receipt_digest)
         ):
             raise ValueError("reconciliation_receipt_digest_required")
