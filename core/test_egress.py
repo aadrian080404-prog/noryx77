@@ -170,3 +170,9 @@ if __name__ == "__main__":
         self.assertEqual(EgressPolicy._canonical_host("Example.COM."), "example.com")
         self.assertEqual(EgressPolicy._canonical_host("2001:0db8::1"), "2001:db8::1")
 
+
+
+def test_rejects_ambiguous_numeric_host_not_accepted_as_ip_literal():
+    for host in ("127.000.000.001", "2130706433", "123.456"):
+        with pytest.raises(ValueError):
+            EgressRequest("agent", host, 443)
