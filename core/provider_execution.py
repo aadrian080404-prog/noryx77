@@ -50,7 +50,7 @@ class ProviderExecutionGateway:
         operation_ledger: ProviderOperationLedger | None = None,
     ) -> None:
         self.router = router or ProviderRouter()
-        if operation_ledger is not None and not isinstance(operation_ledger, ProviderOperationLedger):
+        if operation_ledger is not None and type(operation_ledger) is not ProviderOperationLedger:
             raise TypeError("invalid_provider_operation_ledger")
         self.operation_ledger = operation_ledger
         self._resilient = (
