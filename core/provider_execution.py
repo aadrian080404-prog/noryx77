@@ -77,8 +77,18 @@ class ProviderExecutionGateway:
         authorize: Callable[[str, str, str], bool],
         operation_id: str | None = None,
     ) -> ProviderExecutionResult:
-        if not isinstance(principal_id, str) or not principal_id.strip():
+        if type(principal_id) is not str or not principal_id.strip():
             raise PermissionError("provider_principal_required")
+        if type(capability) is not str or not capability.strip():
+            raise ValueError("provider_capability_required")
+        if type(logical_target) is not str or not logical_target.strip():
+            raise ValueError("provider_logical_target_required")
+        if type(authorize_capability) is not str or not authorize_capability.strip():
+            raise ValueError("provider_authorize_capability_required")
+        if operation_id is not None and (
+            type(operation_id) is not str or not operation_id.strip()
+        ):
+            raise ValueError("invalid_provider_operation_id")
         if not callable(authorize):
             raise TypeError("provider_authorizer_required")
 
