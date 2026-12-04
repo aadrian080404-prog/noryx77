@@ -227,15 +227,25 @@ class Hypersynth:
             except Exception:
                 return self._reject("allocation", routed_task, VerificationResult(False, "subtask_routing", "subtask_route_constraints_failure"), subtask_routes=subtask_routes)
             child = TaskSpec(step.step_id, routed_task.task_type, step.objective, routed_task.input, child_constraints, routed_task.verification_requirements, step.risk_class, routed_task.execution_id)
+            fabric = self.operational_fabric
+            if fabric is None and isinstance(self.supervisor, OperationalAgentFabric):
+                fabric = self.supervisor
             try:
-                selected, decision = (self.operational_fabric.select(child, preferred=agent_id) if self.operational_fabric is not None else self.supervisor.select(child, preferred=agent_id))
+                selected, decision = (fabric.select(child, preferred=agent_id) if fabric is not None else self.supervisor.select(child, preferred=agent_id))
             except Exception:
                 return self._reject("allocation", routed_task, VerificationResult(False, "allocation", "agent_selection_failure"))
             if not decision.accepted or selected is None:
                 return self._reject("allocation", routed_task, VerificationResult(False, "allocation", decision.reason))
-            assignments.append((selected, child, step))
+            try:
+                qualification_snapshot = (
+                    fabric.qualification_snapshot(child, selected.agent_id)
+                    if fabric is not None else None
+                )
+            except Exception:
+                return self._reject("allocation", routed_task, VerificationResult(False, "allocation", "qualification_snapshot_unavailable"))
+            assignments.append((selected, child, step, qualification_snapshot, fabric))
         results = []
-        for index, (agent, child, step) in enumerate(assignments):
+        for index, (agent, child, step, qualification_snapshot, fabric) in enumerate(assignments):
             timeout = self._deadline_rejection(routed_task, "execution", deadline_check)
             if timeout: return dict(timeout, results=tuple(results))
             action = ActionSpec("act:" + child.task_id, step.action_type, target=step.objective, parameters={"input": routed_task.input, "constraints": dict(child.constraints), "task_id": child.task_id, "task_type": child.task_type, "verification_requirements": tuple(child.verification_requirements), "risk_class": child.risk_class, "execution_id": routed_task.execution_id}, risk_class=step.risk_class, execution_id=routed_task.execution_id)
@@ -253,7 +263,14 @@ class Hypersynth:
                 return self._reject("execution", routed_task, VerificationResult(False, "execution", "worker_result_missing"), results=tuple(results))
             timeout = self._deadline_rejection(routed_task, "execution", deadline_check)
             if timeout: return dict(timeout, results=tuple(results))
-            admission = (self.operational_fabric.admit(child, result, selected_agent_id=agent.agent_id) if self.operational_fabric is not None else self.supervisor.admit(child, result, selected_agent_id=agent.agent_id))
+            admission = (
+                fabric.admit(
+                    child, result, selected_agent_id=agent.agent_id,
+                    qualification_snapshot=qualification_snapshot,
+                )
+                if fabric is not None
+                else self.supervisor.admit(child, result, selected_agent_id=agent.agent_id)
+            )
             if not admission.valid: return self._reject("verification", routed_task, admission, results=tuple(results))
             if not isinstance(result, AgentResult): return self._reject("verification", routed_task, VerificationResult(False, "agent_result", "malformed_agent_result"), results=tuple(results))
             if result.execution_id != routed_task.execution_id: return self._reject("verification", routed_task, VerificationResult(False, "agent_result", "execution_identity_mismatch"), results=tuple(results))
