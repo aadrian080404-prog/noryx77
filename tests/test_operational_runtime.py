@@ -40,11 +40,17 @@ def test_operational_runtime_executes_primary_secondary_primary_through_tool_mes
         execution_id="execution-operational-e2e",
     )
     result = runtime.run_hypersynth(task)
-    assert result["status"] == "completed"
+    # The agents may complete their bounded collaboration, but their local
+    # structural checks are not independent semantic proof or calibrated evidence.
+    assert result["status"] == "rejected"
+    assert result["phase"] == "verification"
     assert result["execution_id"] == task.execution_id
-    assert result["results"][-1].output.startswith("RECONCILED:")
+    assert result["universal_intelligence"].commit_eligible is False
+    assert result["universal_intelligence"].assessments[0].uncertainty == 1.0
     events = runtime.audit.snapshot()
     assert any(event.get("event") == "agent_collaboration_completed" for event in events)
+    assessed = next(event for event in events if event.get("event") == "universal_intelligence_assessed")
+    assert assessed["evidence_provenance"] == "structural_only_uncalibrated"
     assert runtime.agent_runtime.online is True
 
 
