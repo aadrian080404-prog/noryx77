@@ -108,8 +108,6 @@ class WorkerExecutionEnvelope:
             raise ValueError("worker_task_invalid")
         if not isinstance(action, ActionSpec) or not action.is_well_formed():
             raise ValueError("worker_action_invalid")
-        if action_spec_digest(action) != self.action_spec_digest:
-            raise ValueError("worker_action_digest_mismatch")
         if context_snapshot is not None:
             if context_snapshot_digest(context_snapshot) != self.interaction_context_digest:
                 raise ValueError("worker_context_digest_mismatch")
@@ -154,6 +152,8 @@ class WorkerExecutionEnvelope:
         }
         if any(action.parameters.get(key) != value for key, value in expected_parameters.items()):
             raise ValueError("worker_action_task_binding_mismatch")
+        if action_spec_digest(action) != self.action_spec_digest:
+            raise ValueError("worker_action_digest_mismatch")
 
 
 
