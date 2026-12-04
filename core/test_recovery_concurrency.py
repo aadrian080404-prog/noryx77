@@ -172,3 +172,14 @@ class RecoveryConcurrencyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RecoveryConfigurationBoundaryTests(unittest.TestCase):
+    def test_concurrency_bound_rejects_bool_float_and_integer_subclass(self):
+        class ExtendedInt(int):
+            pass
+
+        for value in (True, 1.0, ExtendedInt(2), 0, 257):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, "invalid_recovery_concurrency_bound"):
+                    RecoveryController(max_concurrent_operations=value)
