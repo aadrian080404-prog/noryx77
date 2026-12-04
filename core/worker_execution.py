@@ -89,7 +89,7 @@ class WorkerExecutionEnvelope:
             raise ValueError("worker_task_invalid")
         if not isinstance(action, ActionSpec) or not action.is_well_formed():
             raise ValueError("worker_action_invalid")
-        if task.task_id != self.step_id or task.task_id != self.task_id:
+        if task.task_id != self.step_id:
             raise ValueError("worker_task_identity_mismatch")
         if task.execution_id != self.execution_id or action.execution_id != self.execution_id:
             raise ValueError("worker_execution_identity_mismatch")
