@@ -35,6 +35,7 @@ class KeyLifecycle:
 
     def __init__(self) -> None:
         self._records: dict[str, KeyRecord] = {}
+        self._history: dict[tuple[str, int], KeyRecord] = {}
         self._lock = RLock()
 
     def register(self, key_id: str, *, version: int = 1) -> KeyRecord:
@@ -47,6 +48,7 @@ class KeyLifecycle:
                 raise ValueError("key_id_already_registered")
             record = KeyRecord(key_id, version, KeyState.ACTIVE)
             self._records[key_id] = record
+            self._history[(key_id, version)] = record
             return record
 
     def rotate(self, key_id: str) -> KeyRecord:
@@ -58,7 +60,10 @@ class KeyLifecycle:
                 raise PermissionError("revoked_key_cannot_rotate")
             if current.state is KeyState.RETIRING:
                 raise PermissionError("retiring_key_cannot_reactivate")
+            retiring = KeyRecord(key_id, current.version, KeyState.RETIRING)
             record = KeyRecord(key_id, current.version + 1, KeyState.ACTIVE)
+            self._history[(key_id, current.version)] = retiring
+            self._history[(key_id, record.version)] = record
             self._records[key_id] = record
             return record
 
@@ -71,6 +76,7 @@ class KeyLifecycle:
                 raise PermissionError("revoked_key_cannot_retire")
             record = KeyRecord(key_id, current.version, KeyState.RETIRING)
             self._records[key_id] = record
+            self._history[(key_id, current.version)] = record
             return record
 
     def revoke(self, key_id: str) -> KeyRecord:
@@ -80,6 +86,7 @@ class KeyLifecycle:
                 raise KeyError("unknown_key_id")
             record = KeyRecord(key_id, current.version, KeyState.REVOKED)
             self._records[key_id] = record
+            self._history[(key_id, current.version)] = record
             return record
 
     def require_active(self, key_id: str) -> KeyRecord:
@@ -91,6 +98,23 @@ class KeyLifecycle:
                 raise PermissionError("key_not_active")
             return record
 
-    def snapshot(self) -> tuple[KeyRecord, ...]:
+    def get_version(self, key_id: str, version: int) -> KeyRecord:
+        if type(key_id) is not str or not key_id.strip():
+            raise ValueError("invalid_key_id")
+        if type(version) is not int or version < 1:
+            raise ValueError("invalid_key_version")
         with self._lock:
-            return tuple(self._records.values())
+            record = self._history.get((key_id, version))
+            if record is None:
+                raise KeyError("unknown_key_version")
+            return record
+
+    def snapshot(self) -> tuple[KeyRecord, ...]:
+        """Return the current version of each logical key identifier."""
+        with self._lock:
+            return tuple(self._records[key] for key in sorted(self._records))
+
+    def history(self) -> tuple[KeyRecord, ...]:
+        """Return every tracked version, including retired and revoked versions."""
+        with self._lock:
+            return tuple(self._history[key] for key in sorted(self._history, key=lambda item: (item[0], item[1])))
