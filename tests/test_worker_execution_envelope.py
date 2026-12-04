@@ -577,3 +577,44 @@ def test_runtime_bindings_reject_unqualified_or_unbound_snapshot():
             task, action, principal_id="principal-1",
             qualification_snapshot=suspended,
         )
+
+
+@pytest.mark.parametrize("revision", [True, 4.0, 0, -1])
+def test_runtime_bindings_reject_noncanonical_qualification_revisions(revision):
+    from core.skill_qualification import SkillQualification
+
+    task, action = runtime_pair()
+    snapshot = SkillQualification(
+        "agent-1", "research", "2.1.0", "approved", "a" * 64,
+        "reviewer-1", revision,
+    )
+
+    class Registry:
+        def get(self, agent_id, skill_name, version):
+            return snapshot
+
+    with pytest.raises(ValueError, match="worker_qualification_snapshot_mismatch"):
+        envelope().validate_runtime_bindings(
+            task, action, principal_id="principal-1",
+            qualification_snapshot=snapshot, qualification_registry=Registry(),
+        )
+
+
+def test_runtime_bindings_reject_noncanonical_registry_result():
+    from core.skill_qualification import SkillQualification
+
+    task, action = runtime_pair()
+    snapshot = SkillQualification(
+        "agent-1", "research", "2.1.0", "approved", "a" * 64,
+        "reviewer-1", 4,
+    )
+
+    class Registry:
+        def get(self, agent_id, skill_name, version):
+            return {"status": "approved"}
+
+    with pytest.raises(ValueError, match="worker_qualification_registry_unavailable"):
+        envelope().validate_runtime_bindings(
+            task, action, principal_id="principal-1",
+            qualification_snapshot=snapshot, qualification_registry=Registry(),
+        )
