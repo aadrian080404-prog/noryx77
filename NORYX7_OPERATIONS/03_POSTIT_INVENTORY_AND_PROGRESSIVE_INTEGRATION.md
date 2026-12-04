@@ -928,3 +928,33 @@ This pass traced the actual `Hypersynth.run()` allocation/execution path against
 - W06/W07: independent semantic verifier and trusted holdout/calibration provenance remain open.
 - W08: application-level egress only; OS/network enforcement remains open.
 - W11: fixed-epoch durable vote journal only; distributed consensus and membership lifecycle remain open.
+
+
+### Identity-boundary hardening and current parallel review — 2026-12-05
+
+#### W01 — cryptographic identity field canonicalization
+- `AgentIdentity.is_well_formed()` now requires exact built-in `str`, `bytes` and `int` field types. A boolean version can no longer pass as integer version 1, and hostile string/bytes subclasses are rejected before invoking overridden methods.
+- Added regression tests for boolean version, hostile string subclass and bytes subclass.
+- Code commit: `d1149549d5d35b5a1fb68100d2c8fb6f0c196d9c`.
+- Test commit: `2825fda5d49cb05ea11e6b4819122a9296f38eae`.
+
+#### W02 — canonical worker envelope source audit
+- The HYPERSYNTH allocation path has all the local ingredients for an envelope except an authenticated runtime principal: child task/action, selected agent, qualification snapshot (when configured), subtask UIF route, context snapshot and captured recovery epoch.
+- The current adapter still does not accept or validate `WorkerExecutionEnvelope`; it executes through the existing ToolExecutor or ActionGate route. This is intentionally not described as end-to-end envelope integration.
+- The envelope's optional authority arguments remain optional. Making them mandatory at the adapter boundary must happen together with a real principal source, capability registry metadata, exact identity registry and effect/ledger binding; fabricating a principal or substituting agent identity is forbidden.
+- HYPERSYNTH remains sequential. The separate coordinator and local recovery concurrent-admission primitive are not wired into the canonical execution loop.
+
+#### Cross-workstream status refresh
+- W03/W09: canonical state serialization and encrypted memory persistence exist in configured profiles; plaintext-compatible StateJournal mode and external KMS/HSM/key recovery lifecycle remain open.
+- W04: bounded local recovery admission and separately tested coordinator scheduling exist; canonical HYPERSYNTH integration, distributed leases and cross-process fencing remain open.
+- W05/W12: provider ledger and stable operation-ID fencing exist, but ledger coverage is optional; provider-native status reconciliation, signed receipts and settlement/final accounting remain open.
+- W06: the independent-verifier callback seam exists; no production-grade independent semantic proof authority is connected, so commit remains blocked without it.
+- W07: calibration/holdout separation checks exist; independently sourced trusted holdout provenance remains open.
+- W08: application-level egress policy and leases exist; OS/network-layer enforcement remains open.
+- W11: durable vote evidence and fixed-epoch quorum checks exist; distributed consensus, transport and membership reconfiguration remain open.
+- W10: qualification snapshots and live registry re-checks exist; signed independent reviewer attestations and federated trust lifecycle remain open.
+
+#### Verification boundary
+- Exact HEAD `64390b8225238d6a4f59c4f4bef952859c99fa39`: NORYX7 Tests, Core Verification, JARVIS Polyglot, Source Secrecy and Runner Smoke completed successfully. Foundation Verification remained pending with no jobs returned. No six-workflow green claim is made for this HEAD.
+- The W01 identity changes above are newer than that verified HEAD and require a fresh CI run. Prior successful test counts do not transfer to these commits.
+- PR #213 remains open, draft and unmerged. `main` and the frozen architecture baseline remain untouched.
