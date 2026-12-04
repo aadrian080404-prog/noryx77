@@ -169,6 +169,6 @@ class AgentIdentityAuthority:
 
     @staticmethod
     def verify_identity(identity: AgentIdentity, registry: IdentityRegistry | None = None) -> bool:
-        if not isinstance(identity, AgentIdentity) or not identity.is_well_formed():
+        if type(identity) is not AgentIdentity or not identity.is_well_formed():
             return False
         return registry is None or registry.is_trusted(identity)
