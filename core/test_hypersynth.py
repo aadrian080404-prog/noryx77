@@ -36,17 +36,19 @@ class HypersynthTests(unittest.TestCase):
 
     def test_full_controlled_cycle(self):
         result = self.kernel.run(self.task(execution_id="exec-1"))
-        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["status"], "completed_uncommitted")
         self.assertEqual(result["execution_id"], "exec-1")
         self.assertEqual(result["results"][0].execution_id, "exec-1")
-        self.assertEqual(result["state"].execution_id, "exec-1")
+        self.assertNotIn("state", result)
+        self.assertEqual(result["commit_status"], "blocked")
+        self.assertFalse(result["commit_eligible"])
 
     def test_missing_execution_id_gets_fresh_run_binding(self):
         task = self.task()
         first = self.kernel.run(task)
         second = self.kernel.run(task)
-        self.assertEqual(first["status"], "completed")
-        self.assertEqual(second["status"], "completed")
+        self.assertEqual(first["status"], "completed_uncommitted")
+        self.assertEqual(second["status"], "completed_uncommitted")
         self.assertTrue(first["execution_id"])
         self.assertTrue(second["execution_id"])
         self.assertNotEqual(first["execution_id"], second["execution_id"])
@@ -65,7 +67,7 @@ class HypersynthTests(unittest.TestCase):
         router.register(CapturingAgent())
         kernel = Hypersynth(self.verifier, router)
         result = kernel.run(self.task(execution_id="parent-exec"))
-        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["status"], "completed_uncommitted")
         self.assertEqual(seen, ["parent-exec"])
 
     def test_consensus_rejects_cross_execution_results(self):
@@ -104,7 +106,7 @@ class HypersynthTests(unittest.TestCase):
     def test_runtime_contains_audit(self):
         result = HypersynthRuntime(self.verifier, self.router).run(self.task())
         self.assertIn("audit", result)
-        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["status"], "completed_uncommitted")
 
     def test_disagreement_is_fail_closed(self):
         from .coordination import AgentCoordinator
@@ -216,7 +218,7 @@ class HypersynthTests(unittest.TestCase):
 
         result = kernel.run(task)
 
-        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["status"], "completed_uncommitted")
         self.assertEqual(len(result["plan"].steps), 3)
         self.assertEqual(len(result["results"]), 3)
         self.assertEqual({item.agent_id for item in result["results"]}, {"first-agent"})
@@ -248,7 +250,7 @@ class HypersynthTests(unittest.TestCase):
                                    new_status="approved", actor_id="reviewer", evidence_digest=evidence)
         runtime = HypersynthRuntime(self.verifier, self.router, qualification_registry=qualifications)
         result = runtime.run(self.task(task_id="qualified-runtime"))
-        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["status"], "completed_uncommitted")
         self.assertTrue(result["verification"].valid)
 
 
@@ -276,7 +278,7 @@ class HypersynthTests(unittest.TestCase):
                                    new_status="approved", actor_id="reviewer", evidence_digest=evidence)
         runtime = NORYXRuntime(qualification_registry=qualifications)
         result = runtime.run(self.task(task_id="direct-qualified"))
-        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["status"], "completed_uncommitted")
 
 
 if __name__ == "__main__": unittest.main()
