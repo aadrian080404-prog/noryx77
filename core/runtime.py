@@ -430,6 +430,37 @@ class NORYXRuntime:
                     self.audit, execution_id=execution_id,
                 )
 
+            if result.get("status") == "completed_uncommitted":
+                verification = result.get("verification")
+                fabric_result = result.get("universal_intelligence")
+                results = result.get("results")
+                if not (
+                    isinstance(verification, VerificationResult)
+                    and verification.is_well_formed()
+                    and verification.valid
+                    and verification.stage == "hypersynth_result"
+                    and getattr(fabric_result, "commit_eligible", None) is False
+                    and result.get("commit_eligible") is False
+                    and isinstance(results, tuple)
+                    and results
+                ):
+                    return self._rejection(envelope, task_id, "invalid_uncommitted_execution_contract", self.audit, verification=verification, execution_id=execution_id)
+                final_result = results[-1]
+                final_answer = getattr(final_result, "output", None)
+                agent_id = getattr(final_result, "agent_id", None)
+                if not isinstance(final_answer, str) or not isinstance(agent_id, str) or not agent_id.strip():
+                    return self._rejection(envelope, task_id, "invalid_uncommitted_execution_result", self.audit, execution_id=execution_id)
+                runtime_verification = self.verifier.verify_output(final_answer, stage="runtime_result")
+                if not (runtime_verification.is_well_formed() and runtime_verification.valid and runtime_verification.stage == "runtime_result"):
+                    return self._rejection(envelope, task_id, runtime_verification.reason or "runtime_verification_failed", self.audit, verification=runtime_verification, execution_id=execution_id)
+                try:
+                    self._principal_binding(agent_id)
+                    self.recovery.require_normal()
+                except (PermissionError, LookupError) as exc:
+                    return self._rejection(envelope, task_id, "uncommitted_result_authority_or_recovery_denied", self.audit, error=type(exc).__name__, execution_id=execution_id)
+                self.audit.record("execution_completed_without_state_commit", task_id=task_id, execution_id=execution_id, commit_reason=result.get("commit_block_reason"))
+                return {**result, "status": "completed_uncommitted", "task_id": task_id, "execution_id": execution_id, "result": final_answer, "verification": runtime_verification, "hypersynth_verification": verification, "orchestration_stage": "verification_uncommitted", "state_commit": None, "memory_persisted": False, "audit": self.audit.snapshot()}
+
             if result.get("status") != "completed":
                 verification = result.get("verification")
                 reason = "hypersynth_rejected"
