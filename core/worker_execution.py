@@ -6,8 +6,11 @@ provider call, recovery transition, or commit on its own.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import inspect
 import re
 from typing import ClassVar
+
+from .contracts import AgentResult, ActionSpec, TaskSpec, VerificationResult
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,3 +122,102 @@ class WorkerExecutionEnvelope:
         }
         if any(action.parameters.get(key) != value for key, value in expected_parameters.items()):
             raise ValueError("worker_action_task_binding_mismatch")
+
+
+
+@dataclass(frozen=True, slots=True)
+class WorkerStepExecution:
+    result: AgentResult | None
+    verification: VerificationResult
+
+
+class CanonicalWorkerAdapter:
+    """Single-step adapter preserving HYPERSYNTH's existing guarded execution paths.
+
+    It centralizes dispatch mechanics only. Qualification, identity, ActionGate,
+    recovery, provider reconciliation and result admission remain enforced by
+    their existing authorities at their existing boundaries.
+    """
+
+    def __init__(self, action_gate, *, tool_executor=None, recovery=None):
+        self.action_gate = action_gate
+        self.tool_executor = tool_executor
+        self.recovery = recovery
+
+    def execute(
+        self, agent, task: TaskSpec, action: ActionSpec, *,
+        calls_used: int, execution_id: str, recovery_epoch=None,
+        interaction_context=None,
+    ) -> WorkerStepExecution:
+        if not isinstance(task, TaskSpec) or not task.is_well_formed():
+            return WorkerStepExecution(None, VerificationResult(False, "execution", "worker_task_invalid"))
+        if not isinstance(action, ActionSpec) or not action.is_well_formed():
+            return WorkerStepExecution(None, VerificationResult(False, "execution", "worker_action_invalid"))
+        if not isinstance(execution_id, str) or not execution_id.strip():
+            return WorkerStepExecution(None, VerificationResult(False, "execution", "worker_execution_identity_required"))
+        if task.execution_id != execution_id or action.execution_id != execution_id:
+            return WorkerStepExecution(None, VerificationResult(False, "execution", "worker_execution_identity_mismatch"))
+        if not isinstance(getattr(agent, "agent_id", None), str) or not agent.agent_id.strip():
+            return WorkerStepExecution(None, VerificationResult(False, "execution", "worker_agent_identity_required"))
+
+        try:
+            capability = (
+                self.tool_executor is not None
+                and self.tool_executor.capabilities.resolve(action.action_type) is not None
+            )
+            if capability:
+                operation = lambda: self.tool_executor.execute(
+                    action, calls_used=calls_used, execution_id=execution_id,
+                    principal=getattr(agent, "identity", None),
+                )
+                if self.recovery is not None:
+                    capability_output, capability_check = self.recovery.run_if_normal(
+                        operation, expected_epoch=recovery_epoch,
+                    )
+                else:
+                    capability_output, capability_check = operation()
+                if not isinstance(capability_check, VerificationResult) or not capability_check.is_well_formed() or not capability_check.valid:
+                    check = capability_check if isinstance(capability_check, VerificationResult) and capability_check.is_well_formed() else VerificationResult(False, "execution", "invalid_capability_verification")
+                    return WorkerStepExecution(None, check)
+                result = AgentResult(
+                    agent.agent_id, task.task_id, "completed", capability_output,
+                    VerificationResult(True, "agent_result", "capability_result_verified"),
+                    execution_id,
+                )
+                return WorkerStepExecution(result, VerificationResult(True, "execution", "worker_step_executed"))
+
+            run_parameters = inspect.signature(agent.run).parameters
+            accepts_context = (
+                "interaction_context" in run_parameters
+                or any(parameter.kind is inspect.Parameter.VAR_KEYWORD for parameter in run_parameters.values())
+            )
+            if interaction_context is not None and accepts_context:
+                operation = lambda: self.action_gate.authorize_and_execute(
+                    action,
+                    lambda: agent.run(task, interaction_context=interaction_context),
+                    calls_used=calls_used, execution_id=execution_id,
+                )
+            else:
+                operation = lambda: self.action_gate.authorize_and_execute(
+                    action, lambda: agent.run(task),
+                    calls_used=calls_used, execution_id=execution_id,
+                )
+            if self.recovery is not None:
+                decision, result = self.recovery.run_if_normal(
+                    operation, expected_epoch=recovery_epoch,
+                )
+            else:
+                decision, result = operation()
+            if not getattr(decision, "allowed", False):
+                check = getattr(decision, "verification", None)
+                if isinstance(check, VerificationResult) and check.is_well_formed():
+                    if check.reason == "execution_failure":
+                        check = VerificationResult(False, "execution", "execution_failure")
+                    return WorkerStepExecution(None, check)
+                return WorkerStepExecution(None, VerificationResult(False, "execution", "action_denied"))
+            return WorkerStepExecution(result, VerificationResult(True, "execution", "worker_step_executed"))
+        except PermissionError as exc:
+            reason = str(exc).strip() or "recovery_or_authorization_denied"
+            return WorkerStepExecution(None, VerificationResult(False, "execution", reason))
+        except Exception:
+            return WorkerStepExecution(None, VerificationResult(False, "execution", "agent_execution_failure"))
