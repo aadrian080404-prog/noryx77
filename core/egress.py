@@ -18,14 +18,15 @@ class EgressRequest:
     protocol: str = "tcp"
 
     def __post_init__(self) -> None:
-        if not isinstance(self.component, str) or not self.component.strip():
+        if type(self.component) is not str or not self.component.strip() or len(self.component.encode("utf-8")) > 256:
             raise ValueError("invalid_component")
-        if not isinstance(self.host, str) or not self.host.strip() or len(self.host.encode()) > 256:
+        if type(self.host) is not str or not self.host.strip() or len(self.host.encode("utf-8")) > 256:
             raise ValueError("invalid_host")
-        if isinstance(self.port, bool) or not isinstance(self.port, int) or not 1 <= self.port <= 65535:
+        if type(self.port) is not int or not 1 <= self.port <= 65535:
             raise ValueError("invalid_port")
-        if self.protocol not in {"tcp", "udp"}:
+        if type(self.protocol) is not str or self.protocol not in {"tcp", "udp"}:
             raise ValueError("invalid_protocol")
+        EgressPolicy._canonical_host(self.host)
 
 
 class EgressPolicy:
@@ -73,10 +74,27 @@ class EgressPolicy:
 
     @staticmethod
     def _canonical_host(host: str) -> str:
-        value = host.strip().rstrip(".")
+        if type(host) is not str or not host or len(host.encode("utf-8")) > 256:
+            raise ValueError("invalid_host")
+        value = host.rstrip(".")
+        if not value or value != value.strip() or any(ch.isspace() for ch in value):
+            raise ValueError("invalid_host")
         try:
             return str(ipaddress.ip_address(value))
         except ValueError:
+            # Treat this field as a DNS hostname, never as a URL, URI authority,
+            # socket path, or resolver-specific shorthand.
+            if len(value) > 253 or any(ch in value for ch in "/\\@:%?#[]"):
+                raise ValueError("invalid_host")
+            labels = value.split(".")
+            if any(
+                not label or len(label) > 63
+                or not label[0].isascii() or not label[0].isalnum()
+                or not label[-1].isascii() or not label[-1].isalnum()
+                or any(not (ch.isascii() and (ch.isalnum() or ch == "-")) for ch in label)
+                for label in labels
+            ):
+                raise ValueError("invalid_host")
             return value.lower()
 
     @staticmethod
