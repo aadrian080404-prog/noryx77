@@ -17,7 +17,7 @@ def envelope(**overrides):
         "agent_id": "agent-1",
         "required_skill": "research",
         "skill_version": "2.1.0",
-        "qualification_revision": "revision-4",
+        "qualification_revision": "4",
         "qualification_evidence_digest": "a" * 64,
         "recovery_epoch": 3,
         "uif_route_id": "route-1",
