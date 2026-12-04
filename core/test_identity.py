@@ -104,5 +104,27 @@ class AgentIdentityTests(unittest.TestCase):
         self.assertFalse(AgentIdentityAuthority.verify(forged))
 
 
+    def test_identity_rejects_boolean_version(self):
+        identity, _ = AgentIdentityAuthority.generate("agent-a")
+        forged = replace(identity, version=True)
+        self.assertFalse(forged.is_well_formed())
+        self.assertFalse(AgentIdentityAuthority.verify_identity(forged))
+
+    def test_identity_rejects_string_subclass_agent_id(self):
+        identity, _ = AgentIdentityAuthority.generate("agent-a")
+        class HostileString(str):
+            def strip(self, *args, **kwargs):
+                raise AssertionError("untrusted_string_method_called")
+        forged = replace(identity, agent_id=HostileString("agent-a"))
+        self.assertFalse(forged.is_well_formed())
+
+    def test_identity_rejects_bytes_subclass_public_key(self):
+        identity, _ = AgentIdentityAuthority.generate("agent-a")
+        class HostileBytes(bytes):
+            pass
+        forged = replace(identity, public_key=HostileBytes(identity.public_key))
+        self.assertFalse(forged.is_well_formed())
+
+
 if __name__ == "__main__":
     unittest.main()
