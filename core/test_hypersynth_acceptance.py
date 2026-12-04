@@ -70,7 +70,7 @@ class HypersynthAcceptanceTests(unittest.TestCase):
         kernel = Hypersynth(self.verifier, router, planner=TwoStepPlanner(), action_gate=self.gate(), memory=MemoryStore(), max_agents=2)
         result = kernel.run(self.task())
         self.assertEqual(result["status"], "completed_uncommitted")
-        self.assertEqual(result["phase"], "metacognition")
+        self.assertEqual(result["phase"], "verification")
         self.assertEqual(len(result["results"]), 2)
         self.assertEqual(result["reflection"]["agents_used"], ("agent-a", "agent-b"))
         self.assertTrue(result["verification"].valid)
