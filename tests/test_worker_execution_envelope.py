@@ -190,3 +190,82 @@ def test_canonical_worker_adapter_rejects_execution_identity_mismatch():
     )
     assert not result.verification.valid
     assert result.verification.reason == "worker_execution_identity_mismatch"
+
+
+
+def test_canonical_worker_adapter_preserves_interaction_context_and_recovery_epoch():
+    from core.worker_execution import CanonicalWorkerAdapter
+    from core.contracts import AgentResult, VerificationResult
+
+    class Recovery:
+        def __init__(self):
+            self.epochs = []
+        def run_if_normal(self, operation, *, expected_epoch):
+            self.epochs.append(expected_epoch)
+            return type("Decision", (), {
+                "allowed": True,
+                "verification": VerificationResult(True, "action_gate", "authorized"),
+            })(), operation()
+
+    class Gate:
+        def authorize_and_execute(self, action, callback, *, calls_used, execution_id):
+            return type("Decision", (), {
+                "allowed": True,
+                "verification": VerificationResult(True, "action_gate", "authorized"),
+            })(), callback()
+
+    class Agent:
+        agent_id = "agent-1"
+        def __init__(self):
+            self.received = None
+        def run(self, task, *, interaction_context=None):
+            self.received = interaction_context
+            return AgentResult(self.agent_id, task.task_id, "completed", "ok",
+                               VerificationResult(True, "agent_result", "verified"),
+                               task.execution_id)
+
+    context = object()
+    recovery = Recovery()
+    agent = Agent()
+    task, action = runtime_pair()
+    result = CanonicalWorkerAdapter(Gate(), recovery=recovery).execute(
+        agent, task, action, calls_used=2, execution_id="exec-1",
+        recovery_epoch=7, interaction_context=context,
+    )
+    assert result.verification.valid
+    assert agent.received is context
+    assert recovery.epochs == [7]
+
+
+def test_canonical_worker_adapter_uses_tool_executor_capability_path():
+    from core.worker_execution import CanonicalWorkerAdapter
+    from core.contracts import VerificationResult
+
+    class Capabilities:
+        def resolve(self, action_type):
+            return object() if action_type == "search" else None
+
+    class ToolExecutor:
+        capabilities = Capabilities()
+        def __init__(self):
+            self.calls = []
+        def execute(self, action, *, calls_used, execution_id, principal):
+            self.calls.append((action.action_id, calls_used, execution_id, principal))
+            return "capability-output", VerificationResult(True, "tool", "verified")
+
+    class Gate:
+        def authorize_and_execute(self, *args, **kwargs):
+            raise AssertionError("capability_path_must_not_use_direct_gate")
+
+    class Agent:
+        agent_id = "agent-1"
+        identity = "principal-object"
+
+    task, action = runtime_pair()
+    tools = ToolExecutor()
+    result = CanonicalWorkerAdapter(Gate(), tool_executor=tools).execute(
+        Agent(), task, action, calls_used=3, execution_id="exec-1",
+    )
+    assert result.verification.valid
+    assert result.result.output == "capability-output"
+    assert tools.calls == [("act:step-1", 3, "exec-1", "principal-object")]
