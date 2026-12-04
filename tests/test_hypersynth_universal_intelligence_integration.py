@@ -38,6 +38,8 @@ def test_hypersynth_executes_uif_route_and_verifies_fabric_result():
     assert result["specialist_route"].domain == "software_engineering"
     assert result["universal_intelligence"].commit_eligible is False
     assert result["universal_intelligence"].verification.valid is False
+    assert result["universal_intelligence"].verification.reason == "independent_verifier_unavailable"
+    assert result["universal_intelligence"].metadata["calibration_status"] == "uncalibrated"
     assert result["universal_intelligence"].assessments[0].confidence == 0.0
     assert result["universal_intelligence"].assessments[0].uncertainty == 1.0
     events = runtime.audit.snapshot()
