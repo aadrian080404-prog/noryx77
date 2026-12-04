@@ -11,6 +11,30 @@ from core.provider_resilience import (
 from core.provider_router import Provider
 
 
+
+class HostileString(str):
+    def strip(self):
+        raise AssertionError("hostile strip must not execute")
+
+    def encode(self, *args, **kwargs):
+        raise AssertionError("hostile encode must not execute")
+
+
+def test_provider_ledger_rejects_hostile_string_subclasses_before_methods(tmp_path):
+    ledger = ProviderOperationLedger(str(tmp_path / "hostile.sqlite"))
+    hostile = HostileString("operation")
+    with pytest.raises(ValueError, match="invalid_operation_id"):
+        ledger.prepare(
+            hostile, principal_id="principal", capability="payment",
+            logical_target="merchant:1", payload={"amount": 1},
+        )
+    with pytest.raises(ValueError, match="invalid_reconciler_id"):
+        ledger.reconcile(
+            "missing", actor_id=HostileString("auditor"),
+            outcome="not_applied", receipt_digest=_receipt(),
+        )
+    ledger.close()
+
 def _receipt(value="provider-reconciliation-receipt"):
     return hashlib.sha256(value.encode()).hexdigest()
 
