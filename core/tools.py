@@ -1,3 +1,5 @@
+from dataclasses import dataclass
+
 from .actions import ActionGate
 from .contracts import ActionSpec, VerificationResult
 from .limits import RuntimeLimits
@@ -5,19 +7,40 @@ from .policy import PolicyEngine
 from .security import SecurityBoundary
 
 
+@dataclass(frozen=True, slots=True)
+class CapabilityMetadata:
+    """Versioned capability contract; effect class is explicit, never inferred."""
+    name: str
+    version: str
+    effect_class: str
+    risk_class: str
+
+
 class CapabilityRegistry:
     """Explicit registry of capabilities. Unknown capabilities are denied."""
+    EFFECT_CLASSES = frozenset({"pure", "idempotent", "non_idempotent", "unknown"})
+
     def __init__(self):
         self._capabilities = {}
 
-    def register(self, name, handler, *, risk_class="normal"):
+    def register(
+        self, name, handler, *, risk_class="normal",
+        version="1", effect_class="unknown",
+    ):
         if not isinstance(name, str) or not name.strip() or not callable(handler):
             raise ValueError("invalid_capability")
         if name in self._capabilities:
             raise ValueError("capability_already_registered")
         if not isinstance(risk_class, str) or not risk_class.strip():
             raise ValueError("invalid_capability_risk")
-        self._capabilities[name] = (handler, risk_class)
+        if (
+            not isinstance(version, str) or not version.strip()
+            or len(version.encode("utf-8")) > 64
+        ):
+            raise ValueError("invalid_capability_version")
+        if not isinstance(effect_class, str) or effect_class not in self.EFFECT_CLASSES:
+            raise ValueError("invalid_capability_effect_class")
+        self._capabilities[name] = (handler, risk_class, version, effect_class)
 
     def resolve(self, name):
         item = self._capabilities.get(name)
@@ -26,6 +49,12 @@ class CapabilityRegistry:
     def risk(self, name):
         item = self._capabilities.get(name)
         return None if item is None else item[1]
+
+    def metadata(self, name):
+        item = self._capabilities.get(name)
+        if item is None:
+            return None
+        return CapabilityMetadata(name, item[2], item[3], item[1])
 
     def names(self):
         return tuple(sorted(self._capabilities))
