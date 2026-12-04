@@ -115,3 +115,22 @@ def test_malformed_specialist_route_cannot_be_identified():
 
     with pytest.raises(ValueError, match="invalid_specialist_route"):
         _ = SpecialistRoute("", "eurelian", "specialist", "reason").route_id
+
+
+def test_specialist_route_rejects_hostile_string_subclasses():
+    import pytest
+    from core.universal_intelligence import SpecialistRoute
+
+    class HostileString(str):
+        def strip(self, *args, **kwargs):
+            raise AssertionError("untrusted_route_method_called")
+
+    route = SpecialistRoute(
+        HostileString("software_engineering"),
+        "eurelian",
+        "specialist",
+        "reason",
+    )
+    assert not route.is_well_formed()
+    with pytest.raises(ValueError, match="invalid_specialist_route"):
+        _ = route.route_id
