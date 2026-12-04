@@ -41,7 +41,7 @@ class SkillQualificationRegistry:
         sqlite_path: str | None = None,
     ) -> None:
         if sqlite_path is not None and (
-            not isinstance(sqlite_path, str) or not sqlite_path.strip() or sqlite_path == ":memory:"
+            type(sqlite_path) is not str or not sqlite_path.strip() or sqlite_path == ":memory:"
         ):
             raise ValueError("durable_skill_qualification_path_required")
         self._authorize_approver = authorize_approver
@@ -72,11 +72,11 @@ class SkillQualificationRegistry:
 
     @staticmethod
     def _valid_text(value: str, limit: int = 256) -> bool:
-        return isinstance(value, str) and bool(value.strip()) and len(value.encode("utf-8")) <= limit
+        return type(value) is str and bool(value.strip()) and len(value.encode("utf-8")) <= limit
 
     @staticmethod
     def _valid_digest(value: str) -> bool:
-        return isinstance(value, str) and bool(_HEX_DIGEST.fullmatch(value))
+        return type(value) is str and bool(_HEX_DIGEST.fullmatch(value))
 
     def propose(self, agent_id: str, skill_name: str, version: str, *, proposer_id: str) -> SkillQualification:
         if not all(self._valid_text(v) for v in (agent_id, skill_name, version, proposer_id)):
@@ -113,7 +113,10 @@ class SkillQualificationRegistry:
     ) -> SkillQualification:
         if not all(self._valid_text(v) for v in (agent_id, skill_name, version, actor_id)):
             raise ValueError("invalid_skill_qualification_identity")
-        if expected_status not in _VALID_STATES or new_status not in _VALID_STATES:
+        if (
+            type(expected_status) is not str or expected_status not in _VALID_STATES
+            or type(new_status) is not str or new_status not in _VALID_STATES
+        ):
             raise ValueError("invalid_skill_qualification_status")
         if not self._valid_digest(evidence_digest):
             raise ValueError("qualification_evidence_digest_required")
@@ -174,6 +177,8 @@ class SkillQualificationRegistry:
             return updated
 
     def get(self, agent_id: str, skill_name: str, version: str) -> SkillQualification | None:
+        if not all(self._valid_text(value) for value in (agent_id, skill_name, version)):
+            return None
         with self._lock:
             self._ensure_open()
             key = (agent_id, skill_name, version)
@@ -192,6 +197,8 @@ class SkillQualificationRegistry:
             return self._records.get(key)
 
     def is_eligible(self, agent_id: str, skill_name: str, version: str = "1") -> bool:
+        if not all(self._valid_text(value) for value in (agent_id, skill_name, version)):
+            return False
         record = self.get(agent_id, skill_name, version)
         return record is not None and record.status in {"approved", "monitored"}
 
