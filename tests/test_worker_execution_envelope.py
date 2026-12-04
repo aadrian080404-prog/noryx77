@@ -619,3 +619,59 @@ def test_runtime_bindings_reject_noncanonical_registry_result():
             task, action, principal_id="principal-1",
             qualification_snapshot=snapshot, qualification_registry=Registry(),
         )
+
+
+def test_canonical_worker_adapter_rejects_noncanonical_dispatch_identity_inputs():
+    from core.worker_execution import CanonicalWorkerAdapter
+    from core.contracts import ActionSpec, TaskSpec
+
+    class Gate:
+        def authorize_and_execute(self, *args, **kwargs):
+            raise AssertionError("gate_must_not_run")
+
+    class HostileString(str):
+        def strip(self, *args, **kwargs):
+            raise AssertionError("untrusted_string_method_called")
+
+    class ExtendedTask(TaskSpec):
+        pass
+
+    class ExtendedAction(ActionSpec):
+        pass
+
+    class Agent:
+        agent_id = "agent-1"
+
+    task, action = runtime_pair()
+    adapter = CanonicalWorkerAdapter(Gate())
+
+    derived_task = ExtendedTask(
+        task.task_id, task.task_type, task.objective, task.input,
+        task.constraints, task.verification_requirements, task.risk_class, task.execution_id,
+    )
+    rejected_task = adapter.execute(
+        Agent(), derived_task, action, calls_used=0, execution_id="exec-1",
+    )
+    assert rejected_task.verification.reason == "worker_task_invalid"
+
+    derived_action = ExtendedAction(
+        action.action_id, action.action_type, action.target, action.parameters,
+        action.risk_class, action.requires_authorization, action.execution_id,
+    )
+    rejected_action = adapter.execute(
+        Agent(), task, derived_action, calls_used=0, execution_id="exec-1",
+    )
+    assert rejected_action.verification.reason == "worker_action_invalid"
+
+    rejected_execution = adapter.execute(
+        Agent(), task, action, calls_used=0, execution_id=HostileString("exec-1"),
+    )
+    assert rejected_execution.verification.reason == "worker_execution_identity_required"
+
+    class HostileAgent:
+        agent_id = HostileString("agent-1")
+
+    rejected_agent = adapter.execute(
+        HostileAgent(), task, action, calls_used=0, execution_id="exec-1",
+    )
+    assert rejected_agent.verification.reason == "worker_agent_identity_required"
