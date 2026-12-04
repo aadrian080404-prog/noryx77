@@ -76,8 +76,15 @@ class EgressPolicy:
     def _canonical_host(host: str) -> str:
         if type(host) is not str or not host or len(host.encode("utf-8")) > 256:
             raise ValueError("invalid_host")
-        value = host.rstrip(".")
-        if not value or value != value.strip() or any(ch.isspace() for ch in value):
+        # A single terminal dot is the DNS absolute-name marker. Removing
+        # more than one would silently normalize malformed names such as
+        # "example.com.." into an allowed host.
+        value = host[:-1] if host.endswith(".") else host
+        if (
+            not value or value.endswith(".")
+            or value != value.strip()
+            or any(ch.isspace() for ch in value)
+        ):
             raise ValueError("invalid_host")
         try:
             return str(ipaddress.ip_address(value))
