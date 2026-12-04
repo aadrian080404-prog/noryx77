@@ -164,7 +164,7 @@ class HypersynthTests(unittest.TestCase):
             def run(self, task): return AgentResult(self.agent_id, task.task_id, "completed", None, VerificationResult(True, "agent_result"), task.execution_id)
         router = ResourceRouter(); router.register(NullAgent())
         result = HypersynthRuntime(self.verifier, router).run(self.task(task_id="null"))
-        self.assertEqual(result["status"], "rejected"); self.assertEqual(result["phase"], "verification"); self.assertEqual(result["verification"].reason, "null_output")
+        self.assertEqual(result["status"], "rejected"); self.assertEqual(result["phase"], "execution"); self.assertEqual(result["verification"].reason, "worker_result_malformed")
 
     def test_agent_result_cannot_forge_selected_agent_identity(self):
         class ForgingAgent:
