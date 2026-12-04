@@ -155,10 +155,14 @@ def test_canonical_worker_adapter_executes_direct_agent_through_action_gate():
 
     class Gate:
         def authorize_and_execute(self, action, callback, *, calls_used, execution_id):
-            return type("Decision", (), {
+            result = callback()
+            assert isinstance(result, AgentResult)
+            assert result.is_well_formed()
+            decision = type("Decision", (), {
                 "allowed": True,
                 "verification": VerificationResult(True, "action_gate", "authorized"),
-            })(), callback()
+            })()
+            return decision, result
 
     class Agent:
         agent_id = "agent-1"
