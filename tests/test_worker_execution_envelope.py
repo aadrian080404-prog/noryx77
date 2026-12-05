@@ -782,3 +782,79 @@ def test_complete_runtime_bindings_fail_closed_when_any_binding_is_missing():
             task, action, principal_id="principal-1",
         )
 
+def test_worker_adapter_rejects_browser_task_without_authenticated_principal():
+    from core.worker_execution import CanonicalWorkerAdapter
+
+    calls = []
+
+    class Agent:
+        agent_id = "agent-1"
+
+        def run(self, task):
+            calls.append(task.task_id)
+            return "must not execute"
+
+    task = TaskSpec(
+        "step-1", "research", "find evidence", {"q": "x"},
+        constraints={
+            "_noryx7_origin": "noryx-browser",
+            "_noryx7_client_id": "client-42",
+        },
+        risk_class="normal", execution_id="exec-1",
+    )
+    action = ActionSpec(
+        "act:step-1", "search", target="find evidence",
+        parameters={
+            "task_id": "step-1", "task_type": "research",
+            "risk_class": "normal", "execution_id": "exec-1",
+        },
+        risk_class="normal", execution_id="exec-1",
+    )
+    adapter = CanonicalWorkerAdapter(action_gate=None)
+    result = adapter.execute(
+        Agent(), task, action, calls_used=0, execution_id="exec-1",
+    )
+
+    assert result.result is None
+    assert result.verification.reason == "authenticated_principal_binding_mismatch"
+    assert calls == []
+
+
+def test_worker_adapter_rejects_substituted_browser_principal_before_dispatch():
+    from core.worker_execution import CanonicalWorkerAdapter
+
+    calls = []
+
+    class Agent:
+        agent_id = "agent-1"
+
+        def run(self, task):
+            calls.append(task.task_id)
+            return "must not execute"
+
+    task = TaskSpec(
+        "step-1", "research", "find evidence", {"q": "x"},
+        constraints={
+            "_noryx7_origin": "noryx-browser",
+            "_noryx7_client_id": "client-42",
+        },
+        risk_class="normal", execution_id="exec-1",
+    )
+    action = ActionSpec(
+        "act:step-1", "search", target="find evidence",
+        parameters={
+            "task_id": "step-1", "task_type": "research",
+            "risk_class": "normal", "execution_id": "exec-1",
+        },
+        risk_class="normal", execution_id="exec-1",
+    )
+    adapter = CanonicalWorkerAdapter(action_gate=None)
+    result = adapter.execute(
+        Agent(), task, action, calls_used=0, execution_id="exec-1",
+        authenticated_principal_id="client-43",
+    )
+
+    assert result.result is None
+    assert result.verification.reason == "authenticated_principal_binding_mismatch"
+    assert calls == []
+\n
