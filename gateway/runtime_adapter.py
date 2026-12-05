@@ -51,7 +51,7 @@ class RuntimeAdapter:
         self.runtime.heartbeat_agents()
         result = self.runtime.run_hypersynth(
             task,
-            authenticated_principal_id=client_id,
+            session_client_id=client_id,
         )
         if not isinstance(result, dict):
             raise RuntimeError("runtime_result_malformed")
