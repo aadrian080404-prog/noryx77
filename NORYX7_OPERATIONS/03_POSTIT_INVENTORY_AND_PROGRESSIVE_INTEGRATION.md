@@ -1126,3 +1126,11 @@ This pass traced the actual `Hypersynth.run()` allocation/execution path against
 - Do not populate principal_id from session_client_id, agent_id, task metadata or any caller-supplied string. Implement W01 authority and W02 envelope wiring as a dependent sequence; keep the existing ActionGate, ToolExecutor, qualification, Recovery, Provider Ledger and State Commit boundaries intact.
 - Parallel work continues under W03–W12 exit criteria in the design contract. No concurrency, external finality, OS-level egress enforcement, KMS/HSM, calibrated independent verification, or federated consensus claim is added by this documentation change.
 - The preceding exact-head CI evidence applies to 6244a787f2df6794f46b06e4d535675176836cf1 only. The new documentation commit requires its own CI result before it can be marked VERIFIED_CURRENT.
+
+
+### Session authority input hardening — 2026-12-05
+
+- W01 code hardening in gateway/auth.py now rejects non-exact built-in string inputs for bootstrap credentials, client labels and session tokens; rejects non-exact integer TTL/expiry values (including bool); and validates the exact session claim set plus non-empty nonce. This prevents Python subclass/coercion behavior and malformed signed claim shapes from being accepted.
+- Added tests/test_session_authority.py for positive issuance, strict input types, TTL boundaries, exact claims, malformed claim sets and expired sessions.
+- Security boundary remains unchanged: these sessions still authenticate only possession of the shared bootstrap secret and protect server-issued session contents. session_client_id remains a caller-provided label, not a principal. This patch does not add enrolled client keys, proof-of-possession, challenge replay storage, or device authentication.
+- W02 envelope integration and W03–W12 remain separate open workstreams; no authority or completion claim is inferred from this W01 hardening. Exact-head CI is required for the new code and tests.
