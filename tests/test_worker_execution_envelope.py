@@ -816,7 +816,7 @@ def test_worker_adapter_rejects_browser_task_without_authenticated_principal():
     )
 
     assert result.result is None
-    assert result.verification.reason == "authenticated_principal_binding_mismatch"
+    assert result.verification.reason == "session_client_binding_mismatch"
     assert calls == []
 
 
@@ -851,9 +851,9 @@ def test_worker_adapter_rejects_substituted_browser_principal_before_dispatch():
     adapter = CanonicalWorkerAdapter(action_gate=None)
     result = adapter.execute(
         Agent(), task, action, calls_used=0, execution_id="exec-1",
-        authenticated_principal_id="client-43",
+        session_client_id="client-43",
     )
 
     assert result.result is None
-    assert result.verification.reason == "authenticated_principal_binding_mismatch"
+    assert result.verification.reason == "session_client_binding_mismatch"
     assert calls == []
