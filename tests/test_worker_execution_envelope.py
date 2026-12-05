@@ -857,4 +857,3 @@ def test_worker_adapter_rejects_substituted_browser_principal_before_dispatch():
     assert result.result is None
     assert result.verification.reason == "authenticated_principal_binding_mismatch"
     assert calls == []
-\n
