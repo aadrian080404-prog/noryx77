@@ -19,12 +19,14 @@ class FakeRuntime:
     def __init__(self, transform=None):
         self.transform = transform
         self.last_task = None
+        self.last_authenticated_principal_id = None
 
     def heartbeat_agents(self):
         return ()
 
-    def run_hypersynth(self, task):
+    def run_hypersynth(self, task, *, authenticated_principal_id=None):
         self.last_task = task
+        self.last_authenticated_principal_id = authenticated_principal_id
         result = {
             "status": "completed",
             "task_id": task.task_id,
@@ -43,6 +45,8 @@ def test_browser_adapter_binds_result_to_task_and_execution():
     assert result["task_id"] == runtime.last_task.task_id
     assert result["execution_id"] == "exec-1"
     assert result["verification"]["stage"] == "runtime_result"
+    assert runtime.last_authenticated_principal_id == "client-1"
+    assert runtime.last_task.constraints["_noryx7_client_id"] == "client-1"
 
 
 @pytest.mark.parametrize(
