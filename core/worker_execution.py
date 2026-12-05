@@ -105,7 +105,7 @@ class WorkerExecutionEnvelope:
         from .evidence_digest import action_spec_digest, context_snapshot_digest
         from .identity import AgentIdentity, IdentityRegistry
         from .universal_intelligence import SpecialistRoute
-        from .skill_qualification import SkillQualification
+        from .skill_qualification import SkillQualification, SkillQualificationRegistry
 
         if type(task) is not TaskSpec or not task.is_well_formed():
             raise ValueError("worker_task_invalid")
@@ -128,7 +128,7 @@ class WorkerExecutionEnvelope:
         if qualification_snapshot is not None or qualification_registry is not None:
             if (
                 type(qualification_snapshot) is not SkillQualification
-                or qualification_registry is None
+                or type(qualification_registry) is not SkillQualificationRegistry
                 or type(qualification_snapshot.agent_id) is not str
                 or type(qualification_snapshot.skill_name) is not str
                 or type(qualification_snapshot.version) is not str
@@ -205,6 +205,51 @@ class WorkerExecutionEnvelope:
         if action_spec_digest(action) != self.action_spec_digest:
             raise ValueError("worker_action_digest_mismatch")
 
+
+
+    def validate_complete_runtime_bindings(
+        self, task, action, *, principal_id, context_snapshot=None,
+        capability_metadata=None, identity=None, identity_registry=None,
+        recovery_epoch=None, specialist_route=None,
+        qualification_snapshot=None, qualification_registry=None,
+    ) -> None:
+        """Require every runtime authority/evidence binding before canonical dispatch.
+
+        This is stricter than validate_runtime_bindings(), which remains useful
+        for isolated component tests. A complete worker boundary must never
+        silently omit context, capability, identity, recovery, UIF, or
+        qualification evidence.
+        """
+        from .context import ContextSnapshot
+        from .identity import AgentIdentity, IdentityRegistry
+        from .skill_qualification import SkillQualification, SkillQualificationRegistry
+        from .tools import CapabilityMetadata
+        from .universal_intelligence import SpecialistRoute
+
+        required = (
+            (type(context_snapshot) is ContextSnapshot, "worker_context_binding_required"),
+            (type(capability_metadata) is CapabilityMetadata, "worker_capability_binding_required"),
+            (type(identity) is AgentIdentity, "worker_identity_binding_required"),
+            (type(identity_registry) is IdentityRegistry, "worker_identity_registry_required"),
+            (type(recovery_epoch) is int, "worker_recovery_epoch_required"),
+            (type(specialist_route) is SpecialistRoute, "worker_uif_route_required"),
+            (type(qualification_snapshot) is SkillQualification, "worker_qualification_snapshot_required"),
+            (type(qualification_registry) is SkillQualificationRegistry, "worker_qualification_registry_required"),
+        )
+        for present, reason in required:
+            if not present:
+                raise ValueError(reason)
+
+        self.validate_runtime_bindings(
+            task, action, principal_id=principal_id,
+            context_snapshot=context_snapshot,
+            capability_metadata=capability_metadata,
+            identity=identity, identity_registry=identity_registry,
+            recovery_epoch=recovery_epoch,
+            specialist_route=specialist_route,
+            qualification_snapshot=qualification_snapshot,
+            qualification_registry=qualification_registry,
+        )
 
 
 @dataclass(frozen=True, slots=True)
