@@ -526,28 +526,44 @@ def test_runtime_bindings_revalidate_exact_specialist_route():
         )
 
 
-def test_runtime_bindings_revalidate_qualification_revision_and_evidence():
-    from core.skill_qualification import SkillQualification
+def make_approved_qualification_registry():
+    from core.skill_qualification import SkillQualificationRegistry
 
-    task, action = runtime_pair()
-    snapshot = SkillQualification(
-        "agent-1", "research", "2.1.0", "approved", "a" * 64, "reviewer-1", 4,
+    registry = SkillQualificationRegistry(
+        authorize_approver=lambda actor, agent, skill, digest: actor == "reviewer-1",
     )
+    registry.propose("agent-1", "research", "2.1.0", proposer_id="agent-1")
+    registry.transition(
+        "agent-1", "research", "2.1.0",
+        expected_status="proposed", new_status="sandboxed",
+        actor_id="agent-1", evidence_digest="a" * 64,
+    )
+    registry.transition(
+        "agent-1", "research", "2.1.0",
+        expected_status="sandboxed", new_status="tested",
+        actor_id="agent-1", evidence_digest="a" * 64, tests_passed=True,
+    )
+    snapshot = registry.transition(
+        "agent-1", "research", "2.1.0",
+        expected_status="tested", new_status="approved",
+        actor_id="reviewer-1", evidence_digest="a" * 64,
+    )
+    return registry, snapshot
 
-    class Registry:
-        current = snapshot
-        def get(self, agent_id, skill_name, version):
-            return self.current
 
-    registry = Registry()
+def test_runtime_bindings_revalidate_qualification_revision_and_evidence():
+    task, action = runtime_pair()
+    registry, snapshot = make_approved_qualification_registry()
     item = envelope()
     item.validate_runtime_bindings(
         task, action, principal_id="principal-1",
         qualification_snapshot=snapshot, qualification_registry=registry,
     )
 
-    registry.current = SkillQualification(
-        "agent-1", "research", "2.1.0", "approved", "b" * 64, "reviewer-2", 5,
+    registry.transition(
+        "agent-1", "research", "2.1.0",
+        expected_status="approved", new_status="monitored",
+        actor_id="reviewer-1", evidence_digest="b" * 64,
     )
     with pytest.raises(ValueError, match="worker_qualification_changed"):
         item.validate_runtime_bindings(
@@ -555,32 +571,28 @@ def test_runtime_bindings_revalidate_qualification_revision_and_evidence():
             qualification_snapshot=snapshot, qualification_registry=registry,
         )
 
-
 def test_runtime_bindings_reject_unqualified_or_unbound_snapshot():
-    from core.skill_qualification import SkillQualification
+    from core.skill_qualification import SkillQualificationRegistry
 
     task, action = runtime_pair()
-    suspended = SkillQualification(
-        "agent-1", "research", "2.1.0", "suspended", "a" * 64, "reviewer-1", 4,
+    registry = SkillQualificationRegistry()
+    registry.propose("agent-1", "research", "2.1.0", proposer_id="agent-1")
+    suspended = registry.transition(
+        "agent-1", "research", "2.1.0",
+        expected_status="proposed", new_status="suspended",
+        actor_id="reviewer-1", evidence_digest="a" * 64,
     )
-
-    class Registry:
-        def get(self, agent_id, skill_name, version):
-            return suspended
-
     with pytest.raises(ValueError, match="worker_qualification_snapshot_mismatch"):
-        envelope().validate_runtime_bindings(
+        envelope(qualification_revision="2").validate_runtime_bindings(
             task, action, principal_id="principal-1",
-            qualification_snapshot=suspended, qualification_registry=Registry(),
+            qualification_snapshot=suspended, qualification_registry=registry,
         )
     with pytest.raises(ValueError, match="worker_qualification_snapshot_mismatch"):
-        envelope().validate_runtime_bindings(
+        envelope(qualification_revision="2").validate_runtime_bindings(
             task, action, principal_id="principal-1",
             qualification_snapshot=suspended,
         )
 
-
-@pytest.mark.parametrize("revision", [True, 4.0, 0, -1])
 def test_runtime_bindings_reject_noncanonical_qualification_revisions(revision):
     from core.skill_qualification import SkillQualification
 
@@ -601,25 +613,15 @@ def test_runtime_bindings_reject_noncanonical_qualification_revisions(revision):
         )
 
 
-def test_runtime_bindings_reject_noncanonical_registry_result():
-    from core.skill_qualification import SkillQualification
-
+def test_runtime_bindings_reject_closed_qualification_registry():
     task, action = runtime_pair()
-    snapshot = SkillQualification(
-        "agent-1", "research", "2.1.0", "approved", "a" * 64,
-        "reviewer-1", 4,
-    )
-
-    class Registry:
-        def get(self, agent_id, skill_name, version):
-            return {"status": "approved"}
-
+    registry, snapshot = make_approved_qualification_registry()
+    registry.close()
     with pytest.raises(ValueError, match="worker_qualification_registry_unavailable"):
         envelope().validate_runtime_bindings(
             task, action, principal_id="principal-1",
-            qualification_snapshot=snapshot, qualification_registry=Registry(),
+            qualification_snapshot=snapshot, qualification_registry=registry,
         )
-
 
 def test_canonical_worker_adapter_rejects_noncanonical_dispatch_identity_inputs():
     from core.worker_execution import CanonicalWorkerAdapter
@@ -721,3 +723,61 @@ def test_runtime_bindings_reject_derived_contracts_and_substituted_identity_regi
         task, action, principal_id="principal-1",
         identity=identity, identity_registry=registry,
     )
+
+def test_runtime_bindings_require_exact_qualification_registry_authority():
+    from core.skill_qualification import SkillQualification
+
+    task, action = runtime_pair()
+    snapshot = SkillQualification(
+        "agent-1", "research", "2.1.0", "approved", "a" * 64, "reviewer-1", 4,
+    )
+
+    class SubstitutedRegistry:
+        def get(self, agent_id, skill_name, version):
+            return snapshot
+
+    with pytest.raises(ValueError, match="worker_qualification_snapshot_mismatch"):
+        envelope().validate_runtime_bindings(
+            task, action, principal_id="principal-1",
+            qualification_snapshot=snapshot, qualification_registry=SubstitutedRegistry(),
+        )
+
+
+def test_complete_runtime_bindings_require_every_authority_and_evidence_reference():
+    from core.context import ContextSnapshot
+    from core.evidence_digest import action_spec_digest, context_snapshot_digest
+    from core.identity import AgentIdentityAuthority, IdentityRegistry
+    from core.tools import CapabilityMetadata
+    from core.universal_intelligence import SpecialistRoute
+
+    task, action = runtime_pair()
+    context = ContextSnapshot("root-task-1", {"objective": "find evidence"}, ("root-task-1",), 1)
+    route = SpecialistRoute("scientific_research", "eurelian", "specialist", "test route")
+    identity, _ = AgentIdentityAuthority.generate("agent-1")
+    identity_registry = IdentityRegistry()
+    identity_registry.register(identity)
+    qualification_registry, qualification = make_approved_qualification_registry()
+    item = envelope(
+        uif_route_id=route.route_id,
+        interaction_context_digest=context_snapshot_digest(context),
+        action_spec_digest=action_spec_digest(action),
+    )
+
+    item.validate_complete_runtime_bindings(
+        task, action, principal_id="principal-1",
+        context_snapshot=context,
+        capability_metadata=CapabilityMetadata("search", "1.0.0", "pure", "normal"),
+        identity=identity, identity_registry=identity_registry,
+        recovery_epoch=3, specialist_route=route,
+        qualification_snapshot=qualification,
+        qualification_registry=qualification_registry,
+    )
+
+
+def test_complete_runtime_bindings_fail_closed_when_any_binding_is_missing():
+    task, action = runtime_pair()
+    with pytest.raises(ValueError, match="worker_context_binding_required"):
+        envelope().validate_complete_runtime_bindings(
+            task, action, principal_id="principal-1",
+        )
+
