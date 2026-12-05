@@ -55,18 +55,18 @@ class HypersynthTests(unittest.TestCase):
 
         missing = self.kernel.run(browser_task)
         self.assertEqual(missing["status"], "rejected")
-        self.assertEqual(missing["verification"].reason, "authenticated_principal_binding_mismatch")
+        self.assertEqual(missing["verification"].reason, "session_client_binding_mismatch")
 
         substituted = self.kernel.run(
             browser_task,
-            authenticated_principal_id="client-43",
+            session_client_id="client-43",
         )
         self.assertEqual(substituted["status"], "rejected")
-        self.assertEqual(substituted["verification"].reason, "authenticated_principal_binding_mismatch")
+        self.assertEqual(substituted["verification"].reason, "session_client_binding_mismatch")
 
         accepted_binding = self.kernel.run(
             browser_task,
-            authenticated_principal_id="client-42",
+            session_client_id="client-42",
         )
         self.assertEqual(accepted_binding["status"], "completed_uncommitted")
 
