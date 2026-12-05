@@ -1,0 +1,114 @@
+# NORYX7 — Authenticated Principal and Canonical Worker Binding
+
+- Status: **design contract; not an implementation or production-readiness claim**
+- Target branch: integration/postit-inventory-2026-12-02
+- Related work: W01–W12
+
+## 1. Security decision
+
+Keep three identities separate:
+
+1. **Session client label** — session_client_id; caller-supplied metadata copied into a server-signed session. It is not proof of device identity.
+2. **Authenticated principal** — a stable subject established by a trusted principal authority after proof of possession of an enrolled key, or by an explicitly trusted external identity provider.
+3. **Agent identity** — the Ed25519 identity used by the existing agent trust registry and ActionGate path. It identifies an executing agent, not the requesting human, account, or device.
+
+A bootstrap token proves possession of a shared bootstrap secret only. It MUST NOT be converted into a principal, device identity, or per-client credential. A session HMAC proves that the server issued an unmodified session; it does not upgrade the caller-supplied client label into an authenticated identity.
+
+## 2. Required principal proof protocol
+
+### 2.1 Enrollment
+
+- An authority-controlled enrollment process binds a stable principal_id and key_id to an Ed25519 public key.
+- Enrollment must be authenticated independently of the bootstrap token (for example, administrator-approved device enrollment or a trusted identity provider).
+- The registry stores key status, principal binding, key version, creation/revocation metadata, and authority provenance.
+- Public-key registration is explicit; an arbitrary key supplied in an ordinary login request is never trusted.
+- Key rotation creates a new version and an auditable overlap/revocation policy. Revocation must be visible to every verifier before further authorization.
+
+### 2.2 Challenge and proof of possession
+
+The gateway issues a cryptographically random, single-use challenge with a short expiry. The signed statement uses canonical serialization and a domain separator, and binds at least:
+
+- protocol/version and purpose (noryx7/browser-session-proof/v1);
+- challenge ID and nonce;
+- enrolled principal_id, key_id, and key version;
+- session client label (as metadata only);
+- HTTP method and canonical request target;
+- hash of the exact request body;
+- issue/expiry times and server audience.
+
+The client signs the exact statement with the enrolled private key. The authority verifies the signature against the currently active enrolled public key, checks audience and expiry, and atomically consumes the challenge. A challenge is consumed once, including on an authorization attempt that must not be replayed. Malformed, expired, unknown, revoked, mismatched, or replayed proofs fail closed.
+
+### 2.3 Session issuance
+
+Only after successful proof verification may the gateway issue a session containing server-authenticated claims:
+
+- principal_id;
+- principal_key_id and key version;
+- proof_jti / consumed challenge reference;
+- session_client_id as a separate non-authoritative label;
+- iat, exp, audience and session identifier.
+
+The session signature protects the claims from modification. Each request must also be protected against token theft/replay according to the chosen session model; if proof-of-possession is required per request, bind a fresh request nonce and request digest rather than treating a bearer session as device-bound.
+
+The existing shared-bootstrap flow may remain as a narrowly scoped provisioning/bootstrap mechanism, but it MUST NOT issue a principal-authenticated session. Until the proof authority, enrolled-key registry, one-time challenge store, and request verification are wired into the live gateway, browser execution must not claim an authenticated principal.
+
+## 3. Canonical worker envelope
+
+WorkerExecutionEnvelope remains an immutable data contract, not an authority token. The live HYPERSYNTH path must construct it from verified runtime evidence, not from caller-provided strings or defaults.
+
+For every dispatched step, bind and revalidate:
+
+- authenticated principal claims and their authority/registry revision;
+- exact task, execution, step and agent identities;
+- trusted AgentIdentity and current identity-registry membership;
+- qualification snapshot plus current qualification-registry record;
+- canonical interaction-context digest;
+- UIF SpecialistRoute.route_id;
+- capability registry metadata (version, risk and effect class);
+- current Recovery epoch/fencing state;
+- canonical ActionSpec digest;
+- provider operation ID, when an external effect is possible, linked to the durable Provider Ledger.
+
+No field may be populated from session_client_id, agent_id, a display label, a mutable repr(), or an unverified caller assertion. Missing or stale evidence blocks dispatch. A valid envelope does not bypass ActionGate, ToolExecutor, qualification admission, Recovery fencing, provider reconciliation, independent verification, or State Commit.
+
+## 4. Dispatch and commit invariants
+
+1. Build the step envelope only after task decomposition, route selection, agent selection, qualification snapshot, context snapshot, capability resolution, and Recovery epoch capture.
+2. Validate the complete envelope immediately before canonical worker dispatch.
+3. Revalidate mutable authorities at the boundary; a previously captured snapshot is not a permanent grant.
+4. Preserve both existing execution paths: capability calls through ToolExecutor (and its ActionGate) and agent calls through ActionGate.
+5. Fence recovery before and after execution. Do not enable parallel side effects until dependency independence, cancellation, idempotency and fencing semantics are proven.
+6. Admit results only after identity, task, execution, qualification and independent verification checks.
+7. Reconcile external effects through the Provider Ledger. An unknown provider outcome remains indeterminate; never infer success from a timeout.
+8. Commit state only after the required verification gate. Persist memory only after durable commit.
+9. If any authority, evidence, registry, route, digest, provider receipt or commit condition is unavailable, stop without claiming completion.
+
+## 5. Workstream execution lanes
+
+| Workstream | Parallel task | Exit evidence required |
+|---|---|---|
+| W01 Identity | Enrolled principal-key registry, proof-of-possession authority, challenge replay protection, revocation | Cryptographic positive/negative tests; no bootstrap-to-principal fallback |
+| W02 Canonical worker | Construct and validate the full envelope for each HYPERSYNTH step | End-to-end tests showing every required binding reaches the adapter and mismatches block before dispatch |
+| W03 State and memory | Durable StateJournal, encrypted memory integration, commit/outbox ordering | Restart/crash/restore tests; memory absent before commit and durable after commit |
+| W04 Recovery and scheduling | DAG dependency readiness, lease/fencing semantics, safe cancellation | Adversarial stale-epoch and crash tests; no concurrency until side-effect independence is established |
+| W05 Provider | Durable operation ledger and provider-specific reconciliation | Dispatch/timeout/replay/reconciliation tests with stable operation IDs |
+| W06 Verification | Independent semantic verifier interface and provenance | Demonstrably independent evidence; no commit on missing or correlated verifier |
+| W07 FINCH | Trusted holdout provenance, calibration and drift controls | Reproducible holdout separation, baseline comparison and calibration metrics |
+| W08 Egress/device | Bind allow-list to OS/network enforcement and browser isolation | DNS/IP/redirect/socket bypass tests at the enforcement layer |
+| W09 Keys | External key authority, rotation, revocation, backup and recovery | KMS/HSM-backed lifecycle tests; in-memory history is not sufficient |
+| W10 Qualification | Durable signed reviewer attestations and authority lifecycle | Signature, reviewer trust, expiry, revocation and requalification tests |
+| W11 Federation | Membership epochs, durable votes and distributed quorum/reconfiguration | Partition, replay, stale membership and recovery tests |
+| W12 Financial finality | Signed provider receipts, reconciliation and settlement accounting | Double-entry invariants and independently verifiable settlement evidence |
+
+## 6. Current verified boundary (2026-12-05)
+
+- PR #213 head 6244a787f2df6794f46b06e4d535675176836cf1 has all six Actions workflows successful, including Foundation Android Browser verification.
+- Existing code propagates session_client_id through gateway/runtime/HYPERSYNTH/worker and checks request-label consistency. This is a label-binding control, not principal authentication.
+- AgentIdentity remains a separate cryptographic agent identity and is not a substitute for the requesting principal.
+- WorkerExecutionEnvelope.validate_complete_runtime_bindings() exists as a strict validation contract, but the live HYPERSYNTH dispatch shown in the current branch does not yet construct and pass a complete envelope to CanonicalWorkerAdapter.execute().
+- SessionAuthority currently validates a shared bootstrap token and signs a session containing caller-supplied client_id; it does not verify per-client proof of possession.
+- Therefore authenticated-principal propagation and complete envelope enforcement remain OPEN. No production guarantee is claimed for them.
+
+## 7. Acceptance rule
+
+This design is complete only when implementation, negative tests, positive tests, exact-HEAD CI, and an end-to-end trace all agree. A document, class, signature, green unrelated workflow, or successful unit test alone does not close an integration gap.

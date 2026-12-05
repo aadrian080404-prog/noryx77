@@ -28,11 +28,17 @@ class EncryptedMemoryStore:
         *,
         namespace: str = "memory",
         max_items: int = 10_000,
+        sqlite_path: str | None = None,
+        key_id: str | None = None,
     ):
+        if key_id is not None and (not isinstance(key_id, str) or not key_id.strip()):
+            raise ValueError("invalid_default_memory_key_id")
+        self._default_key_id = key_id
         self._store = EncryptedRecordStore(
             cipher,
             namespace=namespace,
             max_records=max_items,
+            sqlite_path=sqlite_path,
         )
 
     @staticmethod
@@ -86,8 +92,20 @@ class EncryptedMemoryStore:
             raise ValueError("invalid_persisted_memory")
         return item
 
-    def put(self, item: MemoryItem, *, key_id: str) -> None:
-        self._store.put(item.memory_id, self._serialize(item), key_id=key_id)
+    def put(self, item: MemoryItem, *, key_id: str | None = None) -> None:
+        selected_key_id = self._default_key_id if key_id is None else key_id
+        if not isinstance(selected_key_id, str) or not selected_key_id.strip():
+            raise ValueError("memory_key_id_required")
+        self._store.put(item.memory_id, self._serialize(item), key_id=selected_key_id)
+
+    def list(self, kind: str | None = None, *, execution_id: str | None = None) -> tuple[MemoryItem, ...]:
+        """Return decrypted records using the MemoryStore read contract."""
+        items = []
+        for record in self._store.snapshot_ciphertext():
+            item = self.get(record.record_id, execution_id=execution_id)
+            if item is not None and (kind is None or item.kind == kind):
+                items.append(item)
+        return tuple(items)
 
     def get(self, memory_id: str, *, execution_id: str | None = None) -> MemoryItem | None:
         plaintext = self._store.get(memory_id)
@@ -109,3 +127,7 @@ class EncryptedMemoryStore:
 
     def snapshot_ciphertext(self) -> tuple[StoredCiphertext, ...]:
         return self._store.snapshot_ciphertext()
+
+    def close(self) -> None:
+        """Close the optional durable backend connection."""
+        self._store.close()

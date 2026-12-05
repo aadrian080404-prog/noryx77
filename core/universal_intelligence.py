@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 from .contracts import TaskSpec, VerificationResult
+from .canonical_digest import canonical_sha256
 
 
 @dataclass(frozen=True)
@@ -63,11 +64,23 @@ class SpecialistRoute:
 
     def is_well_formed(self) -> bool:
         return (
-            isinstance(self.domain, str) and bool(self.domain.strip())
-            and isinstance(self.strategy, str) and bool(self.strategy.strip())
-            and isinstance(self.budget, str) and bool(self.budget.strip())
-            and isinstance(self.rationale, str) and bool(self.rationale.strip())
+            type(self.domain) is str and bool(self.domain.strip())
+            and type(self.strategy) is str and bool(self.strategy.strip())
+            and type(self.budget) is str and bool(self.budget.strip())
+            and type(self.rationale) is str and bool(self.rationale.strip())
         )
+
+    @property
+    def route_id(self) -> str:
+        """Stable digest of routing semantics, excluding explanatory rationale."""
+        if not self.is_well_formed():
+            raise ValueError("invalid_specialist_route")
+        return canonical_sha256({
+            "schema": "noryx7/specialist-route/v1",
+            "domain": self.domain,
+            "strategy": self.strategy,
+            "budget": self.budget,
+        })
 
 
 @dataclass(frozen=True)
@@ -103,6 +116,11 @@ class UniversalIntelligenceFabric:
         "scientific_research": ("science", "research", "experiment", "hypothesis", "paper", "physics", "chemistry", "biology"),
         "finance_economics": ("finance", "financial", "investment", "economy", "economics", "market", "stock", "budget", "revenue"),
     }
+
+    def __init__(self, *, independent_verifier=None) -> None:
+        if independent_verifier is not None and not callable(independent_verifier):
+            raise TypeError("independent_verifier_must_be_callable")
+        self.independent_verifier = independent_verifier
 
     def route(self, task: TaskSpec) -> SpecialistRoute:
         """Select a bounded cognitive route; this changes cognition, never authority."""
@@ -157,13 +175,27 @@ class UniversalIntelligenceFabric:
         contradiction = any(bool(item.contradictions) for item in assessments)
         high_risk = any(item.risk_level.lower() in {"high", "critical"} for item in assessments)
         high_uncertainty = any(float(item.uncertainty) > 0.5 for item in assessments)
-        verification = VerificationResult(
-            not contradiction and not high_uncertainty,
-            "universal_intelligence",
-            "fabric_assessment_ok" if not contradiction and not high_uncertainty else "contradiction_or_uncertainty",
-            (f"evidence_coverage={coverage:.3f}", f"budget={budget}", f"risk_high={high_risk}"),
-        )
-        return FabricResult(task.task_id, assessments, coverage, contradiction, bool(verification.valid and not high_risk), verification, {"budget": budget, "domains": tuple(domains)})
+        if contradiction:
+            verification = VerificationResult(False, "universal_intelligence", "contradiction_or_uncertainty", (f"evidence_coverage={coverage:.3f}", f"budget={budget}", f"risk_high={high_risk}"))
+        elif self.independent_verifier is None:
+            # Numeric confidence/evidence scores are descriptive inputs, not
+            # independent semantic proof. The composition root must explicitly
+            # supply a trusted verifier before the fabric can authorize commit.
+            verification = VerificationResult(False, "universal_intelligence", "independent_verifier_unavailable", (f"evidence_coverage={coverage:.3f}", f"budget={budget}", "calibration=unavailable"))
+        elif high_uncertainty:
+            verification = VerificationResult(False, "universal_intelligence", "contradiction_or_uncertainty", (f"evidence_coverage={coverage:.3f}", f"budget={budget}", f"risk_high={high_risk}"))
+        else:
+            try:
+                independent_check = self.independent_verifier(task, assessments)
+            except Exception:
+                independent_check = None
+            if (isinstance(independent_check, VerificationResult) and independent_check.is_well_formed() and independent_check.valid and independent_check.stage == "independent_semantic_verification"):
+                verification = VerificationResult(True, "universal_intelligence", "independent_semantic_verification_ok", (f"evidence_coverage={coverage:.3f}", f"budget={budget}", f"risk_high={high_risk}"))
+            else:
+                verification = VerificationResult(False, "universal_intelligence", "independent_semantic_verification_failed", (f"evidence_coverage={coverage:.3f}", f"budget={budget}", f"risk_high={high_risk}"))
+        eligible = bool(verification.valid and not high_risk)
+        metadata = {"budget": budget, "domains": tuple(domains), "calibration_status": "independent_verified" if verification.valid else "uncalibrated"}
+        return FabricResult(task.task_id, assessments, coverage, contradiction, eligible, verification, metadata)
 
     @staticmethod
     def _rejected(task_id: str, reason: str) -> FabricResult:

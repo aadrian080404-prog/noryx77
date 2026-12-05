@@ -17,11 +17,13 @@ from .security import SecurityBoundary
 from .verification import VerificationEngine
 from .tools import ToolExecutor
 from .frontier_capabilities import install_frontier_capabilities
+from .operational_fabric import OperationalAgentFabric
+from .skill_qualification import SkillQualificationRegistry
 
 
 class HypersynthRuntime:
     """Fail-closed facade owning HYPERSYNTH safety dependencies and context."""
-    def __init__(self, verifier=None, router=None, planner=None, audit=None, limits=None, memory=None, clock=None, recovery=None):
+    def __init__(self, verifier=None, router=None, planner=None, audit=None, limits=None, memory=None, clock=None, recovery=None, qualification_registry=None):
         self.audit = audit or AuditLog()
         self.verifier = verifier or VerificationEngine()
         self.router = router or ResourceRouter()
@@ -29,6 +31,8 @@ class HypersynthRuntime:
         self.clock = clock or time.monotonic
         self.policy = PolicyEngine()
         self.recovery = recovery or RecoveryController()
+        if qualification_registry is not None and not isinstance(qualification_registry, SkillQualificationRegistry): raise TypeError("invalid_skill_qualification_registry")
+        self.operational_fabric = OperationalAgentFabric(self.router, self.verifier, audit=self.audit, qualification_registry=qualification_registry) if qualification_registry is not None else None
         if not isinstance(self.recovery, RecoveryController): raise TypeError("invalid_recovery_controller")
         self.identity_registry = getattr(self.router, "identity_registry", None)
         self.security = SecurityBoundary(self.policy, self.verifier, self.recovery)
@@ -42,6 +46,7 @@ class HypersynthRuntime:
             self.verifier, self.router, planner=planner, action_gate=self.action_gate,
             memory=self.memory, audit=self.audit, max_steps=self.limits.max_actions_per_task,
             recovery=self.recovery, tool_executor=self.tool_executor,
+            operational_fabric=self.operational_fabric,
         )
 
     def _execute_agent_collaboration(self, target, parameters):
@@ -86,8 +91,32 @@ class HypersynthRuntime:
         context_id = hashlib.sha256(f"runtime:{getattr(task, 'task_id', '')}".encode("utf-8")).hexdigest()
         return InteractionContext(profile_id="runtime", signals=(), context_id=context_id)
 
-    def run(self, task: TaskSpec, *, interaction_context: InteractionContext | None = None, preferred_agent=None):
+    def run(
+        self, task: TaskSpec, *,
+        interaction_context: InteractionContext | None = None,
+        preferred_agent=None,
+        session_client_id: str | None = None,
+    ):
         task_id = getattr(task, "task_id", None)
+        constraints = getattr(task, "constraints", {})
+        browser_origin = (
+            isinstance(constraints, dict)
+            and constraints.get("_noryx7_origin") == "noryx-browser"
+        )
+        if session_client_id is not None and (
+            type(session_client_id) is not str
+            or not session_client_id.strip()
+        ):
+            check = VerificationResult(False, "identity", "session_client_id_invalid")
+            self.audit.record("hypersynth_rejected", task_id=task_id, phase="identity", reason=check.reason)
+            return {"status": "rejected", "phase": "identity", "verification": check, "audit": self.audit.snapshot()}
+        if browser_origin and (
+            session_client_id is None
+            or session_client_id != constraints.get("_noryx7_client_id")
+        ):
+            check = VerificationResult(False, "identity", "session_client_binding_mismatch")
+            self.audit.record("hypersynth_rejected", task_id=task_id, phase="identity", reason=check.reason)
+            return {"status": "rejected", "phase": "identity", "verification": check, "audit": self.audit.snapshot()}
         started = self.clock()
         deadline = started + self.limits.max_task_seconds
         recovery_state, recovery_epoch = self.recovery.snapshot()
@@ -140,10 +169,18 @@ class HypersynthRuntime:
                 "interaction_context" in kernel_parameters
                 or any(parameter.kind is inspect.Parameter.VAR_KEYWORD for parameter in kernel_parameters.values())
             )
+            kernel_accepts_principal = (
+                "session_client_id" in kernel_parameters
+                or any(parameter.kind is inspect.Parameter.VAR_KEYWORD for parameter in kernel_parameters.values())
+            )
+            kernel_kwargs = {"deadline_check": deadline_exceeded}
+            if preferred_agent is not None:
+                kernel_kwargs["preferred_agent"] = preferred_agent
             if kernel_accepts_context:
-                result = self.kernel.run(task, deadline_check=deadline_exceeded, preferred_agent=preferred_agent, interaction_context=interaction_context) if preferred_agent is not None else self.kernel.run(task, deadline_check=deadline_exceeded, interaction_context=interaction_context)
-            else:
-                result = self.kernel.run(task, deadline_check=deadline_exceeded, preferred_agent=preferred_agent) if preferred_agent is not None else self.kernel.run(task, deadline_check=deadline_exceeded)
+                kernel_kwargs["interaction_context"] = interaction_context
+            if kernel_accepts_principal:
+                kernel_kwargs["session_client_id"] = session_client_id
+            result = self.kernel.run(task, **kernel_kwargs)
             if not isinstance(result, dict):
                 check = VerificationResult(False, "runtime", "malformed_kernel_result")
                 self.audit.record("hypersynth_failure", task_id=task_id, reason=check.reason)
@@ -159,12 +196,12 @@ class HypersynthRuntime:
                     result["verification"] = check
                     result["audit"] = self.audit.snapshot()
                     return result
-            if deadline_exceeded() and result.get("status") == "completed":
+            if deadline_exceeded() and result.get("status") in {"completed", "completed_uncommitted"}:
                 check = VerificationResult(False, "limits", "task_time_limit_exceeded")
                 self.audit.record("hypersynth_rejected", task_id=task_id, phase="verification", reason=check.reason)
                 return {"status":"rejected","phase":"verification","verification":check,"audit":self.audit.snapshot()}
             self.recovery.require_normal(expected_epoch=recovery_epoch)
-            if result.get("status") == "completed":
+            if result.get("status") in {"completed", "completed_uncommitted"}:
                 result_check = result.get("verification")
                 if (not isinstance(result_check, VerificationResult) or not result_check.is_well_formed() or not result_check.valid or result_check.stage != "hypersynth_result"):
                     check = VerificationResult(False, "runtime", "invalid_kernel_verification")

@@ -26,7 +26,14 @@ class RuntimeAdapter:
         if len(text.encode("utf-8")) > 8192:
             raise ValueError("browser_input_too_large")
 
-        execution_id = execution_id or uuid4().hex
+        if execution_id is None:
+            execution_id = uuid4().hex
+        if (
+            not isinstance(execution_id, str)
+            or not execution_id.strip()
+            or len(execution_id.encode("utf-8")) > 256
+        ):
+            raise ValueError("invalid_execution_id")
         task = TaskSpec(
             task_id="browser:" + execution_id,
             task_type="browser_request",
@@ -42,7 +49,10 @@ class RuntimeAdapter:
         )
 
         self.runtime.heartbeat_agents()
-        result = self.runtime.run_hypersynth(task)
+        result = self.runtime.run_hypersynth(
+            task,
+            session_client_id=client_id,
+        )
         if not isinstance(result, dict):
             raise RuntimeError("runtime_result_malformed")
         if result.get("status") != "completed":
@@ -50,11 +60,22 @@ class RuntimeAdapter:
             reason = getattr(verification, "reason", None) or result.get("reason") or "runtime_rejected"
             raise PermissionError(str(reason))
 
+        if result.get("task_id") != task.task_id:
+            raise PermissionError("runtime_task_identity_mismatch")
+        if result.get("execution_id") != execution_id:
+            raise PermissionError("runtime_execution_identity_mismatch")
+
         answer = result.get("result")
         if not isinstance(answer, str) or not answer.strip():
             raise RuntimeError("runtime_answer_invalid")
         verification = result.get("verification")
-        if not getattr(verification, "valid", False):
+        if (
+            verification is None
+            or not callable(getattr(verification, "is_well_formed", None))
+            or not verification.is_well_formed()
+            or getattr(verification, "valid", None) is not True
+            or getattr(verification, "stage", None) != "runtime_result"
+        ):
             raise PermissionError("runtime_result_unverified")
 
         return {

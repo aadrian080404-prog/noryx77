@@ -1,0 +1,1136 @@
+# NORYX7 — Post-it Inventory & Progressive Integration Baseline
+
+- Snapshot: `main` at `7d900bc75843ea968aa5886d251dbfac83a5d93c`
+- Inventory source: recursive Git tree, 426 tracked blob paths (359 files with code/config-like extensions).
+- Work branch: `integration/postit-inventory-2026-12-02`
+- Classification date: 2026-12-02
+- Status: **initial evidence-based inventory; not a production-readiness declaration**.
+
+## 0. Classification rules
+
+A component is not considered integrated merely because a file, class, design document, or test exists.
+
+| State | Meaning |
+|---|---|
+| NOT_FOUND | No identifiable implementation or contract found in this snapshot. |
+| ISOLATED | Implementation exists, but no verified path to its intended neighbours was established. |
+| PARTIAL | Some real connections exist; persistence, enforcement, recovery, scale, or cross-fabric wiring remains incomplete. |
+| INTEGRATED_UNVERIFIED | A code path appears wired, but current reproducible evidence has not been run in this snapshot. |
+| VERIFIED_HISTORICAL | A prior test record documents a passing path; it has not been rerun as part of this inventory. |
+| VERIFIED_CURRENT | Reproducible tests were run against this exact snapshot and passed. |
+
+Only VERIFIED_CURRENT may be used as a current green status. This inventory contains no new test execution; therefore it deliberately does not assign VERIFIED_CURRENT.
+
+Each Post-it should ultimately be split to the smallest independently testable component. The cards below are first-pass subsystem cards, not the final atomic inventory.
+
+## 1. Repository snapshot
+
+- 426 tracked blob paths.
+- 359 paths match code/config-like extensions.
+- Main areas include `core/` (150 files), `tests/` (69), `jarvis/` (37), `noryx-browser/` (30), `noryx7_runtime/` (29), `devtools/` (25), `architecture/` (19), `ecosystem/` (15), and `.github/workflows/` (8).
+- Existing test inventory is substantial, but file counts do not establish coverage, correctness, or integration.
+- `NORYX7_CONTEXT/ARCHITECTURE_STATUS.md`, `NORYX7_CONTEXT/VERIFIED_TESTS.md`, and `NORYX7_OPERATIONS/00_CURRENT_STATE.md` contain useful prior evidence. Their stated baseline is dated 2026-09-08 and must be treated as historical until rerun on this snapshot.
+- README describes the current foundation as an engineering prototype, not production-ready.
+
+## 2. Cross-workstream Post-it board
+
+### W01 — Identity, authority, authorization
+
+| Post-it | Snapshot evidence | State | Next action |
+|---|---|---|---|
+| W01-01 Agent cryptographic identity | `core/identity.py`: Ed25519 identities, explicit trust registry, revocation | PARTIAL | Test persistence, key rotation, revocation propagation, recovery and multi-process authority. |
+| W01-02 Action authorization | `core/actions.py`, `core/policy.py`, JARVIS policy/runtime contracts | VERIFIED_HISTORICAL | Rerun grant/deny/revoke/isolation tests on this SHA; verify one canonical authorization path end-to-end. |
+| W01-03 Principal/session binding | Runtime and identity-related tests exist | PARTIAL | Trace principal from ingress through plan, child tasks, tool calls, state commit and audit. |
+| W01-04 Authority federation | No complete external authority/KMS/HSM federation established by this inventory | NOT_FOUND / GAP | Define trust-root ownership, rotation, revocation distribution, recovery and quorum contracts. |
+
+### W02 — Ingress, HYPERSYNTH and runtime
+
+| Post-it | Snapshot evidence | State | Next action |
+|---|---|---|---|
+| W02-01 HYPERSYNTH kernel | `core/hypersynth.py`, `core/hypersynth_runtime.py` | PARTIAL | Trace one canonical request through all stages and record actual adapters/dependencies. |
+| W02-02 Runtime composition | `core/runtime.py`, `core/operational_runtime.py`, `noryx7_operational.py` | PARTIAL | Verify one deployable composition and remove competing/duplicate orchestration paths. |
+| W02-03 JARVIS vertical path | Historical docs record JARVIS → Core → Runtime → ActionGate → ToolExecutor → verification → state commit | VERIFIED_HISTORICAL | Rerun focused vertical E2E and confirm exact commit SHA. |
+| W02-04 Gateway ingress | `gateway/runtime_adapter.py` now binds returned task ID, execution ID and `runtime_result` verification to the submitted browser request | PARTIAL | Verify authenticated client principal propagation through the complete live gateway and browser path. |
+
+### W03 — Memory, state, effects and commit
+
+| Post-it | Snapshot evidence | State | Next action |
+|---|---|---|---|
+| W03-01 Working memory | `core/memory.py`: bounded in-process store with execution isolation | PARTIAL | Define lifecycle, eviction, process-restart expectations and tenant/principal isolation. |
+| W03-02 Encrypted memory persistence | `core/secure_memory.py` can now use an optional file-backed SQLite ciphertext store with WAL/FULL durability; caller supplies the key provider and key ID | PARTIAL | Wire this backend into the canonical runtime lifecycle, use an external stable key authority, and test crash/rotation/backup recovery. |
+| W03-03 State journal | `core/state_journal.py`: SQLite WAL/FULL, transaction-serialized append, contiguous sequence fencing, recovery and optional AEAD-encrypted state snapshots | PARTIAL | Supply production KMS/HSM keys, protect DB roots, test crash/backup/restore and multi-process writer conflicts. |
+| W03-04 Memory-after-commit invariant | State and memory APIs exist; full atomic cross-store guarantee not established | PARTIAL | Define outbox/transaction protocol so unverified or uncommitted results never enter durable memory. |
+| W03-05 External side-effect ledger | No complete shared effect ledger established here | NOT_FOUND / GAP | Introduce operation IDs, idempotency keys, indeterminate status and reconciliation receipts. |
+
+### W04 — Agent Fabric, DAG and coordination
+
+| Post-it | Snapshot evidence | State | Next action |
+|---|---|---|---|
+| W04-01 Agent identity and skills | `core/agent_fabric.py`, `core/agent_skills.py`, `core/agent_runtime.py` | PARTIAL | Build initial small trusted cohort and verify capability-to-skill-to-authority mapping. |
+| W04-02 Agent mesh routing | `core/agent_mesh.py` now uses thread-safe per-role round-robin among matching agents | PARTIAL | Add health/load-aware selection, leases, fencing, concurrency and auditable scheduling policy. |
+| W04-03 Task assignment | `core/coordination.py` retains every plan step while limiting the distinct agent pool | PARTIAL | Add DAG dependency readiness, bounded parallel execution, leases, fencing and cancellation. |
+| W04-04 Native AgentFabric dispatch | `core/agent_fabric.py` can optionally require an approved/monitored qualification record for the explicitly requested skill before dispatch | PARTIAL | Persist qualification decisions, bind approvals to signed reviewer attestations, and connect the gate to production authority. |
+| W04-05 Skill qualification | Registry supports declarative skill registration; default handler is a no-op | PARTIAL | Separate declared, implemented, tested, benchmarked and authorized skill states. |
+| W04-06 Agent scaling | Capacity constants allow large bounds; capacity is not demonstrated concurrency | NOT VERIFIED | Benchmark 2 → 4 → 8 → 16 → 32 agents before 90/250/1000 scale claims. |
+
+### W05 — Model, provider, tools and resource routing
+
+| Post-it | Snapshot evidence | State | Next action |
+|---|---|---|---|
+| W05-01 Model Fabric | `noryx7_runtime/model_fabric.py`, `core/llm/model_fabric_bridge.py` | PARTIAL | Trace model request, provider selection, credentials, timeout, cost and output provenance. |
+| W05-02 Tool/capability registry | `core/tools.py`, ActionGate and runtime bridge | VERIFIED_HISTORICAL | Rerun canonical tool path and ensure no secondary authority bypass exists. |
+| W05-03 Provider execution | `core/provider_execution.py`, `core/provider_router.py` | PARTIAL | Verify provider identity, capability mapping, timeout and structured error classification. |
+| W05-04 Provider failover | `core/provider_resilience.py` now uses stable logical operation IDs and fails over only after typed proof of `not_applied`; generic exceptions stop as indeterminate | PARTIAL / BLOCKER | Add durable operation ledger, provider-specific reconciliation and settlement receipts. |
+| W05-05 Resource routing | `core/resource_router.py`, `core/router.py` | PARTIAL | Replace uncalibrated static thresholds with measured health, latency, cost, capacity and policy constraints. |
+
+### W06 — Evidence, provenance and verification
+
+| Post-it | Snapshot evidence | State | Next action |
+|---|---|---|---|
+| W06-01 Verification engine | `core/verification.py` and extensive contract tests | PARTIAL | Distinguish structural checks from semantic correctness and independent evidence. |
+| W06-02 Attestation/trust chain | `core/attestation.py`, `core/trust_chain.py`, identity primitives | PARTIAL | Bind attestations to artifact, execution, policy version, actor and verifier identity. |
+| W06-03 Evidence custody | Audit/execution trace modules exist | PARTIAL | Add source capture, immutable content digest, timestamps, custody and reproducibility metadata. |
+| W06-04 Independent verification | Collaboration and verifier paths exist | PARTIAL | Prevent shared-model/shared-context correlated errors; test independent verifier failure. |
+
+### W07 — MIRROR WORLD and simulation
+
+| Post-it | Snapshot evidence | State | Next action |
+|---|---|---|---|
+| W07-01 Simulation primitives | `core/cyber_range.py` provides bounded synthetic-target security simulation | PARTIAL | Keep simulation isolated; attach scenario, model version, assumptions and reproducible result evidence. |
+| W07-02 General MIRROR WORLD | No dedicated calibrated general-purpose MIRROR WORLD implementation identified in the tracked tree | NOT_FOUND / GAP | Define first narrow domain model, data sources, calibration, uncertainty and validation against held-out observations. |
+| W07-03 Forecast qualification | FINCH/evaluation modules exist, but no general calibrated forecasting claim is established | PARTIAL | Add calibration curves, baseline comparisons, drift checks and uncertainty reporting. |
+
+### W08 — Device, browser, offline and network
+
+| Post-it | Snapshot evidence | State | Next action |
+|---|---|---|---|
+| W08-01 Browser client | `noryx-browser/` Android project and navigation tests | PARTIAL | Verify browser → gateway → identity → policy → tool path and enforce browser isolation at runtime. |
+| W08-02 Device registry | `core/device_fabric.py` is an in-process capability/online registry | PARTIAL | Bind device identity, attestations, revocation, secure enrollment and durable state. |
+| W08-03 Offline execution | `core/offline.py`, offline anchors and tests | PARTIAL | Verify durable encrypted queue, crash recovery, replay protection, conflict resolution and reconciliation. |
+| W08-04 Egress enforcement | `core/egress.py` is an in-memory allow-list primitive | PARTIAL / BLOCKER | Wire to actual DNS resolution, socket connect, redirect and IP-range enforcement; test bypass attempts. |
+| W08-05 Network on-demand | No verified OS/network controller implementing default-off connectivity found | NOT_FOUND / GAP | Prototype an opt-in device-level controller with emergency access, local allowlist, fail-safe recovery and measurable exposure reduction. |
+
+### W09 — Security, keys, audit and continuity
+
+| Post-it | Snapshot evidence | State | Next action |
+|---|---|---|---|
+| W09-01 Cryptographic primitives | `core/crypto.py` plus optional SQLite encrypted-record backing retain key material outside the database; the SQLite backend stores envelope metadata and ciphertext | PARTIAL | Integrate external KMS/HSM, key rotation/revocation, protected DB paths, backup and recovery. |
+| W09-02 Audit and incident path | `core/audit.py` authenticated checkpoint primitive plus encrypted state-journal metadata binding | PARTIAL | Persist checkpoints in an independent external anchor and test key rotation, retention and incident replay. |
+| W09-03 Supply chain | `core/supply_chain.py`, CI workflows | PARTIAL | Verify SBOM, build provenance, signed release artifacts, dependency pinning and approval gates. |
+| W09-04 Cyber range | Synthetic-only bounded simulation exists | PARTIAL | Add repeatable defensive scenarios and regression gates without touching real third-party targets. |
+| W09-05 Recovery/continuity | Recovery controller and journal primitives exist | PARTIAL | Test process crash, node loss, key revocation, restore and recovery-epoch races. |
+
+### W10 — Specialist qualification and capability growth
+
+| Post-it | Snapshot evidence | State | Next action |
+|---|---|---|---|
+| W10-01 Skill registry | `core/agent_skills.py` plus `core/skill_qualification.py` now separate declared skills from evidence-gated qualification states | PARTIAL | Add version-bound signed evidence, durable qualification history and monitored capability benchmarks. |
+| W10-02 Specialist qualification | `core/skill_qualification.py` implements evidence-gated lifecycle and optional AgentFabric dispatch gate | PARTIAL | Persist qualification history, verify signed independent reviewer attestations and federate approval authority. |
+| W10-03 Capability acquisition | No verified safe self-expansion loop established | NOT_FOUND / GAP | Require proposal, sandbox, test corpus, independent review, signed approval and rollback before activation. |
+
+### W11 — Federation, quorum and reconciliation
+
+| Post-it | Snapshot evidence | State | Next action |
+|---|---|---|---|
+| W11-01 Distributed primitives | Offline, device, identity and state primitives exist | PARTIAL | Define node protocol, membership, trust domains and version negotiation. |
+| W11-02 Quorum/consensus | No complete federation quorum implementation identified in the tracked tree | NOT_FOUND / GAP | Specify Byzantine/crash fault assumptions, membership changes, quorum thresholds and stale-node handling. |
+| W11-03 Replication/durability | Metadata and storage primitives exist; distributed payload durability is not established | NOT_FOUND / GAP | Implement content addressing, integrity manifests, replication/erasure coding and read-after-write verification. |
+| W11-04 Reconciliation | Offline conflict primitives exist | PARTIAL | Define deterministic conflict classes, authority precedence and auditable merge proofs. |
+
+### W12 — Financial Integrity Fabric and impact ledger
+
+| Post-it | Snapshot evidence | State | Next action |
+|---|---|---|---|
+| W12-01 Payment operation identity | No complete payment operation/settlement flow identified | NOT_FOUND / GAP | Define immutable operation ID and idempotency semantics. |
+| W12-02 Provider side-effect reconciliation | Generic provider retry exists, but no settlement receipt workflow established | BLOCKER | Query provider after timeout; never infer failure from missing response; reconcile before retry. |
+| W12-03 Ledger and audit | State journal is not a financial double-entry ledger | NOT_FOUND / GAP | Design append-only double-entry ledger, balanced postings, reversals and independent reconciliation. |
+| W12-04 Impact measurement | No calibrated impact accounting path identified | NOT_FOUND / GAP | Define source evidence, units, attribution, uncertainty and independent audit. |
+
+## 3. Cross-workstream dependency edges
+
+These are the first edges that should become explicit contract tests:
+
+1. Ingress → Identity → Principal context → HYPERSYNTH (W01/W02).
+2. HYPERSYNTH → Plan/DAG → Agent selection → Skill qualification (W02/W04/W10).
+3. Agent action → ActionGate → Authorization → Capability/Provider (W01/W04/W05).
+4. Tool/provider result → Evidence/Verification → State commit (W03/W05/W06).
+5. Verified commit → durable memory update → audit anchor (W03/W06/W09).
+6. Provider timeout → indeterminate effect → reconciliation → ledger settlement (W05/W12).
+7. Device identity → local policy → offline execution → reconnect reconciliation (W01/W08/W11).
+8. Egress policy → DNS/socket/redirect enforcement → audit evidence (W08/W09).
+9. Node identity → membership → quorum → replicated payload integrity (W01/W11).
+10. Simulation output → calibration/uncertainty → evidence admission (W06/W07).
+
+## 4. First integration sequence (parallel workstreams, shared gates)
+
+### Wave A — Establish the verified spine
+- Rerun focused tests for identity/authorization, HYPERSYNTH runtime, JARVIS vertical path, state journal, secure memory and provider execution.
+- Add a single end-to-end test that follows one harmless, explicitly authorized operation from ingress to verified commit.
+- Preserve deny-by-default and all existing security boundaries.
+
+### Wave B — Connect ready components
+- Wire Model Fabric/provider execution through the canonical runtime and ActionGate.
+- Wire encrypted memory and StateJournal into the same operational runtime lifecycle; prove restart recovery.
+- Wire browser/gateway identity and principal propagation.
+- Wire egress policy into the actual network boundary rather than treating an allow-list object as enforcement.
+- Add durable offline outbox/reconciliation before claiming offline continuity.
+
+### Wave C — Establish the first capable agent cohort
+- Start with 4 roles: coordinator/planner, implementer/researcher, independent verifier, security/recovery reviewer.
+- Keep authority outside the agent; skills never imply permission.
+- Require task IDs, execution IDs, leases/fencing, bounded budgets, result provenance and independent verification.
+- Add one agent only when a benchmark shows a missing capability or throughput bottleneck.
+- Increase cohort sizes only after measuring task completion, error rate, token/cost, latency, coordination overhead and recovery.
+
+### Wave D — Build missing fabrics
+- MIRROR WORLD narrow-domain prototype with calibration.
+- Device identity and on-demand network controller.
+- Federation membership/quorum/replication.
+- Specialist qualification lifecycle.
+- Financial operation ledger and settlement reconciliation.
+
+### Wave E — Continuous conformance
+- Contract tests at every module boundary.
+- Architecture fitness checks for dependency direction and forbidden imports.
+- Regression tests on every change.
+- Fault injection for crash, timeout, duplicate delivery, revocation, offline transitions and partial commits.
+- Rebuild this Post-it board from code/test evidence on every release candidate.
+
+## 5. Priority order
+
+| Priority | Work | Why |
+|---|---|---|
+| P0 | Current test rerun + verified vertical spine | Establishes trustworthy baseline. |
+| P0 | Identity/authority propagation | Every downstream action depends on it. |
+| P0 | State/memory durability and commit boundary | Prevents false learning and lost state. |
+| P0 | Provider indeterminate-effect handling | Prevents duplicate external side effects. |
+| P1 | Agent selection, DAG, bounded concurrency | Enables safe capability growth. |
+| P1 | Browser/gateway and real egress enforcement | Connects user-facing substrate safely. |
+| P1 | Offline durable queue and reconciliation | Enables resilient device operation. |
+| P2 | Federation and replication | Required for multi-node sovereignty. |
+| P2 | Specialist qualification and MIRROR WORLD | Adds verified domain capability. |
+| P2 | Financial ledger and impact accounting | Requires stronger evidence and reconciliation. |
+
+## 6. Non-negotiable acceptance rules
+
+- No green state without a test or reproducible evidence artifact tied to the exact commit.
+- No agent skill is an authorization grant.
+- No external side-effect retry while the previous attempt is indeterminate.
+- No memory promotion before verification and durable commit.
+- No network-on-demand claim until the OS/network boundary enforces it and bypass tests pass.
+- No federation or 1000-agent claim from capacity constants alone.
+- No production claim from unit tests alone.
+- Keep the frozen architecture baseline unchanged.
+- Do not merge the documentation-only PR #212 as a substitute for code integration.
+
+## 7. Immediate next tickets
+
+1. **INV-001:** Generate atomic Post-it inventory for all 426 tracked paths, mapping source files, tests, imports and contracts.
+2. **INT-001:** Re-run current focused test suites and record exact command, SHA, count and failures.
+3. **INT-002:** Build canonical end-to-end vertical acceptance test.
+4. **AGENT-001:** Replace lexicographic first-agent selection with explicit, testable scheduling policy.
+5. **AGENT-002:** Define minimal four-role cohort and qualification gate.
+6. **MEM-001:** Prove encrypted memory persistence and state-journal restart recovery in the operational runtime.
+7. **PROVIDER-001:** Introduce indeterminate-effect state and reconciliation before retry/failover.
+8. **DEVICE-001:** Connect browser/gateway principal propagation and real egress enforcement.
+9. **FED-001:** Specify node identity, membership and quorum contracts before implementing distributed consensus.
+10. **FIN-001:** Specify payment operation IDs, double-entry ledger and settlement receipts before any live payment integration.
+
+**Current conclusion:** the repository has a substantial set of real foundations and tests, but multiple fabrics remain partial or absent. The fastest safe route is to close the verified spine, connect existing components, and only then grow the agent cohort and implement the missing distributed/financial/simulation fabrics.
+
+
+## 8. Implementation update on the integration branch
+
+The initial board above describes the `main` snapshot. The following changes were subsequently made on this PR branch and supersede the corresponding base-snapshot observations:
+
+| Segment | Files changed | Implementation change | Verification status |
+|---|---|---|---|
+| W04 — Agent Mesh | `core/agent_mesh.py`, `core/test_agent_mesh.py` | Added thread-safe, per-role round-robin routing instead of always selecting the lexicographically first agent. | Tests added; not yet executed. |
+| W04 — Agent Fabric | `core/agent_fabric.py`, `core/test_agent_fabric.py` | Added atomic round-robin cursor among agents eligible for the requested skill. Existing identity, trust, principal and failed-agent gates remain in the dispatch path. | Tests added; not yet executed. |
+| W05/W12 — Provider effects | `core/provider_resilience.py`, `tests/test_provider_resilience.py` | Added stable logical operation IDs and explicit effect states. Automatic failover is allowed only for a typed provider failure proving `not_applied`; generic exceptions and `applied/unknown` outcomes stop for reconciliation. | Tests added; not yet executed. |
+
+### Important scope limits
+
+- Round-robin routing improves distribution fairness only. It does **not** implement parallel execution, load-aware scheduling, leases, fencing, failure detection or distributed coordination.
+- Provider operation IDs are passed to provider handlers, but a provider's actual idempotency/reconciliation API still needs an adapter and durable operation ledger.
+- `ProviderOutcomeIndeterminate` exposes the unresolved operation and attempt evidence; no settlement reconciler or financial ledger is implemented by this change.
+- No current-green claim is made. GitHub Actions workflow runs for the latest branch head have not appeared in the connector result at the time of this update.
+- The remaining W01–W12 gaps and priority order remain open. No files on `main` or the frozen baseline were changed.
+
+
+### W04 — Plan completeness correction
+
+A further code inspection found that `AgentCoordinator.assign()` used `plan.steps[:max_agents]`, silently omitting every planned step after the agent cap. This confused the number of participating agents with the number of tasks.
+
+- `core/coordination.py` now assigns **every** plan step across a bounded pool of at most `max_agents` agents.
+- `core/test_coordination_boundaries.py` now checks that a five-step plan remains five assignments even with a two-agent cap.
+- Execution remains sequential in this implementation. This change prevents silent plan truncation; it does not yet implement DAG scheduling or parallel workers.
+- Tests remain unexecuted pending an available CI run.
+
+
+### W05 — Canonical provider router hardening
+
+A second provider path, `ProviderRouter.execute()`, also had generic exception-driven failover. It is now single-attempt by default and propagates the provider exception. Callers needing safe failover must use `ResilientProviderExecutor`, which requires explicit proof of `not_applied` and preserves the logical operation ID.
+
+- Changed: `core/provider_router.py`.
+- Added: `tests/test_provider_router.py` for one-shot execution, no implicit failover and explicit provider exclusion.
+- Added validation that the resilient executor receives a callable authorization function before dispatch.
+- Tests are still not executed; no CI result is inferred.
+
+
+## 6. Implementation addendum — offline verification-to-commit boundary
+
+- `core/runtime.py`: the offline commit callback now reconstructs and validates the concrete `VerificationResult` for the `runtime_result` stage before calling `StateStore.commit`. The state record stores the actual verifier stage, validity and reason rather than a hard-coded positive claim.
+- The offline state no longer assigns confidence `1.0` to a structural non-empty-output check; confidence is left at `0.0` because no calibrated confidence estimate is produced. The final state uses the accepted `completed` lifecycle value before the StateStore applies its commit transition.
+- `tests/test_runtime_offline.py` now asserts the recorded evidence and uncalibrated confidence value; the existing opaque-object rejection test continues to cover fail-closed behavior.
+- Scope: this improves truthful evidence at the commit boundary; it does **not** make `VerificationEngine.verify_output` a semantic/independent verifier. That remains a W06 requirement. Tests have been edited but not executed on this branch.
+
+
+## 7. Implementation addendum — durable encrypted memory and specialist qualification
+
+### W03 / W09 — optional durable encrypted record backend
+- `core/secure_storage.py` now supports an optional file-backed SQLite backend using WAL and `synchronous=FULL`; the in-memory backend remains the compatibility default.
+- SQLite stores ciphertext and envelope metadata. The caller-supplied `KeyProvider` remains outside the database; the database does not create, persist, or recover encryption keys.
+- `core/secure_memory.py` exposes the optional path and explicit close lifecycle. Restart recovery is possible only when the caller re-supplies the same valid key ID/key through its key authority.
+- Record IDs and namespace metadata remain visible in SQLite; only serialized memory payloads are encrypted. This is not whole-database metadata confidentiality.
+- Tests were added for restart retrieval, payload plaintext exclusion and rejecting the `:memory:` SQLite mode. An earlier 812-test CI result applies only to its recorded historical SHA; it is not evidence that these later additions passed.
+
+### W04 / W10 / W01 — specialist qualification gate
+- New `core/skill_qualification.py` models `proposed → sandboxed → tested → approved → monitored`, with suspension and terminal revocation.
+- Testing requires an explicit passing-test assertion and evidence digest. Approval requires a configured approver callback and a reviewer distinct from the agent.
+- `AgentFabric` can optionally require an approved/monitored record for the exact requested skill; missing qualification, omitted skill, suspension or revocation fails closed. Existing deployments without the optional registry preserve their prior behavior.
+- Qualification is not authorization: principal authorization, trusted agent identity and downstream ActionGate checks remain necessary.
+- The registry is currently in-process and its evidence digest is a reference/integrity identifier, not a cryptographic reviewer signature. Durable signed qualification, version lifecycle and authority federation remain open.
+- Focused tests cover lifecycle transitions, reviewer separation, stale-state conflicts and dispatch gating; tests have not been executed.
+
+### Remaining cross-segment gates
+- W02/W06: the offline verifier still proves output presence/shape, not semantic correctness or independent corroboration.
+- W05/W12: provider operation IDs are stable across attempts, but there is no durable shared operation ledger or provider settlement reconciliation yet.
+- W07: no calibrated general-purpose simulation model has been established.
+- W08: egress allow-list is not yet enforced at DNS/socket/redirect boundaries; network-on-demand remains a device-controller design gap.
+- W11: federation membership, quorum and distributed payload durability remain unimplemented.
+- No new tests or CI checks are claimed as passing in this addendum.
+
+
+## 8. Implementation addendum — commit confidentiality, sequence fencing and gateway binding
+
+### W03 / W06 / W09 — authenticated durable state
+- `StateJournal.append` now begins an SQLite `IMMEDIATE` transaction before checking duplicate execution IDs, capacity and the next sequence. It rejects gaps/conflicts instead of relying only on a late unique-index failure.
+- Journal read/recovery operations fail closed after close; close is idempotent and supports context-manager use.
+- Optional authenticated encryption is now available through a caller-supplied `AuthenticatedCipher` and `key_id`. The state payload is encrypted before persistence. Associated data binds execution ID, task ID, verification stage, sequence, principal ID and principal-key fingerprint.
+- The canonical and operational runtimes accept this encryption configuration and expose explicit close lifecycle. Existing callers without a cipher retain legacy plaintext journal compatibility; sensitive deployments must configure external stable keys. The SQLite database still exposes row-level routing metadata.
+- Tests were added for restart recovery, absence of selected plaintext markers, wrong/missing keys, metadata tampering, sequence fencing and closed-journal behavior. They have not been executed.
+
+### W02 / W06 — browser ingress result binding
+- `RuntimeAdapter` now rejects a runtime result whose task ID or execution ID differs from the submitted request.
+- It accepts only a well-formed verification object with `valid is True` and stage `runtime_result`; truthy strings or agent-stage checks are not sufficient.
+- Caller-supplied execution IDs must be nonempty bounded strings; only an omitted (`None`) ID is generated.
+- Focused tests cover forged identities, invalid verification stages/values and malformed IDs. They have not been executed.
+
+### Lifecycle and remaining scope
+- `NORYXRuntime.close()` closes its durable journal; `OperationalNORYXRuntime.close()` stops hosted agents and closes inherited resources even if agent shutdown raises.
+- W07 calibrated MIRROR WORLD, W08 OS-level network-on-demand and socket/DNS/redirect egress enforcement, W11 federation quorum and payload replication, and W12 financial double-entry settlement remain open. No claims of implementation are added for those areas.
+- No new tests or CI checks are claimed as passing in this addendum.
+
+
+## 9. Provider contract correction — explicit idempotency support and timeout safety
+
+- `Provider` now declares `supports_idempotency_key` explicitly, defaulting to false for compatibility with existing handlers. The resilience adapter passes `operation_id` only to providers that opt in; legacy handlers continue receiving the original `{"payload": ...}` shape.
+- HTTP providers opt in and send the stable operation identity through the `Idempotency-Key` request header, without modifying the JSON business payload. The remote provider must actually honor that header; the header alone is not proof of deduplication.
+- Generic exceptions and HTTP timeouts remain indeterminate. They do not trigger secondary execution because the primary may already have applied the effect. Only an explicit `not_applied` classification permits failover.
+- Updated JARVIS and HTTP E2E expectations to reject generic timeout failover and preserve backward-compatible handler payloads. These updates address failures observed in the Python CI job on the preceding commit; the corrected head still requires a fresh completed run.
+- W05/W12 remain PARTIAL: there is no durable cross-process operation ledger, provider status-query reconciliation, settlement receipt or double-entry ledger yet.
+
+
+## 10. Current CI evidence — head `c7a0ef3cd5052eafff869b7ef333ba4b4481ace2`
+
+- `NORYX7 tests`: **812 passed**.
+- `NORYX7 Core Verification`: **812 passed**.
+- `NORYX7 JARVIS Polyglot Verification`: Python, Rust and Go jobs **passed**.
+- `NORYX7 Source Secrecy`: **passed**.
+- `NORYX7 Runner Smoke`: **passed**.
+- `NORYX7 Foundation Verification`: still pending at the time of this snapshot; no pass is claimed.
+- These results apply to the stated head only. They do not prove production deployment, external KMS/HSM integration, distributed coordination, or end-to-end live-device/network behavior.
+
+
+
+## 11. W05 / W12 — durable provider operation ledger
+
+- Added `core/provider_operation_ledger.py`: a file-backed SQLite ledger with WAL and `synchronous=FULL`. It stores operation identity, principal, capability, target, canonical request digest, provider, attempt count, effect state and reconciliation receipt digest; it does not persist the business payload.
+- Supported states are `prepared`, `dispatched`, `succeeded`, `not_applied`, `indeterminate`, `reconciled_not_applied` and `reconciled_applied`.
+- Reusing an operation ID with a different principal, capability, target or canonical payload is rejected. A dispatched/indeterminate/succeeded operation cannot be blindly dispatched again.
+- `ResilientProviderExecutor` accepts the ledger as an optional dependency and persists the transition before/after provider execution. Generic exceptions are recorded as `indeterminate`; explicit `not_applied` is the only ordinary failure state that permits another attempt.
+- An indeterminate or crash-left `dispatched` operation can be reconciled only through a configured independent-reconciler callback and a 64-character receipt digest. This covers a process crash after dispatch but before recording the provider response. A reconciled-applied operation is terminal; reconciled-not-applied can resume under the same logical operation identity.
+- Added `tests/test_provider_operation_ledger.py` for restart persistence, operation-ID conflict, replay fencing, independent reconciliation, executor state recording and safe failover.
+- Authorization is evaluated before the ledger marks an attempt dispatched, so a denied action is not confused with a provider-side `PermissionError`; provider-side permission failures after dispatch are treated as indeterminate effects.
+- Limits: the ledger is optional and is not yet wired into every runtime/provider entrypoint; receipt digests bind evidence references but do not authenticate the external provider; no provider status-query adapter, settlement workflow, double-entry financial ledger, external key management or cross-database atomic transaction is claimed.
+- CI completed on head `e6e8c29a6b6e14a85a335095d5dd04458bf935c4`: the full test suite and Core Verification each report **820 passed**. JARVIS Python/Rust/Go, Source Secrecy and Runner Smoke also passed. Foundation Verification remains pending. These results apply to this exact head only.
+
+
+
+## 12. Current CI evidence — head `e6e8c29a6b6e14a85a335095d5dd04458bf935c4`
+
+- `NORYX7 tests`: **820 passed**.
+- `NORYX7 Core Verification`: **820 passed**.
+- `NORYX7 JARVIS Polyglot Verification`: Python, Rust and Go jobs **passed**.
+- `NORYX7 Source Secrecy`: **passed**.
+- `NORYX7 Runner Smoke`: **passed**.
+- `NORYX7 Foundation Verification`: **pending**; no pass is claimed.
+- The 820-test run includes the provider operation ledger tests added in this cycle, including restart recovery, operation-ID conflict, replay fencing, independent reconciliation, failover gating and provider-side permission-error classification.
+- These results apply only to the stated head. They do not prove that the optional ledger is wired into all production entrypoints, that external provider idempotency is honored, or that W12 settlement/double-entry accounting is complete.
+
+
+
+## 13. W01–W04 / W06 / W10 — persistent qualification and commit-before-memory integration
+
+### W03 / W06 — memory follows verified commit
+- `NORYXRuntime` now accepts an explicitly configured encrypted persistent memory backend through `memory_store_path`, `memory_store_cipher` and `memory_store_key_id`. If a path is supplied without a cipher and key ID, initialization fails closed. The default remains the in-memory `MemoryStore` for compatibility.
+- `EncryptedMemoryStore` now exposes the runtime's `put/get/list/delete/len` memory contract, binds reads to `execution_id`, and can use a constructor-bound key ID so runtime writes do not bypass encryption.
+- Removed pre-commit memory writes from `Hypersynth.run`. `NORYXRuntime.run_hypersynth` now persists memory only after `StateStore.commit` and the orchestration transition to `COMMITTED` succeed. Offline execution follows the same order inside its commit callback.
+- If memory persistence fails after a valid state commit, the state commit remains authoritative; the runtime records `memory_post_commit_persistence_failure` and returns `memory_persisted=false`. Memory failure cannot retroactively invalidate or silently erase an already durable state commit.
+- Added `core/test_runtime_memory.py` for encrypted runtime persistence/restart, execution isolation, required key material and an assertion that memory writes observe an already committed state.
+
+### W01 / W04 / W10 — durable specialist qualification
+- `SkillQualificationRegistry` now optionally persists its lifecycle in SQLite WAL with `synchronous=FULL`; default in-memory behavior remains compatible.
+- State transitions use a persistent compare-and-swap on both expected status and revision. A stale writer cannot overwrite a concurrent transition.
+- Eligibility reads refresh the durable record, so a separate registry instance observes suspension/revocation rather than continuing to rely on stale process-local state.
+- Added tests for restart recovery, revision preservation, stale transitions and cross-instance suspension visibility.
+- Limits: SQLite persistence is not a distributed consensus protocol; approval callbacks remain caller-supplied; reviewer evidence digests are not signed attestations; no KMS/HSM, cross-node authority or hardware-rooted identity is claimed.
+
+### W02 / W03 / W06 — cycle invariant
+- Runtime state commit is the authoritative boundary for the completed result. Memory persistence is a subsequent effect and cannot precede the commit.
+- This is not a single atomic transaction across state journal and memory database. A crash between state commit and memory write may leave a committed result without its memory projection; recovery must treat the state journal as authoritative and memory as rebuildable derived state.
+- W05/W12 provider ledger remains optional and not yet injected into every canonical runtime entrypoint.
+- W07 calibrated simulation, W08 OS/network enforcement, W09 external key custody and runtime egress enforcement, and W11 federated quorum/payload durability remain open. No implementation claim is added for those boundaries.
+
+### Verification status for this cycle
+- Code changes on this cycle triggered a fresh CI run at the current branch head. The test, Core Verification, JARVIS Polyglot and Source Secrecy jobs were still in progress at the time this note was written; Runner Smoke had completed successfully; Foundation Verification was pending.
+- No new passing test count is claimed until the full workflow has completed.
+
+
+
+## 14. W08 — default-closed, time-bounded network authorization
+
+- `EgressPolicy` now supports an explicit on-demand network lease. Egress authorization requires both an exact component/host/port/protocol allow rule and a currently valid lease; no lease means deny.
+- A lease has a bounded identity and absolute expiry, can be closed immediately, and cannot authorize traffic after expiry. Opening/closing the lease changes policy authorization only.
+- `noryx7_runtime.adapters.PlatformExecutionAdapter` now supplies its injected clock to the egress policy and checks the lease before invoking the platform. A closed or expired lease blocks the platform side effect.
+- Updated `core/test_egress.py` and `noryx7_runtime/test_platform_egress.py` for default-closed behavior, explicit lease activation, expiry, immediate closure, protocol/port binding and malformed lease rejection.
+- Important boundary: enforcement now occurs at the NORYX7 platform action adapter, but this is not an OS network switch or a socket firewall. DNS resolution/IP pinning, redirect validation, socket-level enforcement and physical radio control remain open under W08/W09; alternate processes can still have network paths outside this adapter.
+
+## 15. Cross-segment integration state
+
+- W01/W10 persistent specialist lifecycle and W04 dispatch qualification now share a durable qualification source when the SQLite registry is configured. W04 still uses explicit skill names and rejects unqualified agents.
+- W02/W03/W06 now have a stronger commit boundary: verified runtime state is committed first; memory is a subsequent, rebuildable projection. A memory failure is audited and reported without pretending the state commit was rolled back.
+- W05/W12 use the optional durable provider-operation ledger for replay fencing and effect-state reconciliation; runtime-wide dependency injection and settlement accounting remain open.
+- W07 MIRROR WORLD still lacks calibration against trusted real-world datasets and independent model validation. Simulation output must remain a hypothesis, not an authoritative forecast.
+- W11 still lacks distributed membership, quorum intersection proofs, signed node attestations, durable payload replication and partition/recovery tests. The local SQLite qualification ledger is not federation.
+- W09 still needs external key custody, revocation/recovery, durable security event delivery and enforced egress at the platform boundary.
+- On code head `a5f2fd3cd0c85a183e2b98af9962f5e4e6e6bfd9`, the full test suite and Core Verification each completed with **827 passed**. JARVIS Python/Rust/Go, Source Secrecy and Runner Smoke also passed. Foundation Verification remained in progress at the time of this update.
+
+
+### W08 adapter-enforcement follow-up
+- The lease is no longer only a standalone policy primitive: the platform adapter now checks it using the injected clock before any `network.request` platform action.
+- A valid lease is still necessary but not sufficient for production-grade isolation. OS-level network disablement and DNS/IP/redirect/socket enforcement remain explicit unimplemented gates.
+- The corrected platform-adapter integration is included in code head `a5f2fd3cd0c85a183e2b98af9962f5e4e6e6bfd9`, which passed the full test suite and Core Verification with 827 tests each.
+
+
+## 16. Verification snapshot — code head `a5f2fd3cd0c85a183e2b98af9962f5e4e6e6bfd9`
+
+- Full `NORYX7 tests`: **827 passed**.
+- `NORYX7 Core Verification`: **827 passed**.
+- `NORYX7 JARVIS Polyglot Verification`: Python, Rust and Go **passed**.
+- `NORYX7 Source Secrecy`: **passed**.
+- `NORYX7 Runner Smoke`: **passed**.
+- `NORYX7 Foundation Verification`: still in progress at snapshot time; no success claim.
+- The latest PR head after this code snapshot is documentation-only; the code verified at the stated SHA includes encrypted runtime memory, commit-before-memory ordering, SQLite specialist qualification and the time-bounded egress lease enforced by the platform adapter.
+
+
+
+## 17. W07 / W11 — calibrated-claim boundary and federation vote validation
+
+### W07 — FINCH forecast semantics
+- `Forecast` now explicitly carries `calibration_status="uncalibrated"` and `score_semantics="heuristic_severity_mean_not_probability"`.
+- The existing severity-mean output is therefore identified as a bounded heuristic score, not a statistically calibrated probability or validated real-world forecast.
+- Added a regression assertion to `core/test_finch.py`.
+- Still open: trusted historical datasets, train/validation separation, calibration curves, baseline comparisons, drift monitoring, uncertainty intervals and independent validation. No MIRROR WORLD calibration is claimed.
+
+### W11 — fixed-epoch majority quorum primitive
+- Added `core/federation_quorum.py` with member-bound `NodeVote` records, proposal digest binding, fixed membership epoch, caller-supplied signature verification, duplicate-vote rejection and a strict majority threshold.
+- Three or more distinct members are required. For a three-node membership, two matching valid votes are required; split or insufficient votes return `no_quorum`, never implicit approval.
+- Votes from nonmembers, duplicate nodes, stale epochs, mismatched proposal digests and invalid signatures fail closed.
+- Added `core/test_federation_quorum.py` for approval, rejection, split votes, replay/membership mismatch and signature failure.
+- Limits: this is a local vote-validation primitive only. It does not provide authenticated transport, distributed membership changes, durable vote storage, Byzantine fault-tolerant consensus, quorum reconfiguration, partition recovery or payload replication. Do not treat it as a completed federation layer.
+
+### Current verification boundary
+- The last fully observed passing code snapshot remains `a5f2fd3cd0c85a183e2b98af9962f5e4e6e6bfd9` with 827 tests in both test and Core Verification workflows.
+- The FINCH and federation-quorum additions are newer than that snapshot and require a fresh completed CI run before they can be called verified.
+
+
+## 18. Verification snapshot — code head `3af17ae59c3b9c5e152b9ebc9505f91575f27ecf`
+
+- Full `NORYX7 tests`: **834 passed**.
+- `NORYX7 Core Verification`: **834 passed**.
+- `NORYX7 JARVIS Polyglot Verification`: Python, Rust and Go **passed**.
+- `NORYX7 Source Secrecy`: **passed**.
+- `NORYX7 Runner Smoke`: **passed**.
+- `NORYX7 Foundation Verification`: still pending at the time of this snapshot; no pass is claimed.
+- This run includes the FINCH forecast-label and federation-quorum additions. These are unit/integration verification results for the current code, not proof of calibrated real-world forecasts or distributed federation deployment.
+
+
+
+## 19. Progressive cross-fabric additions — next bounded integration cycle
+
+### W04 — dependency-aware bounded concurrency
+- `AgentCoordinator` now supports a configurable `max_concurrency` bounded by `max_agents` (default 2).
+- Only plan steps whose declared dependencies have completed enter the same worker batch. Independent branches may run concurrently; dependent branches wait for their prerequisites.
+- Result identity, execution binding, ActionGate authorization, agent trust re-check and output verification remain enforced per step. Results are returned in plan order.
+- Tests added for two independent branches overlapping, dependency ordering and worker-count bounds.
+- Limits: this is bounded in-process thread concurrency, not a distributed DAG scheduler, durable lease/fencing protocol, cancellation guarantee, or 90–1000-agent deployment. A branch already executing may finish after another branch fails.
+
+### W08 / W09 — durable egress policy state
+- `EgressPolicy` now optionally supports a file-backed SQLite store for exact component/host/port/protocol rules and the active expiring network lease.
+- Independent policy instances sharing the same database observe lease creation/closure and rule revocation through database reads; writes use SQLite transactions.
+- Added restart, cross-instance revocation, lease closure and in-memory-path rejection tests.
+- Limits: platform adapter still checks policy before invoking the platform action, but this is not an OS firewall, DNS/IP pinning, redirect validation, socket enforcement, VPN kill switch or physical radio control. SQLite file protection and clock trust remain deployment responsibilities.
+
+### W11 — durable federation vote evidence
+- Added `FederationVoteJournal`, a SQLite WAL/FULL journal keyed by fixed membership epoch, proposal digest and node identity.
+- Votes are signature-checked by the existing `FederationQuorum` before durable insertion. Exact resubmission is idempotent; conflicting second votes from one node are rejected.
+- Quorum is recomputed from the complete persisted vote set after each submission and after process restart.
+- Added tests for quorum accumulation across submissions, restart recovery, conflicting votes and invalid-signature non-persistence.
+- Limits: this is durable vote evidence and local quorum evaluation only. It does not provide network consensus, leader election, membership reconfiguration, Byzantine fault tolerance, partition recovery or payload replication.
+
+### W07 — FINCH empirical score calibration
+- Added `FINCHScoreCalibrator`, an isotonic regression mapper from FINCH's heuristic severity score to observed event frequencies.
+- A training dataset must contain both outcomes and meet a minimum sample count. A separate holdout dataset is required; the model is marked validated only when its Brier score improves over the holdout base-rate baseline.
+- Calibrated forecasts retain the source heuristic semantics, holdout digest and model digest. An unvalidated fit cannot be promoted to a calibrated forecast.
+- Added tests for monotonic bands, holdout gating, reversed holdout rejection, evidence-ID uniqueness and non-finite score rejection.
+- Limits: this is a local empirical calibration primitive, not a validated operational forecasting model. Dataset quality, representativeness, drift monitoring, confidence intervals, temporal leakage controls, independent review and persistence remain open.
+
+### Verification status for this cycle
+- New code and tests have been committed to the integration branch, but the CI workflows for these latest additions have not yet completed. No passing count is claimed for this cycle.
+- Prior CI evidence for 834 tests applies only to its exact recorded code head and must not be used as evidence for these newer changes.
+- No changes were made to `main` or the frozen architecture baseline.
+
+
+
+## 20. Verification snapshot — code head `234a9f5732dce644223a7ecc8d014b6f8b43b2f6`
+
+- Full `NORYX7 tests`: **850 passed**.
+- `NORYX7 Core Verification`: **850 passed**.
+- JARVIS Polyglot Verification: Python, Rust and Go **passed**.
+- Source Secrecy: **passed**.
+- Runner Smoke: **passed**.
+- Foundation Verification: still pending at the time of this snapshot; no pass is claimed.
+- The 850-test run includes the new bounded-concurrency/dependency tests, FINCH holdout calibration tests, durable egress-policy tests and durable federation-vote journal tests.
+- This is repository CI evidence for the stated head. It does not establish a deployed distributed scheduler, calibrated real-world forecasts, OS-level network isolation or production federation consensus.
+
+
+
+## 21. Qualification-to-dispatch and durable-operation integration
+
+### W01 / W04 / W10 — qualification is now an operational dispatch gate
+- `OperationalAgentFabric` accepts an optional `SkillQualificationRegistry`.
+- When configured, a task's declared `task_type` is treated as the required skill name. Only agents with that skill at version `1` in `approved` or `monitored` state are considered.
+- Candidate selection rotates among eligible agents; the cursor update is atomic under concurrent dispatch.
+- The preferred agent is honored only if it is qualified. Otherwise dispatch tries other qualified agents and fails closed if none qualify.
+- Qualification is checked again when the result is admitted. Suspension/revocation during execution therefore prevents the result from being admitted.
+- `OperationalNORYXRuntime` now accepts an externally managed qualification registry and passes it into its canonical operational fabric. This allows a file-backed SQLite registry to be supplied by the deployment.
+- Added tests for no-qualification denial, approved-agent rotation, preferred-agent fallback and mid-execution suspension. An operational-runtime test verifies the registry is wired into the HYPERSYNTH supervisor path.
+- Limits: qualification remains opt-in at runtime construction; skill names are currently matched to task types and version `1`; registry authority and evidence digests are not yet backed by signed external reviewer attestations or a federated trust root. The injected registry is caller-owned and must be closed by its owner.
+
+### W05 / W12 — stable idempotency identity
+- When `ResilientProviderExecutor` is configured with a durable `ProviderOperationLedger`, callers must now supply the stable logical `operation_id`; random IDs are retained only for non-ledger/in-memory usage.
+- This closes a recovery ambiguity where a process could crash after dispatch and the caller would not know the generated operation identifier needed to query or reconcile the durable record.
+- Added a test proving a ledger-backed execution is rejected before provider invocation when the stable operation ID is missing.
+- Limits: durable ledger use is still opt-in at the provider-executor boundary; it is not yet a mandatory shared service for every JARVIS, browser, payment or external-provider entrypoint.
+
+### Verification status
+- New qualification dispatch and stable-operation-ID tests have been added to the integration branch.
+- CI has not yet returned a run for the latest branch head at the time of this update. Do not reuse the previous 850-test result as evidence for these newer changes.
+
+
+
+## 22. CI defect and correction record
+
+- The first CI run after qualification-to-runtime wiring failed during Python compilation because the generated `OperationalAgentFabric` call contained literal backslash-n characters instead of source newlines.
+- The failure was isolated to `core/operational_runtime.py` line 28; the implementation logic itself had not yet reached the test phase.
+- Corrected the source formatting and committed the fix. The next CI run is now executing against the corrected head.
+- The failed run is retained as a real failure, not reclassified as a pass. No new test count is claimed until the corrected head completes its workflows.
+
+
+
+## 23. Version-bound specialist qualification
+
+### W01 / W04 / W10 — dispatch now binds to an explicit skill version
+- The canonical `OperationalAgentFabric` reads the optional task constraint `_noryx7_skill_version`; when omitted, it uses version `1` for backward compatibility.
+- The value must be a non-empty string of at most 64 UTF-8 bytes. Malformed values fail closed before agent selection.
+- Candidate selection and result admission both query the exact (agent, skill, version) qualification record. A qualified agent for version `2` cannot be dispatched for a task requiring version `1`, or vice versa.
+- The dispatch audit records the required version when qualification enforcement is enabled.
+- Added tests for exact-version acceptance, wrong-version rejection and malformed-version rejection.
+- Limits: the task type remains the skill identifier; version metadata is supplied by the task contract and is not yet resolved through a signed package manifest or external skill registry. The qualification approval callback remains a deployment trust boundary, not a cryptographic reviewer attestation.
+- Corrected-head CI is running; no pass count is claimed until completion.
+
+
+
+## 24. HYPERSYNTH coordinator integration gate — source-level finding
+
+### Verified source topology at branch head `5e6eb7ba6a177cb5e12ce2325615bc8ddc60794e`
+- `core/coordination.py` contains bounded in-process thread execution, dependency-ready batching, per-step ActionGate execution, agent identity rechecks, result provenance checks and plan-order result reconstruction.
+- `core/hypersynth.py` does not instantiate or invoke `AgentCoordinator`. Its allocation path selects agents through `self.supervisor.select`; its execution path iterates the assignments sequentially.
+- `core/operational_runtime.py` binds the HYPERSYNTH supervisor to `OperationalAgentFabric`, but does not bind the coordinator into the kernel execution path.
+- The coordinator's current `_execute_one` invokes `agent.run(child)` directly. It does not route through HYPERSYNTH's optional `ToolExecutor`, interaction-context adapter or `RecoveryController` wrapper. Replacing the kernel loop with this method as-is would create a second execution path and could bypass existing controls.
+- The kernel currently derives the default planner bound as `min(max_steps, max_agents)`. This couples the number of plan steps to the number of distinct agents, although the coordinator's own assignment contract correctly treats those as separate bounds. The relationship must be reviewed before expanding plans; no silent plan truncation is acceptable.
+- The kernel's sequential loop preserves ordered execution, but the inspected loop does not itself schedule ready independent steps concurrently. The planner contract does represent dependencies and validates that dependencies refer to earlier steps.
+
+### Required integration design — no bypass allowed
+1. Keep one canonical HYPERSYNTH execution pipeline. The coordinator must become a scheduler/orchestrator beneath the kernel, not an alternate executor with its own authority model.
+2. Introduce an explicit, fail-closed execution classification for every plan step: pure computation, read-only external operation, idempotent side effect, or non-idempotent/unknown side effect. Unknown classifications remain sequential and cannot be speculatively retried.
+3. Permit parallel batches only for steps whose independence is proven by the plan DAG and whose operation contracts explicitly permit concurrent execution. A generic `compute` action label is not proof of purity.
+4. Every worker must use the same principal/session binding, skill-version qualification, ActionGate, ToolExecutor capability resolution, recovery epoch check, execution ID and result-admission path as sequential execution.
+5. For external effects, require a stable operation ID and durable ledger state before dispatch. A timeout or worker exception after dispatch is indeterminate until provider-specific reconciliation proves applied or not-applied. Cancellation of a future is not rollback.
+6. A failed required branch prevents aggregate verification and commit. Already-dispatched effects are reconciled; they are never represented as cancelled merely because sibling futures were cancelled.
+7. Preserve plan-order result assembly, verify each result against its exact step/agent/execution identity, and run independent aggregate verification before commit.
+8. Keep memory as a post-commit projection. A worker, partial result or pre-commit hypothesis must not mutate durable memory.
+
+### Acceptance tests required before enabling kernel concurrency
+- Independent pure steps overlap up to the configured worker limit; dependent steps never start before prerequisites complete.
+- The worker limit is enforced under repeated runs and agent-pool sizes smaller than the plan.
+- A task with an unknown or side-effecting operation is not parallelized by default.
+- A ToolExecutor-backed step still passes through capability authorization and the recovery guard.
+- Identity revocation or skill suspension during execution blocks result admission.
+- A failure in one branch blocks commit while already-dispatched side effects retain an indeterminate/reconciliation state.
+- Duplicate delivery and retry reuse the same stable operation ID; no second dispatch occurs without proof of not-applied.
+- State commit precedes memory projection; injected memory failure leaves the committed state authoritative and is surfaced explicitly.
+- Deadline expiry, recovery-epoch change and worker exception fail closed without accepting partial aggregate results.
+- The same tests pass for sequential fallback and bounded parallel execution.
+
+### Cross-workstream consequences
+- W01/W04/W10: principal, agent identity and exact skill-version qualification must be rechecked at dispatch and result admission.
+- W02: the coordinator must be invoked by the canonical HYPERSYNTH kernel, with no second orchestration path.
+- W03/W06: only fully verified aggregate results can reach the authoritative state commit; memory follows commit.
+- W05/W12: provider-backed side effects require stable operation identity, durable ledger transitions and reconciliation before retry/settlement.
+- W07: simulation and FINCH outputs remain evidence/hypotheses, not authorization to execute a side effect.
+- W08/W09: egress leases and network policy remain enforced at the actual execution boundary; concurrency must not create an alternate network path.
+- W11: local worker concurrency is not federation, distributed scheduling, or a 90–1000-node execution guarantee.
+
+### Status
+- Source inspection: completed for the canonical coordinator, HYPERSYNTH kernel, operational runtime, planner and provider-resilience boundary.
+- Integration finding: confirmed; coordinator is not wired into the HYPERSYNTH run loop.
+- Safe direct wiring: rejected because the current coordinator execution method does not preserve all kernel adapters and recovery controls.
+- Implementation status: design and acceptance gate recorded; no claim that kernel concurrency, durable side-effect reconciliation across every entrypoint, or production readiness has been implemented by this note.
+- Verification status: the six successful workflows reported for the stated HEAD remain valid for that exact SHA. This documentation update requires its own CI result; no new test count is claimed.
+- Protected refs: `main` and the frozen architecture baseline are not targets of this work.
+
+
+
+## 25. Cross-workstream integration cycle — plan bounds and operational evidence (2026-12-03)
+
+### W02 / W04 — HYPERSYNTH plan and agent-pool bounds corrected
+Source review found that the kernel still conflated `max_agents` with the number of executable plan steps in three places: the default planner bound, the plan admission check, and agent selection. This contradicted the coordinator contract, which treats the participating agent pool and the plan-step count as independent dimensions.
+
+Changes committed on this branch:
+- `core/hypersynth.py`: planner/action budget now follows `max_steps`, and verified plans are admitted up to `max_steps`, not `max_agents`.
+- `core/hypersynth.py`: selected agents are capped to the first `max_agents` eligible agents (with an explicitly preferred agent placed first); all valid plan steps remain scheduled through that bounded pool.
+- `core/operational_runtime.py`: operational planner uses the configured `max_actions_per_task` limit instead of an unexplained hard cap of two plan steps.
+- `core/test_hypersynth.py`: regression test creates a three-step plan with a one-agent pool and two eligible agents; it asserts all three steps complete and only one agent participates.
+
+Commit sequence:
+- `79a3d36409ba9322fef140e504993a47131b7f26` — decouple plan-step budget from agent-pool size.
+- `4a8b05be61e516e9b60f7669998ea062318ccb1c` — align operational planner with configured action budget.
+- `95a2a1797480ae7a00f3f01563f0c5be879651eb` — initial regression test.
+- `4420307faa676f31631b9cf3b04eab7cd98eedad` — enforce the selected-agent pool bound.
+- `c075fd761be1cb54966c1c08c0197bb2298a566f` — strengthen regression test with two eligible agents.
+
+### Cross-workstream source review — current limitations retained
+- W01/W10: SQLite qualification persistence and exact skill-version dispatch are present; reviewer authorization is still a configured trust callback, not a signed independent authority or federated attestation.
+- W03/W09: encrypted SQLite storage persists ciphertext and requires caller-managed key material; KMS/HSM, key rotation/revocation/recovery and external durable security-event delivery remain open.
+- W05/W12: provider operation journal supports stable IDs, replay fencing and independent reconciliation authorization; provider-specific status queries, settlement, double-entry accounting and universal entrypoint coverage remain unproven.
+- W06: the final output verifier in the reviewed path still provides structural admission rather than semantic or independent correctness proof.
+- W07: FINCH calibration implementation exists, but validated real-world holdout datasets, drift monitoring and ongoing recalibration are not established by source presence alone.
+- W08: persisted egress leases remain application/adapter-level controls, not OS firewall, DNS/IP pinning, redirect validation, socket enforcement or physical radio control.
+- W11: durable signed-vote evidence and fixed-epoch quorum evaluation exist; membership changes, partition recovery, distributed consensus safety/liveness and payload replication remain open.
+- W02/W04: the kernel still executes its own assignment loop sequentially. The above bound correction is not coordinator integration and does not enable parallel HYPERSYNTH execution.
+- No claim is made for 90–1000-agent scaling, production readiness, or all-entrypoint integration.
+
+### Verification status
+- The regression test has been added but has not yet been executed by a returned CI run in this cycle.
+- The latest branch commit at the time of this note is `c075fd761be1cb54966c1c08c0197bb2298a566f`.
+- Earlier six-workflow success remains scoped to exact HEAD `5e6eb7ba6a177cb5e12ce2325615bc8ddc60794e`; it is not evidence for the new code commits.
+- Next acceptance gate: run NORYX7 tests, Core Verification, Foundation Verification, JARVIS Polyglot, Source Secrecy and Runner Smoke on the new HEAD, then inspect the three-step regression and operational runtime behavior.
+- Protected refs: `main` and the frozen architecture baseline are not targets.
+
+
+
+## 26. W08 egress test-discovery correction — 2026-12-03
+
+- Review of `core/test_egress.py` found that the module-level `if __name__ == "__main__": unittest.main()` guard appeared before two lease tests. Those test functions were therefore defined inside the guard block, not as `EgressTests` methods, and were not discovered by normal pytest collection.
+- Moved the unittest entrypoint to the end of the module so both existing tests are class methods and are collected by pytest:
+  - lease expiry and immediate close behavior;
+  - invalid lease identity and expiry rejection.
+- No egress authorization semantics were changed. In particular, the existing test intentionally treats `now == expires_at` as still valid and rejects at the next time unit; this behavior is preserved pending an explicit lease-time contract decision.
+- Commit: `bd678d6a2902bb99f115b46a62fc4cd40b623aec`.
+- Verification: source layout re-read after the change; the new commit still requires CI execution. No new test count is claimed.
+- W08 remains adapter/application enforcement; no OS firewall, DNS/IP pinning, redirect validation, socket enforcement or radio control is claimed.
+
+
+
+## 27. HYPERSYNTH single-agent multi-step admission — CI regression correction (2026-12-03)
+
+### Failure analysis from CI on the first plan-bound correction
+The initial regression exposed a second hidden coupling:
+- `CrossChecker.verify()` rejected duplicate agent IDs across distinct subtask results.
+- The kernel legitimately assigns multiple distinct plan steps to one bounded agent pool, including a one-agent pool.
+- Per-step authorization and result admission already bind each result to its exact child task and selected agent; repeated use of the same trusted agent across distinct child task IDs is not an identity collision.
+- The prior acceptance test asserted that a plan with three steps must be rejected when `max_agents=2`. That encoded the old incorrect coupling and contradicted the coordinator's pool-vs-plan contract.
+
+### Correction
+- Removed the cross-step duplicate-agent rejection from `CrossChecker`; distinct result task IDs, execution identity, verification stage and one-to-one plan-step mapping remain enforced.
+- Replaced the obsolete duplicate-agent rejection test with a positive test for one agent completing two distinct plan steps.
+- Replaced the old plan-over-agent-count rejection acceptance test with a positive three-step/one-agent-pool acceptance test.
+- The HYPERSYNTH regression test now uses two eligible agents with `max_agents=1` and expects all three steps to be executed by the single selected agent.
+- Commits:
+  - `bd4f4e14b50e2a83a926e6ad10bc455810c44341` — CrossChecker contract.
+  - `71daa3589a7ce6c7093a39b37806433ffff46915` — CrossChecker regression.
+  - `4446211313a3d31f3f480d12c491f807f738263b` — HYPERSYNTH acceptance contract.
+
+### Verification
+- Previous CI on HEAD `2268850d8fb7086ad685fe6b79027b0bb6c6525f`: 857 passed, 2 failed. Failures were the new one-agent/multi-step regression and the now-obsolete acceptance expectation. This was not a passing build.
+- Corrective commits above require a fresh CI result. No new pass count is claimed.
+- The coordinator is still not wired into the HYPERSYNTH kernel; this correction enables safe sequential reuse of a bounded agent pool, not parallel kernel execution.
+
+
+
+## 28. W04 coordinator test-discovery correction — 2026-12-03
+
+- Inspection of `core/test_coordination_boundaries.py` found that `IdentityAgent` was declared before four coordinator test methods. Those methods were indented under `IdentityAgent`, not `CoordinationBoundaryTests`, so pytest did not collect them as tests.
+- Moved the helper class before `CoordinationBoundaryTests` and restored the four methods to the test case:
+  - bounded agent pool preserves all plan steps;
+  - independent plan steps execute concurrently within the worker bound;
+  - dependency edges prevent premature execution;
+  - concurrency greater than the selected agent pool is rejected.
+- This is a test-discovery repair only; no coordinator execution semantics were changed.
+- Commit: `7a9bef6dd85d34d690de797e6ca0071932989033`.
+- Source layout was re-read after the change and the methods now appear under `CoordinationBoundaryTests`. The updated HEAD requires CI before their execution is considered verified.
+- Important scope: these tests exercise the standalone `AgentCoordinator`; they do not prove that HYPERSYNTH uses it. Coordinator integration remains blocked on a canonical worker adapter that preserves HYPERSYNTH ToolExecutor, interaction context, RecoveryController, supervisor admission, and side-effect reconciliation.
+
+
+
+## 29. Verification update after W04 test-discovery repair (2026-12-03)
+
+- Latest code/test commit: `7a9bef6dd85d34d690de797e6ca0071932989033`.
+- Inventory commit: `ad5cd81f5e83bf7df8b94dafddc3370630dc4e58`.
+- NORYX7 Tests: **865 passed**.
+- Core Verification: **865 passed**.
+- JARVIS Polyglot: Python **22 passed**, Rust and Go jobs succeeded.
+- Runner Smoke: success.
+- Source Secrecy: success.
+- Foundation Verification: still reported as pending at the latest poll; do not mark the six-workflow gate fully green until it completes.
+- The increase from 861 to 865 corresponds to the four coordinator tests restored to pytest discovery. These tests now exercise the standalone coordinator's bounded pool, parallel independent steps, dependency ordering and concurrency limit.
+- No HYPERSYNTH concurrency integration is claimed. The standalone coordinator's current worker path still calls `agent.run(child)` directly and does not preserve the HYPERSYNTH ToolExecutor, interaction-context, RecoveryController and supervisor-admission path. A direct wiring would therefore create a second execution pipeline and is not acceptable.
+- Before wiring, the integration must provide a single canonical worker callback (or equivalent adapter) that retains task/principal/execution identity, UIF constraints, ActionGate, ToolExecutor capability resolution, RecoveryController epoch checks, post-execution supervisor admission and result provenance. Parallel eligibility must be explicit and fail closed; unknown or side-effecting steps must not be parallelized. A future cancellation cannot be treated as rollback.
+- Current branch remains a draft PR. Protected refs `main` and `architecture-freeze-2026-09-06` remain untouched.
+
+
+## 30. Canonical worker result-admission hardening — 2026-12-04
+
+### Source finding
+- CanonicalWorkerAdapter already centralizes the direct-agent ActionGate path and the ToolExecutor capability path, with the optional RecoveryController guard.
+- Before this change, the direct-agent path returned worker_step_executed whenever ActionGate reported allowed=True. The adapter did not itself require a well-formed AgentResult, nor bind the returned agent ID, child task ID, execution ID, completed status and agent_result verification stage to the dispatched worker.
+- The HYPERSYNTH caller subsequently invokes supervisor admission, but the canonical adapter is a shared boundary and must not label a malformed or misattributed worker result as a successful step before that later check.
+
+### Implementation
+- Added CanonicalWorkerAdapter._verify_result_identity() and invoked it after ActionGate authorization and before returning a successful WorkerStepExecution.
+- The adapter now fails closed for:
+  - non-AgentResult or malformed result objects;
+  - a result attributed to a different agent;
+  - a result for a different child task;
+  - a result carrying a different execution ID;
+  - any status other than completed;
+  - missing, malformed, invalid or wrong-stage result verification.
+- The ToolExecutor capability path remains distinct and unchanged: it still requires a valid capability verification result and constructs the canonical AgentResult from the dispatched agent/task/execution identity.
+- Added parametrized regression cases for all eight malformed/misattributed/unverified outcomes.
+- Commits:
+  - 54be3456c0a0d809eae6aecbff75e58754174d2e — adapter result identity admission.
+  - c66377136ba27b9909f49dec994186c12edfa6a1 — negative result-boundary tests.
+  - 5d0dd94f17afa162a325799d13d82d8c46e4bc52 — test fixture cleanup.
+  - 1f7cf75b32e12246d44bc02f461e062b85664afb — removal of a duplicate exception-handler fragment found during source reinspection.
+
+### Exact-head verification status
+- PR #213 head after these commits: 1f7cf75b32e12246d44bc02f461e062b85664afb.
+- GitHub Actions workflow-run lookup returned no runs for this exact head at the time of this update. No new test count or CI success is claimed.
+- The prior successful CI evidence for HEAD 26c53192cbeb1557f82924fa7efe28ac87054cbf does not cover these changes.
+- This change hardens worker-result admission only. It does not complete WorkerExecutionEnvelope construction/binding, qualification and identity attestation, provider-ledger integration, independent semantic verification, durable state/memory atomicity, or HYPERSYNTH parallel execution.
+
+### Concurrent workstream audit and next dependencies
+- W01/W10 — Qualification and attestation: durable SQLite qualification and version-bound dispatch are present; signed independent reviewer attestations, authority rotation and federated trust lifecycle remain open.
+- W02 — Canonical worker: adapter result provenance is now checked locally; envelope construction and live revalidation are still not wired into the HYPERSYNTH loop.
+- W03/W09 — State, memory and keys: encrypted persistent memory and durable StateJournal paths exist, but key authority/lifecycle and cross-store atomic commit remain open; plaintext-compatible StateJournal configuration must be removed or explicitly prohibited in production profiles.
+- W04 — Recovery/fencing: bounded concurrent admission and epoch fencing exist locally. The current adapter still uses the serialized run_if_normal guard; replacing it requires an operation classification and explicit recovery transition/cancellation contract.
+- W05/W12 — Provider and financial finality: the SQLite operation ledger and provider identity binding exist, but the canonical adapter/runtime does not yet bind every external effect to the ledger. Provider status reconciliation, signed receipts, settlement and double-entry finality remain open.
+- W06 — Independent verification: current output checks are structural and the worker's own verification claim is not independent semantic proof. A separate verifier boundary and evidence provenance are required before commit eligibility.
+- W07 — FINCH: holdout separation and calibration mechanics exist; no trusted independently sourced production holdout dataset is established.
+- W08 — Egress: application-level allow-list/lease enforcement exists; OS firewall, DNS/IP pinning, redirect/socket enforcement and physical radio control remain unimplemented.
+- W11 — Federation: durable vote evidence and fixed-epoch quorum checks exist; membership reconfiguration, distributed consensus, transport and replicated state remain open.
+
+### Required integration order
+1. Build the envelope from actual runtime-owned task, principal, selected agent, qualification record/revision, UIF route, interaction context, action fingerprint, capability metadata and recovery snapshot. Do not synthesize missing IDs, versions, digests or effect classes.
+2. Validate the envelope before dispatch and re-resolve live qualification, identity trust, capability version, recovery epoch and provider operation state at the relevant authorization boundary.
+3. Make the adapter's success result an input to supervisor admission, not a commit token. Keep independent verification and durable StateJournal commit as separate gates.
+4. Bind non-pure effects to a caller-stable provider operation ID and the durable ledger. Indeterminate outcomes must stop for reconciliation; cancellation is not rollback.
+5. Enable bounded parallel execution only after each plan step passes the same envelope/authorization path and effect classification. Unknown or externally side-effecting steps remain sequential/denied until safe reconciliation exists.
+6. Persist memory only after the durable state commit, with key ID and recovery lifecycle checks.
+
+
+## 31. Capability metadata foundation — 2026-12-04
+
+### Implementation
+- CapabilityRegistry now records immutable metadata for each registration: capability name, version, effect class and existing risk class.
+- Added metadata(name) as a read-only descriptor lookup; resolve(name) and risk(name) retain their previous behavior.
+- Effect classes are constrained to the closed vocabulary: pure, idempotent, non_idempotent, unknown.
+- Legacy registrations default to version 1 and effect_class unknown. This is intentionally conservative: existing handlers are not silently reclassified as pure or idempotent.
+- Added focused tests for metadata lookup, backward-compatible defaults, bounded version validation, closed effect-class validation and unknown capability lookup.
+- Commits:
+  - 54b7c919d91618a010e6da1206b109a2d0c27485 — registry metadata.
+  - c0712fa74a2bdbb5e41ef08fca828e7fb1541839 — metadata tests.
+
+### Scope and remaining gate
+- This is the metadata prerequisite for binding capability version/effect class into WorkerExecutionEnvelope; it does not yet create or validate an envelope in the HYPERSYNTH dispatch path.
+- Unknown/non-pure effect classes must not be treated as parallel-safe. A provider operation ID must come from the caller's durable operation identity and be bound to ProviderOperationLedger; it must not be generated as an untracked local hash.
+- Existing ToolExecutor dispatch semantics and the direct-agent ActionGate path are unchanged.
+- The new tests and code have not yet been executed by CI on this exact branch head. No pass count is claimed.
+- The full integration gate remains open for runtime-owned qualification evidence, identity trust revalidation, canonical UIF/context/action digests, recovery epoch binding, provider-ledger dispatch, independent semantic verification and durable commit/memory sequencing.
+- External platform dependencies remain separate: KMS/HSM key authority and recovery, OS-level egress enforcement, federated membership/consensus, and trusted independently sourced FINCH holdout data cannot be certified by repository-local unit tests alone.
+
+
+## 32. Canonical evidence serialization and current runtime integration gate — 2026-12-04
+
+### Exact code head and verification snapshot
+- Code head inspected: `9c5b80c411ed031d4d7636c0cab1bfd4e6a9f3b4`.
+- `core/canonical_digest.py` introduces deterministic, fail-closed JSON serialization for exact built-in JSON values; it rejects unsupported objects, custom container subclasses, non-finite floats, invalid UTF-8 strings and integers outside the signed 64-bit range. This is a repository-local canonicalization contract, not an RFC 8785 claim.
+- `core/evidence_digest.py` uses that serializer for context snapshot and action-spec digests.
+- `core/provider_operation_ledger.py` now uses the same canonical serializer for the request digest. A payload that cannot be represented under the strict contract is rejected before the SQLite operation record is inserted.
+- Regression tests cover custom dict subclasses, NaN, out-of-range integers and nested arbitrary objects; the ledger remains empty after rejection.
+- Relevant commits: `88df9c7db91beb39fcd79645a86b54c21e2f8580` (canonical digest), `0eb695e43dec157204f60653f39a164b470067df` (digest tests), `1d27f71a4ae858369254aef81cb6f86c9c62e038` (provider ledger canonical payload digest), `9c5b80c411ed031d4d7636c0cab1bfd4e6a9f3b4` (strict payload rejection tests).
+- Exact-head GitHub Actions snapshot: NORYX7 Tests, Core Verification, JARVIS Polyglot, Source Secrecy and Runner Smoke completed successfully. Foundation Verification completed compile and full pytest steps successfully; the NORYX Browser verification step was still running at the last observation. Do not mark the six-workflow gate green until Foundation completes.
+- PR #213 remains open, draft and unmerged. Its base SHA is `7d900bc75843ea968aa5886d251dbfac83a5d93c`; the frozen baseline commit remains `0eb4994d951327625e1fe0590f44b54d90f7dd22`. Neither protected ref was targeted by this work.
+
+### Cross-workstream source audit at this head
+- W01/W10 — Qualification and identity: the operational fabric checks skill/version eligibility at selection and again at result admission. The registry evidence is not a signed independent reviewer attestation, and the worker envelope is not yet populated from the live qualification record.
+- W02 — Canonical worker: `CanonicalWorkerAdapter` is used by the HYPERSYNTH execution loop and preserves the ToolExecutor capability path, direct-agent ActionGate path, optional RecoveryController guard and result identity checks. `WorkerExecutionEnvelope` remains a data contract: the loop does not yet construct it or call `validate_runtime_bindings`.
+- W03/W09 — State, memory and keys: encrypted persistence is available when a cipher/key ID is supplied; `StateJournal` still supports a plaintext compatibility mode when both are omitted. External KMS/HSM authority, rotation, revocation and recovery remain open.
+- W04 — Recovery: bounded in-process concurrent admission and epoch fencing exist. The canonical adapter still uses serialized `run_if_normal`; it does not yet use the concurrent admission API. This is intentional until operation identity, effect classification, provider reconciliation and recovery cancellation semantics are bound end to end.
+- W05/W12 — Provider effects and financial finality: the durable SQLite ledger binds completion to the provider recorded at dispatch and now hashes strict canonical request payloads. The ledger is not universally wired into every canonical runtime effect; provider-specific status reconciliation, signed provider receipts, settlement and double-entry finality remain open.
+- W06 — Independent verification: current verification is structural and locally executed. No separately operated semantic verifier or independently sourced proof authority is established.
+- W07 — FINCH: calibration/holdout mechanics and train/holdout evidence separation exist; a trusted, independently sourced real-world holdout set is not established.
+- W08 — Egress: application-level policy and expiring leases exist; OS firewall, DNS/IP pinning, redirect/socket enforcement and physical radio control are not established.
+- W11 — Federation: durable signed-vote evidence and fixed-epoch quorum checks exist; distributed consensus, membership reconfiguration, transport and replicated state are not established.
+
+### Next safe integration sequence
+1. Add no synthetic values to the envelope. First expose runtime-owned sources for principal identity, qualification revision/evidence, stable UIF route identity, ContextSnapshot digest, capability metadata and recovery epoch.
+2. Construct and validate the envelope before dispatch; re-resolve the live authorities at dispatch and result admission. Missing or changed bindings must reject before the worker callback.
+3. Bind every externally effective operation to a caller-stable provider operation ID and the durable ledger before enabling retries or parallel execution.
+4. Keep StateJournal encryption policy explicit by runtime profile; do not silently change legacy callers, but do not describe plaintext compatibility as a secure production profile.
+5. Preserve independent verification and durable state commit as separate gates. Memory remains post-commit only.
+6. Only then consider bounded HYPERSYNTH concurrency through the same adapter, with dependency/effect classification and recovery-transition tests.
+
+### Acceptance boundary
+- This checkpoint proves strict local serialization and rejection-before-ledger-insert for the covered payload classes. It does not prove provider idempotency, external reconciliation, semantic verification, key custody, cross-store atomicity, distributed execution or production readiness.
+
+
+## 33. Full-cycle closure audit — 2026-12-04
+
+### Current branch and CI evidence
+- PR #213 head at audit start: `354bee61123f0f56f5eb25e2a24d0eb8bfd7d3e0`; PR remains open, draft and unmerged.
+- On this exact head, NORYX7 Tests, Core Verification, JARVIS Polyglot, Source Secrecy and Runner Smoke completed successfully.
+- Foundation Verification is still running. Python compilation and the complete pytest step have completed successfully; NORYX Browser verification is still running. The six-workflow gate is therefore not yet fully green.
+- The previous Foundation run on `9c5b80c411ed031d4d7636c0cab1bfd4e6a9f3b4` has since completed successfully, including browser verification. That result does not transfer to `354bee6`.
+- Protected base remains `7d900bc75843ea968aa5886d251dbfac83a5d93c`; frozen baseline remains `0eb4994d951327625e1fe0590f44b54d90f7dd22`.
+
+### Runtime path inspection — W01/W02/W04/W05/W06/W10/W12
+- `Hypersynth.run()` does call `CanonicalWorkerAdapter.execute()` for each allocated step. The adapter preserves two execution paths: registered capability through `ToolExecutor` (which invokes its ActionGate) and direct agent execution through `ActionGate`; optional RecoveryController fencing and result identity checks remain present.
+- The execution loop still does not construct `WorkerExecutionEnvelope` or call `validate_runtime_bindings()`. The envelope remains an unused-by-runtime data contract.
+- The execution loop has the actual task, action, selected agent, routed task constraints, ContextSnapshot, subtask route, optional recovery epoch and capability registry available in different scopes. It does not yet expose all of them as one immutable, revalidated execution binding.
+- `OperationalAgentFabric` checks skill/version eligibility at selection and result admission, but the exact qualification record/revision/evidence digest is not returned as an immutable dispatch receipt to the adapter.
+- The current UIF `SpecialistRoute` has domain, strategy, budget and rationale, but no stable route identifier or signed route authority. A route ID must not be synthesized from a display string and then treated as proof.
+- `IdentityRegistry` can verify an agent trust anchor. The adapter currently passes `agent.identity` to ToolExecutor when present, but does not independently bind a principal ID, agent identity, and trust-registry result into an envelope before callback execution.
+- The provider ledger has strict canonical request hashing and provider-bound completion transitions, but the canonical adapter does not prepare/begin/finish ledger operations for every external capability. No ledger-backed operation ID may be inferred from an arbitrary task ID.
+- Recovery has a bounded concurrent admission API, but the canonical adapter still uses `run_if_normal`. Keep HYPERSYNTH sequential until envelope validation, effect classification, provider reconciliation and in-flight recovery semantics are connected end to end.
+
+### Newly confirmed W06 integrity issue — confidence provenance
+- In `Hypersynth.run()`, each accepted subtask evidence item is currently assigned strength `1.0` when its local result gate passes; the aggregate `DomainAssessment` is then constructed with confidence `1.0` and uncertainty `0.0`.
+- The local result gate verifies result structure, identity, status and the result's declared verification record. It is not a calibrated probability estimate and is not an independent semantic proof.
+- `UniversalIntelligenceFabric.assess()` uses uncertainty and evidence strength when calculating evidence coverage and commit eligibility. Therefore these constants can make the fabric assessment appear more certain than the underlying verification warrants.
+- This is a release-blocking evidence-provenance issue for claims of independent verification or high-assurance commitment. Do not paper over it by replacing the constants with other guessed numbers. The next implementation must define typed evidence provenance and derive confidence/uncertainty only from a calibrated, validated source; absent such a source, the assessment must remain explicitly uncalibrated and must not gain commit authority from a fabricated score.
+- No code change is claimed for this issue in this audit commit.
+
+### Remaining workstream closure conditions
+- W01/W10: pass a live qualification receipt and trusted identity binding into the worker envelope; re-check both before result admission; later add signed independent reviewer attestations and trust-authority lifecycle.
+- W02: construct the envelope from actual runtime-owned values, validate it before dispatch, and revalidate mutable authorities at result admission. Missing fields must fail before invoking the worker.
+- W03/W09: choose explicit secure runtime profiles for encrypted StateJournal/memory; integrate external key authority, rotation, revocation and recovery. Preserve legacy compatibility only as an explicitly non-production profile.
+- W04: after operation identity/effect semantics are bound, use bounded concurrent admission for independent plan steps and test that recovery fences new work and drains/invalidates in-flight work correctly.
+- W05/W12: prepare the stable provider operation in the ledger before external dispatch; bind provider identity and response to the same operation; reconcile indeterminate outcomes before retry; add signed provider receipts and settlement/double-entry finality.
+- W06/W07: separate structural checks from semantic verification; eliminate unproven confidence constants; require independently sourced holdout evidence and calibration before probability language or confidence-driven commitment.
+- W08: retain application-level policy, but add enforceable OS/network controls (firewall, DNS/IP/redirect/socket handling) before claiming device-level connectivity sovereignty.
+- W11: retain the existing fixed-epoch vote journal as local evidence; add authenticated transport, membership lifecycle, replicated state and a real consensus protocol before distributed-consensus claims.
+
+### Cycle outcome
+- Completed in this cycle: exact-head repository/PR/CI refresh; source-level audit across the canonical execution, identity, qualification, context/UIF, recovery, provider ledger and state-journal boundaries; recorded the confidence-provenance blocker and concrete closure criteria for W01–W12.
+- Not completed and not represented as complete: runtime envelope integration, universal provider-ledger wiring, independent semantic verification, trusted FINCH data, OS-level egress enforcement, external KMS/HSM, distributed consensus, cross-store atomic finality, and production readiness. These require additional code, tests, external authorities or infrastructure; a documentation pass cannot truthfully close them.
+
+
+### Canonical worker-envelope binding audit — exact HEAD `5b1351245a0a337fe7cfa478679133e42ef0f9ee`
+
+This pass traced the actual `Hypersynth.run()` allocation/execution path against `WorkerExecutionEnvelope`, `CanonicalWorkerAdapter`, `OperationalAgentFabric`, UIF routing, identity and recovery. It is a source audit, not a claim that the envelope is already active in production execution.
+
+- **W02 — actual canonical call path:** HYPERSYNTH captures the recovery epoch at run start, builds a root context snapshot, creates one child task per plan step, asks the operational fabric/supervisor to select an agent, captures a qualification snapshot, and invokes `CanonicalWorkerAdapter.execute()`. The adapter still receives no `WorkerExecutionEnvelope`; therefore its declared binding contract is not yet the runtime authority boundary.
+- **W01/W10 — qualification:** `OperationalAgentFabric.qualification_snapshot()` captures the approved/monitored record after selection, and `admit()` compares the current record to that exact snapshot after execution. This is a real dispatch-to-admission revocation/revision check. The envelope's `qualification_revision` and `qualification_evidence_digest` are not yet populated from that record or checked by the adapter.
+- **W01 — principal:** the envelope requires an explicit `principal_id`, but the inspected HYPERSYNTH child-task path does not currently propagate an ingress principal into the adapter call. Substituting the agent ID or a default would conflate principal and worker identity; the binding must remain blocked until a real authenticated principal source is threaded through the runtime.
+- **W01 — worker identity:** the router/supervisor checks the selected agent and the adapter checks result agent/task/execution identity. The envelope can additionally check an `AgentIdentity` against `IdentityRegistry`, but the adapter call does not yet supply those envelope bindings as one mandatory validation step.
+- **W02/W06 — context and action:** `ContextSnapshot` and `ActionSpec` have canonical digest functions, and the envelope validator can compare the action digest and optional context digest. The current adapter path does not create or validate the envelope against the exact child action/context pair. The root context and per-step interaction context must not be silently treated as interchangeable.
+- **W02 — UIF route:** `SpecialistRoute.route_id` is a deterministic digest of route semantics, and each subtask has a route record. The envelope has a `uif_route_id` field, but `validate_runtime_bindings()` currently does not compare it to the actual route object. This is a concrete missing check, not an already enforced binding.
+- **W02/W05 — capability/effect:** capability metadata can be compared by the envelope validator when supplied, but the canonical adapter does not currently require the envelope or bind the metadata and stable provider operation ID to the actual dispatch. A declared `provider_operation_id` is not proof of ledger preparation or provider idempotency.
+- **W04 — recovery:** the run captures one epoch and the adapter's existing `run_if_normal` fence validates it for each execution. The bounded `run_concurrent_if_normal` primitive exists and is tested, but the canonical HYPERSYNTH loop remains sequential. Do not switch to parallel execution as part of envelope wiring.
+- **Integration decision:** do not synthesize missing principal, qualification, route or provider bindings. The next code gate is to create the envelope only at the canonical allocation boundary from the actual selected agent, authenticated principal, qualification snapshot, exact subtask route, context/action digests, capability metadata and captured recovery epoch; validate it immediately before execution and revalidate mutable authorities at result admission. If any source is absent or changes, reject before side effect or reject result admission.
+- **Required negative tests:** missing principal; principal/agent confusion; qualification revision or evidence digest change between select and admission; wrong skill version; route-ID substitution; context/action digest mismatch; identity revocation; stale recovery epoch; capability version/effect mismatch; non-pure effect without a ledger-prepared stable operation ID; and a result whose agent/task/execution identity differs from the envelope.
+- **W03/W05/W06/W07/W08/W09/W11/W12 remain concurrent gates:** encrypted state/memory durability and external key authority; provider reconciliation/finality; independent semantic verification; trusted holdout provenance; OS-level egress enforcement; KMS/HSM lifecycle; distributed federation consensus; and cross-system financial finality remain separate acceptance criteria. No weaker workstream may authorize commit on behalf of another.
+- **Exact-HEAD CI:** all six workflows on `5b1351245a0a337fe7cfa478679133e42ef0f9ee` completed successfully. NORYX7 Tests and Core Verification each report **1,029 passed, 1 warning, 12 subtests passed**; Foundation Verification completed compile, full pytest and NORYX Browser verification successfully; JARVIS Polyglot, Source Secrecy and Runner Smoke passed. The warning is an upstream OpenTelemetry deprecation; GitHub also reports Node.js 20 action deprecation during cleanup. Neither is a test failure.
+- PR #213 remains open, draft and unmerged. `main` and the frozen architecture baseline remain untouched.
+
+
+## 34. Runtime-envelope validation hardening — 2026-12-05
+
+### Exact branch changes
+- Code commit `d48df7e6b674dbea7504acddddb1321c0529b670`: qualification-envelope validation now accepts only an exact `SkillQualification` snapshot with built-in string identity/status/digest fields and an exact positive integer revision. It no longer calls `str()` on an arbitrary revision object. The registry lookup must return the exact qualification record type; missing, malformed or substituted records fail closed.
+- Test commit `91673e1d0b4cc142ec3bd18cbf78992f3579425d`: added negative tests for boolean, float, zero and negative qualification revisions, plus a malformed registry result.
+- The previous exact-head six-workflow CI success applies to `a525053591afa921511d4c17f3536232f54cc56b`; it does not cover these two new commits. Fresh CI is required before this cycle is called verified.
+
+### Corrected runtime integration map
+- The UIF route now has a deterministic `SpecialistRoute.route_id`, and `WorkerExecutionEnvelope.validate_runtime_bindings()` now compares a supplied exact route object against the envelope route ID. This check is implemented but remains optional until the adapter passes the route as a mandatory runtime binding.
+- The validator also compares a supplied qualification snapshot and re-reads the registry. The HYPERSYNTH allocation path already has the selected agent, exact route and qualification snapshot in scope, but `CanonicalWorkerAdapter.execute()` still does not receive or validate the envelope.
+- The envelope validator's optional arguments are still optional. Therefore the existence of these checks does not yet prove that every canonical worker invocation supplies route, qualification, identity, context, capability and recovery evidence.
+- The inspected HYPERSYNTH entry point does not yet expose an authenticated `principal_id` to the adapter. The principal must come from the authenticated ingress/runtime context; the worker's `agent_id` or `AgentIdentity.agent_id` is a different namespace and must never be substituted.
+- The adapter does not yet derive a provider operation ID from a ledger-prepared operation, nor does it validate effect metadata before dispatch. Non-pure operations remain blocked from envelope construction unless a stable operation ID is actually prepared and reconciled by the provider ledger.
+
+### Next safe gate
+1. Add a typed authenticated-principal object at the runtime ingress and thread its immutable principal ID through `OperationalNORYXRuntime` → `Hypersynth.run()` → child worker allocation. No fallback or agent-ID alias.
+2. At the allocation boundary, build one envelope from the actual child task/action, selected agent identity, qualification snapshot, subtask route, canonical interaction-context snapshot, capability registry metadata and captured recovery epoch.
+3. Make the canonical adapter require the envelope and all authorities for the configured operational profile; validate before any callback, then revalidate qualification, identity and recovery at result admission.
+4. Bind non-pure effects only after the provider ledger has prepared the exact stable operation ID and provider request digest. Reject unknown effect classification.
+5. Keep the current HYPERSYNTH loop sequential until this single envelope path and provider/recovery boundaries are fully tested. The separate coordinator is not a substitute.
+
+### Workstream state
+- W01/W10: qualification snapshot validation hardened; authenticated principal and mandatory live identity binding still open.
+- W02: route/qualification validator checks added; canonical adapter/envelope integration still open.
+- W03/W09: unchanged; persistent encrypted state profile, external key authority and key recovery remain open.
+- W04: bounded recovery admission exists; canonical worker adapter still uses serialized `run_if_normal`; no HYPERSYNTH parallelism.
+- W05/W12: durable provider ledger exists but is not universally wired; provider operation preparation, status reconciliation, signed receipt and settlement remain open.
+- W06/W07: independent semantic verifier and trusted holdout/calibration provenance remain open.
+- W08: application-level egress only; OS/network enforcement remains open.
+- W11: fixed-epoch durable vote journal only; distributed consensus and membership lifecycle remain open.
+
+
+### Identity-boundary hardening and current parallel review — 2026-12-05
+
+#### W01 — cryptographic identity field canonicalization
+- `AgentIdentity.is_well_formed()` now requires exact built-in `str`, `bytes` and `int` field types. A boolean version can no longer pass as integer version 1, and hostile string/bytes subclasses are rejected before invoking overridden methods.
+- Added regression tests for boolean version, hostile string subclass and bytes subclass.
+- Code commit: `d1149549d5d35b5a1fb68100d2c8fb6f0c196d9c`.
+- Test commit: `2825fda5d49cb05ea11e6b4819122a9296f38eae`.
+
+#### W02 — canonical worker envelope source audit
+- The HYPERSYNTH allocation path has all the local ingredients for an envelope except an authenticated runtime principal: child task/action, selected agent, qualification snapshot (when configured), subtask UIF route, context snapshot and captured recovery epoch.
+- The current adapter still does not accept or validate `WorkerExecutionEnvelope`; it executes through the existing ToolExecutor or ActionGate route. This is intentionally not described as end-to-end envelope integration.
+- The envelope's optional authority arguments remain optional. Making them mandatory at the adapter boundary must happen together with a real principal source, capability registry metadata, exact identity registry and effect/ledger binding; fabricating a principal or substituting agent identity is forbidden.
+- HYPERSYNTH remains sequential. The separate coordinator and local recovery concurrent-admission primitive are not wired into the canonical execution loop.
+
+#### Cross-workstream status refresh
+- W03/W09: canonical state serialization and encrypted memory persistence exist in configured profiles; plaintext-compatible StateJournal mode and external KMS/HSM/key recovery lifecycle remain open.
+- W04: bounded local recovery admission and separately tested coordinator scheduling exist; canonical HYPERSYNTH integration, distributed leases and cross-process fencing remain open.
+- W05/W12: provider ledger and stable operation-ID fencing exist, but ledger coverage is optional; provider-native status reconciliation, signed receipts and settlement/final accounting remain open.
+- W06: the independent-verifier callback seam exists; no production-grade independent semantic proof authority is connected, so commit remains blocked without it.
+- W07: calibration/holdout separation checks exist; independently sourced trusted holdout provenance remains open.
+- W08: application-level egress policy and leases exist; OS/network-layer enforcement remains open.
+- W11: durable vote evidence and fixed-epoch quorum checks exist; distributed consensus, transport and membership reconfiguration remain open.
+- W10: qualification snapshots and live registry re-checks exist; signed independent reviewer attestations and federated trust lifecycle remain open.
+
+#### Verification boundary
+- Exact HEAD `64390b8225238d6a4f59c4f4bef952859c99fa39`: NORYX7 Tests, Core Verification, JARVIS Polyglot, Source Secrecy and Runner Smoke completed successfully. Foundation Verification remained pending with no jobs returned. No six-workflow green claim is made for this HEAD.
+- The W01 identity changes above are newer than that verified HEAD and require a fresh CI run. Prior successful test counts do not transfer to these commits.
+- PR #213 remains open, draft and unmerged. `main` and the frozen architecture baseline remain untouched.
+
+
+### UIF route and capability metadata boundary hardening — 2026-12-05
+
+- W02: `SpecialistRoute.is_well_formed()` now requires exact built-in strings for domain, strategy, budget and rationale. Hostile string subclasses are rejected before invoking overridden methods; the stable route ID remains derived only from canonical routing semantics.
+- Added regression coverage proving a hostile route string cannot pass well-formedness or obtain a route ID.
+- W02: `WorkerExecutionEnvelope.validate_runtime_bindings()` no longer reads capability metadata through arbitrary `getattr()`. When metadata is supplied it must be the exact `CapabilityMetadata` contract with built-in string fields, and all four fields must match the envelope/action.
+- Updated envelope tests to use the real capability metadata contract and reject an arbitrary substituted object.
+- Code commits: `0b3985b4e2d92223ef44f160a355e69bc3ca67e9` (UIF route), `8928cd6a7bcf163682ebeaeb632c9d4f12babcc5` (capability metadata).
+- Test commits: `3e333e52d3fc709c779ff03a58059233702d75ac`, `1bf413f5815a5e5ddc694c935b1b2469de93527f`.
+
+### Verification snapshot before these latest edits
+
+- Exact HEAD `57070c777e9702c2a648a9c1569591aa33d44d1e`: NORYX7 Tests **1032 passed**, Core Verification **1032 passed**, JARVIS Python/Rust/Go passed, Source Secrecy passed, Runner Smoke passed.
+- Foundation Verification's full pytest step passed; NORYX Browser verification was still running at the last job snapshot. No Foundation overall pass is claimed for that HEAD.
+- The UIF and capability metadata changes above are newer than `57070c7` and require fresh six-workflow CI. No previous test count is transferred to them.
+- PR #213 remains open, draft and unmerged; main and the frozen architecture baseline remain untouched.
+
+
+### Agent attestation representation hardening — W01
+
+- `AgentAttestation.is_well_formed()` now requires an exact `AgentIdentity` and exact built-in `bytes` for statement/signature. `AgentIdentityAuthority.verify()` rejects attestation subclasses before calling their methods.
+- Added regression tests for bytes subclasses and an extended attestation subclass.
+- Code commit: `adcab0dccfc40e7c3261908715b93ec8012eb1ac`.
+- Test commit: `79a62b77b81179cd579fe7c10a7d69487cfc5320`.
+- This further hardens local identity representation validation; it does not add persistent trust anchors, key rotation/revocation authority, signed reviewer qualification or authenticated runtime-principal propagation.
+
+
+### Trust-registry and worker dispatch boundary hardening — 2026-12-05
+
+- W01: identity registry operations now require exact `AgentIdentity` / exact text identifiers; identity verification requires the canonical `IdentityRegistry` implementation when a registry is supplied. Attestation signing rejects non-exact statement bytes.
+- Added tests for derived identity objects, hostile text/bytes subclasses, and substituted trust-registry objects.
+- Code commits: `36b10383fd11b187d663123c2a269f34456cd0a0`, `4245a81bcde9a1b8f7cf2e550b1f9204065ad7dd`, `37c840245251d5dd4eccdddfb4c3d362805bdba3`.
+- Test commits: `48341b666a4df6ce88b6e0894c69ef76d5517ffb`, `f8bae6149f2a9264198da8c42e862ad90ce8948d`.
+- W02: `CanonicalWorkerAdapter.execute()` now rejects derived TaskSpec/ActionSpec classes, non-exact execution IDs, and non-exact agent IDs before reaching ActionGate or ToolExecutor.
+- Added negative regression coverage asserting the gate is never invoked for these malformed dispatch inputs.
+- Code commit: `9bb806fa3596aa92a3476f2830464f389a097424`; test commit: `d7b2182961c544a69d068195101b8c9466642799`.
+
+### Runtime integration boundary remains open
+
+- The HYPERSYNTH call site still invokes `CanonicalWorkerAdapter.execute()` without a `WorkerExecutionEnvelope`.
+- HYPERSYNTH still does not obtain a verified authenticated principal from an upstream principal authority. Agent identity must not be substituted for that principal.
+- Therefore the newly hardened adapter input checks are not equivalent to mandatory envelope binding. No production claim is made for end-to-end envelope enforcement.
+- W03/W09 persistent key authority, W04 distributed recovery fencing, W05 provider receipt reconciliation, W06 independent semantic verifier, W07 holdout provenance, W08 OS egress enforcement, W10 reviewer attestation lifecycle, W11 distributed membership consensus and W12 settlement finality remain separate acceptance gates.
+
+
+### Provider gateway dispatch-input hardening — W05/W12
+
+- `ProviderExecutionGateway.execute()` now requires exact built-in non-empty strings for principal ID, capability, logical target and authorization capability. A supplied operation ID must also be exact non-empty text.
+- These checks occur before provider resolution, authorization callbacks and provider dispatch.
+- Added regression coverage for malformed IDs and hostile principal string subclasses, asserting no provider side effect.
+- Code commit: `8f7cabb4f67828864d0b6efd1a600401f97bd0d1`.
+- Test commits: `2f84440724ea046bc96216304072e040bb449a56`, `fbbefff4d9ce780601bb0da07a26e28bf6ecf25d`.
+- This protects the gateway's local input boundary only. It does not create signed provider receipts, external reconciliation authority or financial settlement finality.
+
+
+### StateJournal storage/key-identifier input hardening — W03/W09
+
+- `StateJournal` now requires exact built-in strings for its filesystem path and configured key ID, preventing string-subclass method dispatch at journal initialization.
+- Added negative tests for hostile path and key-ID subclasses. Existing plaintext compatibility and explicit cipher/key pairing are unchanged.
+- Code commit: `360c5904ee7d7df52f272e04ac1ae40e41145900`.
+- Test commit: `e77f265419c66e2b5b20c9ad373926748e771cac`.
+- This does not change the documented custody boundary: key storage remains caller-managed; no external KMS/HSM, durable key rotation authority or cross-store atomic commit is claimed.
+
+
+### Key lifecycle, federation and egress boundary hardening — W08/W09/W11
+
+- W09: `KeyLifecycle` now validates exact built-in key identifiers on register/rotate/retire/revoke/require-active/history lookup and requires exact positive integer versions. No KMS/HSM or durable key authority is implied.
+- W11: federation membership and vote evaluation now require exact built-in tuple/list, `NodeVote`, and integer epoch representations; booleans and integer subclasses are not accepted as epochs.
+- W08: egress policy now requires exact integer capacity/expiry/clock values, exact lease identifiers, and exact `EgressRequest` instances at authorization.
+- Added negative regression tests for derived request/vote/sequence classes, hostile key/lease identifiers, bool/float/negative epochs and expiry, and integer subclasses.
+- Code commits: `9529490f341e1346759b8e3141ef966c76b40c9f`, `5b916ed63548cfaee26ed11b14ce2746c9d12ec5`, `ef9b9c5a7919e9a020dfbd187b6dc0ef914b30a2`.
+- Test commits: `90f00a742d5f2081f514e8e08ba454069a90ed73`, `09b618ae5f08f3d2d69e9c96bb051458988e9b6e`, `878d6e4eaf638ff123ec3594211f36771014d58a`.
+- These changes harden local input boundaries only. They do not add distributed membership reconfiguration/consensus, OS-level network enforcement, external key custody or provider/financial finality.
+
+
+### Worker envelope direct-validation hardening — W01/W02
+
+- `WorkerExecutionEnvelope.validate_runtime_bindings()` now rejects derived `TaskSpec` and `ActionSpec` objects and requires the canonical `IdentityRegistry` implementation when identity evidence is supplied. This prevents a caller-provided object with an always-true `is_trusted()` method from being treated as a trust authority.
+- Added tests for derived contract classes, substituted trust registries and the canonical registry success path.
+- Code commit: `512d7fdc0f690061d0cc0fc949c9cae1cd23790f`; test commit: `7bd612d25f1cfb76632fcec742d8a2f8793a7cda`.
+- The HYPERSYNTH runtime still does not construct and pass an envelope to the adapter, nor does it obtain a verified authenticated principal from an upstream principal authority. This remains a mandatory integration gate; the agent identity is not substituted for principal identity.
+
+
+### Verification, Recovery, State Journal and Provider authority boundaries — W02/W03/W04/W05/W06
+
+- W06/W02: `VerificationEngine` now requires exact built-in `TaskSpec`, result collection, `AgentResult`, `VerificationResult`, and canonical expected identity strings. This closes subclass/hostile-string acceptance at the aggregate result gate; it is structural validation, not an independent semantic verifier.
+- W04: `RecoveryController` now accepts only an exact built-in integer for its concurrency bound, rejecting booleans, floats, integer subclasses and out-of-range values. This does not enable concurrent HYPERSYNTH dispatch or establish distributed fencing.
+- W03: `StateJournal` now requires an exact positive integer capacity and exact `StateCommit` objects at append. SQLite durability and optional authenticated encryption remain as previously documented; key custody and cross-store atomic commit remain external/open.
+- W05/W12: `ProviderExecutionGateway` now accepts only the canonical `ProviderOperationLedger` implementation as its reconciliation authority, rejecting derived/substituted ledger objects. This does not establish signed external receipts or settlement finality.
+- Added regression tests for derived result/collection classes, hostile expected identities, invalid recovery bounds, invalid journal capacities and substituted provider ledger authorities.
+- Code commits: `9e9b25aabad6a8cee5ab128f477de39e211f588a`, `168b546674908053e289b12e6fde82b497e530eb`, `75bf9f6ce43c7e97e4b8c9daeaec8bcab2e0003f`, `fd73717cc7e4f0a4d8765c4a9b33e8c96f2d78c1`.
+- Test commits: `b0eccaeb63acaced0efe9fa737070c8993ae54c2`, `3d5c6b16cbc38605f9c1b24b16f527291d2cc2b9`, `57366a8ac305fdf00748e2dfbf27669bcaedd38f`, `2b64b247bd959483a4a227af33ee4078a040e65d`.
+- All changes are local boundary hardening. They do not replace authenticated principal propagation, production independent verification, distributed recovery, OS egress enforcement, KMS/HSM, or financial finality.
+
+
+### FINCH event and calibration input boundary — W07
+
+- FINCH now requires exact built-in text and numeric representations for observation fields, event graph capacities, anomaly baseline, forecast horizon and forecast limit; derived observation objects are rejected by graph admission.
+- Added regression coverage for hostile text subclasses, integer/float subclasses, derived observations and derived forecast limits.
+- Code commit: `425e1eee9118dbdbf8be34247d3910d6787c9420`; test commit: `70471a8e1922be2d7ffb524772d77efd98becde2`.
+- This hardens local deterministic input handling only. It does not improve the statistical validity of FINCH forecasts, establish trusted holdout provenance, or make heuristic severity averages into calibrated probabilities.
+
+## 30. Complete worker-binding contract and qualification authority hardening
+
+- W01: `WorkerExecutionEnvelope.validate_runtime_bindings()` now requires the exact canonical `SkillQualificationRegistry` type whenever qualification evidence is supplied. A duck-typed or substituted object can no longer impersonate the qualification authority.
+- W02: added `validate_complete_runtime_bindings()` as a strict pre-dispatch contract. It requires exact context snapshot, capability metadata, trusted agent identity and identity registry, recovery epoch, UIF specialist route, qualification snapshot and canonical qualification registry, then revalidates their bindings and digests against the task/action/envelope.
+- Regression tests now exercise a real qualification lifecycle, revision/evidence change detection, registry closure, substituted registry rejection, complete binding acceptance and fail-closed missing-binding rejection.
+- Code commit: `e728f172f52d526440f62da1c362212912d85d34`.
+- Test commit: `c452587c1280763d9712ee83e1080ac04142bc15`.
+- This is a hardened contract, **not yet runtime integration**: `CanonicalWorkerAdapter.execute()` `Hypersynth.run()` do not yet construct/pass this complete envelope.
+- The authenticated principal source is still unresolved. The current capability path passes `agent.identity` to `ToolExecutor`; this is not accepted as proof of the authenticated request principal. No fallback from agent ID to principal ID is permitted.
+- The complete-binding method is not a production authority token and does not replace ActionGate, supervisor admission, Recovery fencing, Provider Ledger reconciliation, State Commit or independent verification.
+- No new test result is claimed until GitHub Actions completes on the resulting exact HEAD. `main` and `architecture-freeze-2026-09-06` remain untouched.
+
+## 31. Session-client label propagation and principal-authentication gap — W01/W02
+
+- The gateway verifies a signed session token and obtains its client_id claim. This value is a session client label: session issuance currently checks possession of a shared bootstrap token but does not prove possession of a client-specific key or otherwise authenticate the unique client/device. It must not be described as a cryptographically authenticated principal.
+- The session client label is now propagated explicitly through RuntimeAdapter → NORYXRuntime.run_hypersynth() → HypersynthRuntime.run() → Hypersynth.run() → CanonicalWorkerAdapter.execute().
+- Browser-origin tasks must carry the same _noryx7_client_id in their task constraints and the separately supplied session_client_id. Missing, malformed or substituted labels are rejected before agent dispatch.
+- The session client label remains separate from the worker AgentIdentity. ToolExecutor/ActionGate still receive the trusted agent identity for their existing identity-bound authorization contract. No agent-ID-to-client-ID fallback is introduced.
+- Gateway, hosted gateway and runtime-adapter tests assert that the session client label reaches the runtime. Kernel and worker-boundary tests assert missing/substituted labels fail before agent execution.
+- Initial propagation commits: 0bec74ff3a947b518a601d52090a56141e2c79e6, 2dae2fa5df85949f7aee60b9d1f89d5c1412473b, b100afc299e08f12c47dc330eb7eba683774bf65, f2d0c67a92a8361263c7bc57c22ff056a8f164c2, dd0911f06b1ad24d093e8104f7d9e2ef7408c9d1.
+- Naming/semantic correction commits: 583e9ebad1334f6767b319c1879625c7a029a699, a6a5808efd0369fbecec660e596791bfae91ab98, b1bd0ed9ee3ce0006035edfb094f4e014217c709, 461558a3825517fea52e0292f386ab8a9aa48a69, e971cf39d59fab51689e25d4a3882a204eea5bee.
+- Regression-test updates: e2efa6dbb0a79ca8b6f080cc293a3c1e3940e615, 13366d51fa7544e2759f43aa633665ea28684162, e282b4d4b8d82995c667a41faaa1c06a28cf5728, 7030652092490d14c832efb0b8e08756d806f795, 01c5fb5af07cff0423fb3589ebb1e1f5e2694aef.
+- The actual authenticated principal source is still unresolved. Session client ID is not used as WorkerExecutionEnvelope.principal_id and does not become an authorization principal. Per-step envelope construction/validation, cryptographic client/device authentication, qualification/capability evidence binding and provider-effect reconciliation remain open gates.
+- CI on exact head 9380dbef5d2a5a9feca71f190aa49b0e8bfa5246: both Python suites **1,091 passed**, 1 warning and 17 subtests passed; JARVIS Python/Rust/Go, Source Secrecy and Runner Smoke passed. Foundation completed Python compile and full pytest successfully; Android Browser Gradle verification was still running at the last observation. Earlier Foundation retry on head 926f6b26331753323c29a0a326b505433de40c67 succeeded after a transient Maven Central HTTP 429; that result does not verify the later code changes.
+- main and the frozen architecture baseline remain untouched. PR #213 remains draft and unmerged.
+
+### Exact-head verification and authority-boundary audit — 2026-12-05
+
+- PR #213 exact head at this audit: `6244a787f2df6794f46b06e4d535675176836cf1`.
+- All six Actions workflows for that exact head completed successfully: NORYX7 Tests, NORYX7 Core Verification, NORYX7 Foundation Verification, JARVIS Polyglot Verification (Python/Rust/Go), Source Secrecy and Runner Smoke.
+- NORYX7 Tests: **1,091 passed, 1 warning, 17 subtests passed**. Core Verification: **1,091 passed, 1 warning, 17 subtests passed**. Foundation's complete pytest suite: **1,091 passed, 1 warning**; Python compilation and Android Browser verification both succeeded (`BUILD SUCCESSFUL`).
+- The warning is an upstream FastAPI telemetry deprecation (`opentelemetry._logs`); CI also reports Node.js 20 action deprecation notices. Neither caused a failed job.
+- This is current CI evidence for the exact head above, not a production-readiness claim.
+
+#### Identity semantics — confirmed source-level boundary
+
+- `SessionAuthority.issue()` authenticates possession of the shared bootstrap token and signs a short-lived session containing a caller-supplied `client_id`. It does not verify a per-client/device key or proof of possession.
+- `session_client_id` is therefore a session correlation/binding label only. It must not be copied into `WorkerExecutionEnvelope.principal_id`, used as an authorization principal, or described as cryptographic device authentication.
+- Gateway → Runtime → HYPERSYNTH → CanonicalWorkerAdapter currently propagates and compares that label for browser-origin tasks. This proves request/session-label consistency, not individual client identity.
+- `WorkerExecutionEnvelope.validate_complete_runtime_bindings()` exists and validates the presence/consistency of context, capability metadata, agent identity/registry, recovery epoch, UIF route and qualification snapshot/registry. Source inspection confirms this validator is not invoked by the canonical HYPERSYNTH dispatch loop. The envelope is therefore not yet the mandatory runtime authority boundary.
+- The envelope's `principal_id` remains a required string supplied to validation; there is not yet a cryptographic principal authority that can issue it. Do not synthesize it from `session_client_id`, `agent_id`, execution IDs, or caller-provided metadata.
+- Two browser adapter test names were corrected because they tested absence/substitution of the session client label, not absence/substitution of an authenticated principal. Runtime behavior was not changed by that naming correction.
+
+#### Parallel workstream gates
+
+- **W01 — principal authority:** define device/client enrollment, public-key registration, signed challenge with server nonce, expiry and replay protection, revocation and key rotation. Only an authority-verified immutable principal claim may populate the envelope. Shared bootstrap remains provisioning/session bootstrap, not individual authentication.
+- **W02 — canonical envelope:** build one envelope per HYPERSYNTH step from trusted runtime-owned sources; require exact context/action digests, capability metadata, agent identity, current recovery epoch, UIF route and qualification evidence. Invoke complete validation before worker dispatch and revalidate mutable authority at admission. Fail closed while principal authority is absent.
+- **W03/W09 — durable state and keys:** retain encrypted persistence boundaries; next work is external key authority, rotation/revocation/recovery, protected DB roots and crash/restore tests. No KMS/HSM or cross-store atomicity claim.
+- **W04 — recovery and scheduling:** concurrent recovery admission exists as a primitive, but canonical HYPERSYNTH remains sequential. Wire only after envelope propagation, effect-independence proof, fencing and provider reconciliation tests.
+- **W05/W12 — external effects:** bind stable operation IDs to the ledger and actual provider dispatch; add provider-specific status reconciliation, signed receipts and settlement/finality. Unknown outcomes remain indeterminate; no blind retry.
+- **W06/W07 — verification and calibration:** replace structural output checks with separately operated semantic verification; establish independently sourced, provenance-controlled holdout data before calibrated FINCH claims.
+- **W08 — network boundary:** application-level egress policy is not OS firewall/socket/DNS/IP enforcement. Keep OS-level enforcement and default-off network control explicitly open.
+- **W10/W11 — trust and federation:** add independently signed reviewer attestations, authority lifecycle, membership changes and distributed consensus before claiming federated trust or consensus.
+- All workstreams continue to share the same execution authority path; no parallel coordinator, provider route or memory writer may bypass ActionGate, Recovery, Provider Ledger, verification or State Commit.
+
+
+
+### Principal-proof protocol and complete worker binding — 2026-12-05
+
+- Added the design contract at [NORYX7_OPERATIONS/04_AUTHENTICATED_PRINCIPAL_AND_WORKER_BINDING.md](04_AUTHENTICATED_PRINCIPAL_AND_WORKER_BINDING.md). It specifies independent key enrollment, nonce-bound Ed25519 proof of possession, one-time challenge consumption, session claims, revocation/rotation, and the complete per-step worker evidence set.
+- This is a design artifact, not implementation. The current SessionAuthority still uses a shared bootstrap token and caller-supplied client label. No authenticated principal is issued today.
+- Source inspection found that WorkerExecutionEnvelope.validate_complete_runtime_bindings() is not called by the live HYPERSYNTH dispatch loop. CanonicalWorkerAdapter.execute() currently receives session_client_id but no complete envelope. W02 therefore remains an open integration gate.
+- Do not populate principal_id from session_client_id, agent_id, task metadata or any caller-supplied string. Implement W01 authority and W02 envelope wiring as a dependent sequence; keep the existing ActionGate, ToolExecutor, qualification, Recovery, Provider Ledger and State Commit boundaries intact.
+- Parallel work continues under W03–W12 exit criteria in the design contract. No concurrency, external finality, OS-level egress enforcement, KMS/HSM, calibrated independent verification, or federated consensus claim is added by this documentation change.
+- The preceding exact-head CI evidence applies to 6244a787f2df6794f46b06e4d535675176836cf1 only. The new documentation commit requires its own CI result before it can be marked VERIFIED_CURRENT.
+
+
+### Session authority input hardening — 2026-12-05
+
+- W01 code hardening in gateway/auth.py now rejects non-exact built-in string inputs for bootstrap credentials, client labels and session tokens; rejects non-exact integer TTL/expiry values (including bool); and validates the exact session claim set plus non-empty nonce. This prevents Python subclass/coercion behavior and malformed signed claim shapes from being accepted.
+- Added tests/test_session_authority.py for positive issuance, strict input types, TTL boundaries, exact claims, malformed claim sets and expired sessions.
+- Security boundary remains unchanged: these sessions still authenticate only possession of the shared bootstrap secret and protect server-issued session contents. session_client_id remains a caller-provided label, not a principal. This patch does not add enrolled client keys, proof-of-possession, challenge replay storage, or device authentication.
+- W02 envelope integration and W03–W12 remain separate open workstreams; no authority or completion claim is inferred from this W01 hardening. Exact-head CI is required for the new code and tests.

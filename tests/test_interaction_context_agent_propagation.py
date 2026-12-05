@@ -36,7 +36,7 @@ def test_user_understanding_context_reaches_llm_prompt_through_canonical_runtime
 
     result = runtime.run_hypersynth(task)
 
-    assert result["status"] == "completed"
+    assert result["status"] == "completed_uncommitted"
     assert model.prompts
     prompt = model.prompts[0]
     assert "=== USER INTERACTION CONTEXT ===" in prompt

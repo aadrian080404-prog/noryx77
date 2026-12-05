@@ -7,6 +7,9 @@ from gateway.server import NoryxGateway
 
 
 class FakeRuntime:
+    def __init__(self):
+        self.session_client_ids = []
+
     def heartbeat_agents(self):
         return {
             "deterministic": "ONLINE",
@@ -14,9 +17,10 @@ class FakeRuntime:
             "noryx7-secondary": "ONLINE",
         }
 
-    def run_hypersynth(self, task):
+    def run_hypersynth(self, task, *, session_client_id=None):
         from core.contracts import VerificationResult
 
+        self.session_client_ids.append(session_client_id)
         return {
             "status": "completed",
             "task_id": task.task_id,
@@ -49,6 +53,7 @@ def test_gateway_session_and_runtime_e2e():
 
     assert result["status"] == "completed"
     assert result["result"] == "NORYX7: test browser request"
+    assert gateway.runtime.runtime.session_client_ids == ["noryx-browser-test"]
 
 
 def test_gateway_rejects_invalid_session():

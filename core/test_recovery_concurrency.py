@@ -1,0 +1,185 @@
+import threading
+import time
+import unittest
+
+from .recovery import RecoveryController, RecoveryState
+
+
+class RecoveryConcurrencyTests(unittest.TestCase):
+    def test_independent_operations_overlap_within_configured_bound(self):
+        recovery = RecoveryController(max_concurrent_operations=2)
+        barrier = threading.Barrier(2, timeout=3)
+        results = []
+        failures = []
+
+        def worker(value):
+            try:
+                results.append(recovery.run_concurrent_if_normal(
+                    lambda: (barrier.wait(), value)[1],
+                    expected_epoch=0,
+                ))
+            except Exception as exc:
+                failures.append(exc)
+
+        threads = [threading.Thread(target=worker, args=(value,)) for value in ("a", "b")]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=4)
+
+        self.assertFalse(any(thread.is_alive() for thread in threads))
+        self.assertEqual(failures, [])
+        self.assertCountEqual(results, ["a", "b"])
+        self.assertEqual(recovery.active_operations, 0)
+
+    def test_concurrency_bound_is_never_exceeded(self):
+        recovery = RecoveryController(max_concurrent_operations=2)
+        lock = threading.Lock()
+        active = 0
+        peak = 0
+        two_active = threading.Event()
+        release = threading.Event()
+        errors = []
+
+        def operation():
+            nonlocal active, peak
+            with lock:
+                active += 1
+                peak = max(peak, active)
+                if active == 2:
+                    two_active.set()
+            if not release.wait(timeout=4):
+                raise TimeoutError("test_release_timeout")
+            with lock:
+                active -= 1
+
+        def worker():
+            self._capture(
+                errors,
+                lambda: recovery.run_concurrent_if_normal(operation, expected_epoch=0),
+            )
+
+        threads = [threading.Thread(target=worker) for _ in range(3)]
+        for thread in threads:
+            thread.start()
+        self.assertTrue(two_active.wait(timeout=2))
+        self.assertEqual(recovery.active_operations, 2)
+        release.set()
+        for thread in threads:
+            thread.join(timeout=4)
+
+        self.assertFalse(any(thread.is_alive() for thread in threads))
+        self.assertEqual(errors, [])
+        self.assertEqual(peak, 2)
+        self.assertEqual(recovery.active_operations, 0)
+
+    def test_transition_fences_new_work_and_waits_for_inflight_operation(self):
+        recovery = RecoveryController(max_concurrent_operations=2)
+        entered = threading.Event()
+        release = threading.Event()
+        operation_errors = []
+
+        def operation():
+            entered.set()
+            if not release.wait(timeout=4):
+                raise TimeoutError("test_release_timeout")
+            return "finished"
+
+        worker = threading.Thread(
+            target=lambda: self._capture(
+                operation_errors,
+                lambda: recovery.run_concurrent_if_normal(operation, expected_epoch=0),
+            )
+        )
+        worker.start()
+        self.assertTrue(entered.wait(timeout=2))
+
+        transition_errors = []
+        transition = threading.Thread(
+            target=lambda: self._capture(transition_errors, recovery.incident)
+        )
+        transition.start()
+
+        deadline = time.monotonic() + 2
+        while not recovery.transitioning and time.monotonic() < deadline:
+            time.sleep(0.005)
+        self.assertTrue(recovery.transitioning)
+        self.assertEqual(recovery.active_operations, 1)
+        with self.assertRaisesRegex(PermissionError, "recovery_transition_in_progress"):
+            recovery.run_concurrent_if_normal(lambda: "must-not-run", expected_epoch=0)
+
+        release.set()
+        worker.join(timeout=3)
+        transition.join(timeout=3)
+
+        self.assertFalse(worker.is_alive())
+        self.assertFalse(transition.is_alive())
+        self.assertEqual(operation_errors, [])
+        self.assertEqual(transition_errors, [])
+        self.assertEqual(recovery.state, RecoveryState.INCIDENT)
+        self.assertEqual(recovery.epoch, 1)
+        self.assertEqual(recovery.active_operations, 0)
+        with self.assertRaisesRegex(PermissionError, "recovery_state_denies_execution"):
+            recovery.run_concurrent_if_normal(lambda: "must-not-run")
+
+    def test_failed_operation_releases_admission_slot(self):
+        recovery = RecoveryController(max_concurrent_operations=1)
+
+        def fail():
+            raise RuntimeError("expected_failure")
+
+        with self.assertRaisesRegex(RuntimeError, "expected_failure"):
+            recovery.run_concurrent_if_normal(fail, expected_epoch=0)
+
+        self.assertEqual(recovery.active_operations, 0)
+        self.assertEqual(
+            recovery.run_concurrent_if_normal(lambda: "next", expected_epoch=0),
+            "next",
+        )
+
+
+    def test_stale_epoch_is_rejected_after_verified_recovery_resume(self):
+        recovery = RecoveryController(max_concurrent_operations=1)
+        original_state, original_epoch = recovery.snapshot()
+        self.assertEqual(original_state, RecoveryState.NORMAL)
+        self.assertEqual(original_epoch, 0)
+
+        recovery.incident()
+        recovery.lockdown()
+        recovery.trusted_only()
+        recovery.recover()
+        recovery.verify(True)
+        recovery.resume()
+
+        self.assertEqual(recovery.state, RecoveryState.NORMAL)
+        self.assertEqual(recovery.epoch, 6)
+        executed = []
+        with self.assertRaisesRegex(PermissionError, "recovery_state_changed"):
+            recovery.run_concurrent_if_normal(
+                lambda: executed.append("must-not-run"),
+                expected_epoch=original_epoch,
+            )
+        self.assertEqual(executed, [])
+        self.assertEqual(recovery.active_operations, 0)
+
+    @staticmethod
+    def _capture(errors, callback):
+        try:
+            callback()
+        except Exception as exc:
+            errors.append(exc)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class RecoveryConfigurationBoundaryTests(unittest.TestCase):
+    def test_concurrency_bound_rejects_bool_float_and_integer_subclass(self):
+        class ExtendedInt(int):
+            pass
+
+        for value in (True, 1.0, ExtendedInt(2), 0, 257):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, "invalid_recovery_concurrency_bound"):
+                    RecoveryController(max_concurrent_operations=value)

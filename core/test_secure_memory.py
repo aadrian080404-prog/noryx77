@@ -14,6 +14,18 @@ class EncryptedMemoryStoreTests(unittest.TestCase):
             max_items=2,
         )
 
+    def test_explicit_empty_key_id_does_not_fall_back_to_default(self):
+        store = EncryptedMemoryStore(
+            AuthenticatedCipher(InMemoryKeyProvider({"memory-key": b"m" * 32})),
+            namespace="key-selection",
+            key_id="memory-key",
+        )
+        with self.assertRaisesRegex(ValueError, "memory_key_id_required"):
+            store.put(MemoryItem("empty-key", {"value": 1}), key_id="")
+        self.assertEqual(len(store), 0)
+        store.put(MemoryItem("default-key", {"value": 2}))
+        self.assertEqual(store.get("default-key").content, {"value": 2})
+
     def test_round_trip_preserves_record(self):
         item = MemoryItem("m1", {"nested": [1, 2]}, kind="long_term", source="test", importance=0.8)
         self.store.put(item, key_id="memory-key")
@@ -72,6 +84,61 @@ class EncryptedMemoryStoreTests(unittest.TestCase):
         self.store.put(MemoryItem("m2", 2), key_id="memory-key")
         with self.assertRaises(MemoryError):
             self.store.put(MemoryItem("m3", 3), key_id="memory-key")
+
+
+
+
+    def test_sqlite_backend_survives_store_restart_with_external_key(self):
+        import os
+        import tempfile
+
+        key = b"p" * 32
+        item = MemoryItem("durable-1", {"secret": "persisted"}, execution_id="exec-durable")
+        with tempfile.TemporaryDirectory() as directory:
+            database = os.path.join(directory, "encrypted-memory.sqlite3")
+            first = EncryptedMemoryStore(
+                AuthenticatedCipher(InMemoryKeyProvider({"memory-key": key})),
+                namespace="durable-memory",
+                sqlite_path=database,
+            )
+            first.put(item, key_id="memory-key")
+            first.close()
+
+            reopened = EncryptedMemoryStore(
+                AuthenticatedCipher(InMemoryKeyProvider({"memory-key": key})),
+                namespace="durable-memory",
+                sqlite_path=database,
+            )
+            self.assertEqual(
+                reopened.get("durable-1", execution_id="exec-durable"),
+                item,
+            )
+            self.assertEqual(len(reopened), 1)
+            reopened.close()
+
+    def test_sqlite_backend_never_persists_plaintext(self):
+        import os
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as directory:
+            database = os.path.join(directory, "encrypted-memory.sqlite3")
+            store = EncryptedMemoryStore(
+                AuthenticatedCipher(InMemoryKeyProvider({"memory-key": b"q" * 32})),
+                namespace="durable-memory",
+                sqlite_path=database,
+            )
+            store.put(MemoryItem("secret-id", {"secret": "plaintext-marker"}), key_id="memory-key")
+            store.close()
+            with open(database, "rb") as handle:
+                raw = handle.read()
+            self.assertNotIn(b"plaintext-marker", raw)
+
+    def test_sqlite_backend_requires_file_backed_database(self):
+        with self.assertRaises(ValueError):
+            EncryptedMemoryStore(
+                AuthenticatedCipher(InMemoryKeyProvider({"memory-key": b"r" * 32})),
+                sqlite_path=":memory:",
+            )
 
 
 if __name__ == "__main__":

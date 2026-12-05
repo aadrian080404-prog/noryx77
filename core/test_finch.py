@@ -27,6 +27,8 @@ class MachineInspiredTests(unittest.TestCase):
         self.assertEqual(result[0].subject, "x")
         self.assertEqual(result[0].evidence, ("a", "b"))
         self.assertLessEqual(result[0].likelihood, 1.0)
+        self.assertEqual(result[0].calibration_status, "uncalibrated")
+        self.assertEqual(result[0].score_semantics, "heuristic_severity_mean_not_probability")
 
     def test_graph_digest_is_deterministic(self):
         graph = EventGraph(max_events=4)
@@ -56,3 +58,40 @@ class MachineInspiredTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_event_inputs_reject_hostile_text_and_numeric_subclasses(self):
+        class HostileString(str):
+            def strip(self, *args, **kwargs):
+                raise AssertionError("hostile_strip_called")
+
+        class ExtendedInt(int):
+            pass
+
+        class ExtendedFloat(float):
+            pass
+
+        with self.assertRaises(ValueError):
+            Observation(HostileString("o1"), 1.0, "test", "system", "normal", 0.2)
+        with self.assertRaises(ValueError):
+            Observation("o1", ExtendedInt(1), "test", "system", "normal", 0.2)
+        with self.assertRaises(ValueError):
+            Observation("o1", 1.0, "test", "system", "normal", ExtendedFloat(0.2))
+        with self.assertRaises(ValueError):
+            EventGraph(max_events=ExtendedInt(10))
+        with self.assertRaises(ValueError):
+            MachineInspiredAnalyzer(anomaly_baseline=ExtendedFloat(0.5))
+
+    def test_graph_and_forecast_reject_derived_authority_inputs(self):
+        class ExtendedObservation(Observation):
+            pass
+
+        class ExtendedInt(int):
+            pass
+
+        graph = EventGraph()
+        derived = ExtendedObservation("o1", 1.0, "test", "system", "normal", 0.2)
+        with self.assertRaises(TypeError):
+            graph.add(derived)
+        with self.assertRaises(ValueError):
+            MachineInspiredAnalyzer().forecast((self.obs(),), limit=ExtendedInt(2))

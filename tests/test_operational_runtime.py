@@ -40,9 +40,69 @@ def test_operational_runtime_executes_primary_secondary_primary_through_tool_mes
         execution_id="execution-operational-e2e",
     )
     result = runtime.run_hypersynth(task)
-    assert result["status"] == "completed"
+    # The agents may complete their bounded collaboration, but their local
+    # structural checks are not independent semantic proof or calibrated evidence.
+    assert result["status"] == "completed_uncommitted"
+    assert result["phase"] == "verification"
+    assert result["state_commit"] is None
+    assert result["memory_persisted"] is False
     assert result["execution_id"] == task.execution_id
-    assert result["results"][-1].output.startswith("RECONCILED:")
+    assert result["universal_intelligence"].commit_eligible is False
+    assert result["universal_intelligence"].assessments[0].uncertainty == 1.0
     events = runtime.audit.snapshot()
     assert any(event.get("event") == "agent_collaboration_completed" for event in events)
+    assessed = next(event for event in events if event.get("event") == "universal_intelligence_assessed")
+    assert assessed["evidence_provenance"] == "structural_only_uncalibrated"
     assert runtime.agent_runtime.online is True
+
+
+def test_operational_runtime_close_stops_agents_and_closes_encrypted_journal(tmp_path):
+    import pytest
+    from core.crypto import AuthenticatedCipher, InMemoryKeyProvider
+
+    fabric = ModelFabric([FakeOperationalModel()], runtime_id="operational-close")
+    journal_path = str(tmp_path / "operational-state.db")
+    runtime = OperationalNORYXRuntime(
+        model_fabric=fabric,
+        state_journal_path=journal_path,
+        state_journal_cipher=AuthenticatedCipher(
+            InMemoryKeyProvider({"journal-key": b"j" * 32})
+        ),
+        state_journal_key_id="journal-key",
+    )
+    runtime.close()
+    assert runtime.agent_runtime.online is False
+    with pytest.raises(RuntimeError, match="state_journal_closed"):
+        runtime.state_journal.recover()
+
+
+def test_operational_runtime_can_require_durable_skill_qualification_before_dispatch(tmp_path):
+    from core.skill_qualification import SkillQualificationRegistry
+
+    qualifications = SkillQualificationRegistry(
+        sqlite_path=str(tmp_path / "agent-qualifications.sqlite"),
+        authorize_approver=lambda actor, agent, skill, digest: actor == "independent-reviewer",
+    )
+    fabric = ModelFabric([FakeOperationalModel()], runtime_id="operational-qualified")
+    runtime = OperationalNORYXRuntime(
+        model_fabric=fabric,
+        qualification_registry=qualifications,
+    )
+    assert runtime.agent_fabric.qualification_registry is qualifications
+    assert runtime.agent_fabric.status()["qualification_enforced"] is True
+
+    task = TaskSpec(
+        task_id="unqualified-operational-task",
+        task_type="conversation",
+        objective="Try dispatch before any agent skill has been qualified.",
+        input="test",
+        constraints={},
+        verification_requirements=("agent_result",),
+        risk_class="normal",
+        execution_id="unqualified-operational-execution",
+    )
+    result = runtime.run_hypersynth(task)
+    assert result["status"] == "rejected"
+    assert result["reason"] == "agent_skill_not_qualified"
+    runtime.close()
+    qualifications.close()

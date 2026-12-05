@@ -150,7 +150,7 @@ class RuntimeBoundaryTests(unittest.TestCase):
 
     def test_top_level_runtime_exposes_bounded_hypersynth_mode(self):
         result = self.runtime.run_hypersynth(TaskSpec("hs1", "compute", "test objective", "input"))
-        self.assertEqual(result["status"], "completed"); self.assertTrue(result["results"]); self.assertTrue(result["results"][-1].verification.valid); self.assertIn("hypersynth_start", [event["event"] for event in result["audit"]])
+        self.assertEqual(result["status"], "completed_uncommitted"); self.assertTrue(result["results"]); self.assertTrue(result["results"][-1].verification.valid); self.assertIn("hypersynth_start", [event["event"] for event in result["audit"]])
 
     def test_top_level_hypersynth_mode_uses_runtime_limits(self):
         runtime = NORYXRuntime(RuntimeLimits(max_input_chars=3))

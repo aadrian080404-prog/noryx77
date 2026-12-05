@@ -1,0 +1,247 @@
+"""Durable idempotency and effect-state ledger for external provider operations.
+
+A dispatched operation is never assumed to have failed merely because its
+caller lost the response. The SQLite record survives process restart and keeps
+indeterminate effects fenced until an explicit reconciliation decision.
+"""
+from __future__ import annotations
+
+import hashlib
+import sqlite3
+from dataclasses import dataclass
+from threading import RLock
+from typing import Any, Callable
+
+from .canonical_digest import canonical_json_bytes
+
+
+@dataclass(frozen=True)
+class ProviderOperation:
+    operation_id: str
+    principal_id: str
+    capability: str
+    logical_target: str
+    request_digest: str
+    status: str
+    attempt_count: int
+    provider: str
+    receipt_digest: str
+    reconciler_id: str
+
+
+class ProviderOperationLedger:
+    """SQLite-backed operation journal; it stores digests, not provider payloads."""
+
+    _STATES = frozenset({
+        "prepared", "dispatched", "succeeded", "not_applied", "indeterminate",
+        "reconciled_not_applied", "reconciled_applied",
+    })
+
+    def __init__(
+        self,
+        path: str,
+        *,
+        authorize_reconciler: Callable[[str, str], bool] | None = None,
+    ) -> None:
+        if not isinstance(path, str) or not path.strip() or path == ":memory:":
+            raise ValueError("durable_operation_ledger_path_required")
+        self._authorize_reconciler = authorize_reconciler
+        self._lock = RLock()
+        self._closed = False
+        self._db = sqlite3.connect(path, timeout=30, isolation_level=None, check_same_thread=False)
+        self._db.execute("PRAGMA journal_mode=WAL")
+        self._db.execute("PRAGMA synchronous=FULL")
+        self._db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS provider_operations (
+                operation_id TEXT PRIMARY KEY,
+                principal_id TEXT NOT NULL,
+                capability TEXT NOT NULL,
+                logical_target TEXT NOT NULL,
+                request_digest TEXT NOT NULL,
+                status TEXT NOT NULL,
+                attempt_count INTEGER NOT NULL DEFAULT 0,
+                provider TEXT NOT NULL DEFAULT '',
+                receipt_digest TEXT NOT NULL DEFAULT '',
+                reconciler_id TEXT NOT NULL DEFAULT ''
+            )
+            """
+        )
+
+    def _ensure_open(self) -> None:
+        if self._closed:
+            raise RuntimeError("provider_operation_ledger_closed")
+
+    @staticmethod
+    def _text(value: str, field: str, limit: int = 256) -> str:
+        if type(value) is not str or not value.strip() or len(value.encode("utf-8")) > limit:
+            raise ValueError(f"invalid_{field}")
+        return value
+
+    @staticmethod
+    def _digest_request(principal_id: str, capability: str, target: str, payload: Any) -> str:
+        try:
+            canonical = canonical_json_bytes(
+                {"principal_id": principal_id, "capability": capability,
+                 "logical_target": target, "payload": payload}
+            )
+        except (TypeError, ValueError) as exc:
+            raise ValueError("provider_payload_not_canonicalizable") from exc
+        return hashlib.sha256(canonical).hexdigest()
+
+    @staticmethod
+    def _record(row) -> ProviderOperation:
+        return ProviderOperation(*row)
+
+    def prepare(
+        self, operation_id: str, *, principal_id: str, capability: str,
+        logical_target: str, payload: Any,
+    ) -> ProviderOperation:
+        operation_id = self._text(operation_id, "operation_id", 128)
+        principal_id = self._text(principal_id, "principal_id")
+        capability = self._text(capability, "capability")
+        logical_target = self._text(logical_target, "logical_target")
+        digest = self._digest_request(principal_id, capability, logical_target, payload)
+        with self._lock:
+            self._ensure_open()
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._db.execute(
+                    "SELECT operation_id, principal_id, capability, logical_target, request_digest, "
+                    "status, attempt_count, provider, receipt_digest, reconciler_id "
+                    "FROM provider_operations WHERE operation_id=?", (operation_id,),
+                ).fetchone()
+                if row is None:
+                    self._db.execute(
+                        "INSERT INTO provider_operations "
+                        "(operation_id, principal_id, capability, logical_target, request_digest, status) "
+                        "VALUES (?, ?, ?, ?, ?, 'prepared')",
+                        (operation_id, principal_id, capability, logical_target, digest),
+                    )
+                else:
+                    if row[1:5] != (principal_id, capability, logical_target, digest):
+                        raise ValueError("provider_operation_id_payload_conflict")
+                self._db.execute("COMMIT")
+            except Exception:
+                self._db.execute("ROLLBACK")
+                raise
+            return self.get(operation_id)
+
+    def begin_attempt(self, operation_id: str, provider: str) -> ProviderOperation:
+        provider = self._text(provider, "provider")
+        return self._transition(
+            operation_id, {"prepared", "not_applied", "reconciled_not_applied"},
+            "dispatched", provider=provider, increment_attempt=True,
+        )
+
+    def finish(self, operation_id: str, status: str, *, provider: str) -> ProviderOperation:
+        if type(status) is not str or status not in {"succeeded", "not_applied", "indeterminate"}:
+            raise ValueError("invalid_provider_operation_status")
+        provider = self._text(provider, "provider")
+        return self._transition(
+            operation_id, {"dispatched"}, status,
+            expected_provider=provider,
+        )
+
+    def reconcile(
+        self, operation_id: str, *, actor_id: str, outcome: str, receipt_digest: str,
+    ) -> ProviderOperation:
+        actor_id = self._text(actor_id, "reconciler_id")
+        if type(outcome) is not str or outcome not in {"applied", "not_applied"}:
+            raise ValueError("invalid_reconciliation_outcome")
+        if (
+            type(receipt_digest) is not str or len(receipt_digest) != 64
+            or any(ch not in "0123456789abcdef" for ch in receipt_digest)
+        ):
+            raise ValueError("reconciliation_receipt_digest_required")
+        with self._lock:
+            self._ensure_open()
+            current = self.get(operation_id)
+            if current is None:
+                raise KeyError("provider_operation_not_found")
+            # A process may crash after dispatch but before it can persist the
+            # provider response. "dispatched" is therefore also reconcilable.
+            if current.status not in {"dispatched", "indeterminate"}:
+                raise RuntimeError("provider_operation_not_reconcilable")
+            if actor_id == current.principal_id or self._authorize_reconciler is None:
+                raise PermissionError("independent_reconciler_required")
+            try:
+                allowed = self._authorize_reconciler(actor_id, operation_id)
+            except Exception:
+                allowed = False
+            if allowed is not True:
+                raise PermissionError("provider_reconciliation_not_authorized")
+            new_status = "reconciled_applied" if outcome == "applied" else "reconciled_not_applied"
+            return self._transition(
+                operation_id, {"dispatched", "indeterminate"}, new_status,
+                receipt_digest=receipt_digest, reconciler_id=actor_id,
+            )
+
+    def _transition(
+        self, operation_id: str, expected: set[str], status: str, *,
+        provider: str | None = None, expected_provider: str | None = None,
+        increment_attempt: bool = False, receipt_digest: str | None = None,
+        reconciler_id: str | None = None,
+    ) -> ProviderOperation:
+        operation_id = self._text(operation_id, "operation_id", 128)
+        with self._lock:
+            self._ensure_open()
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._db.execute(
+                    "SELECT status, provider FROM provider_operations WHERE operation_id=?",
+                    (operation_id,),
+                ).fetchone()
+                if row is None:
+                    raise KeyError("provider_operation_not_found")
+                if row[0] not in expected:
+                    raise RuntimeError("provider_operation_state_conflict")
+                if expected_provider is not None and row[1] != expected_provider:
+                    raise PermissionError("provider_operation_provider_mismatch")
+                assignments = ["status=?"]
+                values: list[Any] = [status]
+                if provider is not None:
+                    assignments.append("provider=?")
+                    values.append(provider)
+                if increment_attempt:
+                    assignments.append("attempt_count=attempt_count+1")
+                if receipt_digest is not None:
+                    assignments.append("receipt_digest=?")
+                    values.append(receipt_digest)
+                if reconciler_id is not None:
+                    assignments.append("reconciler_id=?")
+                    values.append(reconciler_id)
+                values.append(operation_id)
+                self._db.execute(
+                    f"UPDATE provider_operations SET {', '.join(assignments)} WHERE operation_id=?",
+                    values,
+                )
+                self._db.execute("COMMIT")
+            except Exception:
+                self._db.execute("ROLLBACK")
+                raise
+            return self.get(operation_id)
+
+    def get(self, operation_id: str) -> ProviderOperation | None:
+        operation_id = self._text(operation_id, "operation_id", 128)
+        with self._lock:
+            self._ensure_open()
+            row = self._db.execute(
+                "SELECT operation_id, principal_id, capability, logical_target, request_digest, "
+                "status, attempt_count, provider, receipt_digest, reconciler_id "
+                "FROM provider_operations WHERE operation_id=?", (operation_id,),
+            ).fetchone()
+            return None if row is None else self._record(row)
+
+    def close(self) -> None:
+        with self._lock:
+            if not self._closed:
+                self._db.close()
+                self._closed = True
+
+    def __enter__(self) -> "ProviderOperationLedger":
+        self._ensure_open()
+        return self
+
+    def __exit__(self, exc_type, exc, traceback) -> None:
+        self.close()

@@ -3,9 +3,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import ipaddress
+import sqlite3
 import threading
+import time
 
 MAX_RULES = 4096
+
 
 @dataclass(frozen=True)
 class EgressRequest:
@@ -15,54 +18,230 @@ class EgressRequest:
     protocol: str = "tcp"
 
     def __post_init__(self) -> None:
-        if not isinstance(self.component, str) or not self.component.strip():
+        if type(self.component) is not str or not self.component.strip() or len(self.component.encode("utf-8")) > 256:
             raise ValueError("invalid_component")
-        if not isinstance(self.host, str) or not self.host.strip() or len(self.host.encode()) > 256:
+        if type(self.host) is not str or not self.host.strip() or len(self.host.encode("utf-8")) > 256:
             raise ValueError("invalid_host")
-        if isinstance(self.port, bool) or not isinstance(self.port, int) or not 1 <= self.port <= 65535:
+        if type(self.port) is not int or not 1 <= self.port <= 65535:
             raise ValueError("invalid_port")
-        if self.protocol not in {"tcp", "udp"}:
+        if type(self.protocol) is not str or self.protocol not in {"tcp", "udp"}:
             raise ValueError("invalid_protocol")
+        EgressPolicy._canonical_host(self.host)
+
 
 class EgressPolicy:
-    """Explicit allow-list; unspecified destinations are denied."""
-    def __init__(self, *, max_rules: int = MAX_RULES) -> None:
-        if isinstance(max_rules, bool) or not isinstance(max_rules, int) or not 0 < max_rules <= MAX_RULES:
+    """Explicit allow-list and expiring network lease, optionally SQLite-backed.
+
+    SQLite mode makes policy changes visible across process instances. It does
+    not install an OS firewall, pin DNS answers, or control a physical radio.
+    """
+
+    def __init__(self, *, max_rules: int = MAX_RULES, sqlite_path: str | None = None, clock=None) -> None:
+        if type(max_rules) is not int or not 0 < max_rules <= MAX_RULES:
             raise ValueError("invalid_egress_capacity")
+        if sqlite_path is not None and (
+            type(sqlite_path) is not str or not sqlite_path.strip() or sqlite_path == ":memory:"
+        ):
+            raise ValueError("durable_egress_policy_path_required")
+        if clock is not None and not callable(clock):
+            raise ValueError("invalid_egress_clock")
+        self._clock = clock or (lambda: int(time.time()))
         self._max_rules = max_rules
         self._rules: set[tuple[str, str, int, str]] = set()
+        self._network_lease_id: str | None = None
+        self._network_lease_expires_at: int | None = None
         self._lock = threading.RLock()
+        self._closed = False
+        self._db = None
+        if sqlite_path is None:
+            return
+        self._db = sqlite3.connect(sqlite_path, timeout=30, isolation_level=None, check_same_thread=False)
+        self._db.execute("PRAGMA journal_mode=WAL")
+        self._db.execute("PRAGMA synchronous=FULL")
+        self._db.execute(
+            "CREATE TABLE IF NOT EXISTS egress_rules ("
+            "component TEXT NOT NULL, host TEXT NOT NULL, port INTEGER NOT NULL, protocol TEXT NOT NULL, "
+            "PRIMARY KEY(component, host, port, protocol))"
+        )
+        self._db.execute(
+            "CREATE TABLE IF NOT EXISTS egress_network_lease ("
+            "singleton INTEGER PRIMARY KEY CHECK(singleton=1), lease_id TEXT NOT NULL, expires_at INTEGER NOT NULL)"
+        )
+
+    def _ensure_open(self) -> None:
+        if self._closed:
+            raise RuntimeError("egress_policy_closed")
+
+    @staticmethod
+    def _canonical_host(host: str) -> str:
+        if type(host) is not str or not host or len(host.encode("utf-8")) > 256:
+            raise ValueError("invalid_host")
+        # A single terminal dot is the DNS absolute-name marker. Removing
+        # more than one would silently normalize malformed names such as
+        # "example.com.." into an allowed host.
+        value = host[:-1] if host.endswith(".") else host
+        if (
+            not value or value.endswith(".")
+            or value != value.strip()
+            or any(ch.isspace() for ch in value)
+        ):
+            raise ValueError("invalid_host")
+        try:
+            return str(ipaddress.ip_address(value))
+        except ValueError:
+            # Treat this field as a DNS hostname, never as a URL, URI authority,
+            # socket path, or resolver-specific shorthand.
+            if (
+                len(value) > 253
+                or any(ch in value for ch in "/\\@:%?#[]")
+                or all(ch.isdigit() or ch == "." for ch in value)
+            ):
+                raise ValueError("invalid_host")
+            labels = value.split(".")
+            if any(
+                not label or len(label) > 63
+                or not label[0].isascii() or not label[0].isalnum()
+                or not label[-1].isascii() or not label[-1].isalnum()
+                or any(not (ch.isascii() and (ch.isalnum() or ch == "-")) for ch in label)
+                for label in labels
+            ):
+                raise ValueError("invalid_host")
+            return value.lower()
+
+    @staticmethod
+    def _rule(request: EgressRequest) -> tuple[str, str, int, str]:
+        return (
+            request.component,
+            EgressPolicy._canonical_host(request.host),
+            request.port,
+            request.protocol,
+        )
+
+    def open_network_lease(self, lease_id: str, *, expires_at: int) -> None:
+        """Temporarily enable policy-authorized egress; closed by default."""
+        if type(lease_id) is not str or not lease_id.strip() or len(lease_id.encode("utf-8")) > 256:
+            raise ValueError("invalid_network_lease_id")
+        if type(expires_at) is not int or expires_at < 1:
+            raise ValueError("invalid_network_lease_expiry")
+        with self._lock:
+            self._ensure_open()
+            if self._db is None:
+                self._network_lease_id = lease_id
+                self._network_lease_expires_at = expires_at
+            else:
+                self._db.execute(
+                    "INSERT INTO egress_network_lease(singleton, lease_id, expires_at) VALUES (1, ?, ?) "
+                    "ON CONFLICT(singleton) DO UPDATE SET lease_id=excluded.lease_id, expires_at=excluded.expires_at",
+                    (lease_id, expires_at),
+                )
+
+    def close_network_lease(self) -> None:
+        """Immediately close the network authorization window."""
+        with self._lock:
+            self._ensure_open()
+            if self._db is None:
+                self._network_lease_id = None
+                self._network_lease_expires_at = None
+            else:
+                self._db.execute("DELETE FROM egress_network_lease WHERE singleton=1")
+
+    @property
+    def network_lease_id(self) -> str | None:
+        with self._lock:
+            self._ensure_open()
+            if self._db is None:
+                return self._network_lease_id
+            row = self._db.execute(
+                "SELECT lease_id FROM egress_network_lease WHERE singleton=1"
+            ).fetchone()
+            return None if row is None else row[0]
 
     def allow(self, component: str, host: str, port: int, protocol: str = "tcp") -> None:
         request = EgressRequest(component, host, port, protocol)
-        try:
-            canonical_host = str(ipaddress.ip_address(request.host))
-        except ValueError:
-            canonical_host = request.host.lower().rstrip(".")
-        rule = (request.component, canonical_host, request.port, request.protocol)
+        rule = self._rule(request)
         with self._lock:
-            if rule not in self._rules and len(self._rules) >= self._max_rules:
-                raise OverflowError("egress_capacity")
-            self._rules.add(rule)
+            self._ensure_open()
+            if self._db is None:
+                if rule not in self._rules and len(self._rules) >= self._max_rules:
+                    raise OverflowError("egress_capacity")
+                self._rules.add(rule)
+                return
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                existing = self._db.execute(
+                    "SELECT 1 FROM egress_rules WHERE component=? AND host=? AND port=? AND protocol=?",
+                    rule,
+                ).fetchone()
+                count = self._db.execute("SELECT COUNT(*) FROM egress_rules").fetchone()[0]
+                if existing is None and count >= self._max_rules:
+                    raise OverflowError("egress_capacity")
+                self._db.execute(
+                    "INSERT OR IGNORE INTO egress_rules(component, host, port, protocol) VALUES (?, ?, ?, ?)",
+                    rule,
+                )
+                self._db.execute("COMMIT")
+            except Exception:
+                self._db.execute("ROLLBACK")
+                raise
 
     def revoke(self, component: str, host: str, port: int, protocol: str = "tcp") -> None:
-        request = EgressRequest(component, host, port, protocol)
-        canonical_host = request.host.lower().rstrip(".")
-        try:
-            canonical_host = str(ipaddress.ip_address(canonical_host))
-        except ValueError:
-            pass
+        rule = self._rule(EgressRequest(component, host, port, protocol))
         with self._lock:
-            self._rules.discard((request.component, canonical_host, request.port, request.protocol))
+            self._ensure_open()
+            if self._db is None:
+                self._rules.discard(rule)
+            else:
+                self._db.execute(
+                    "DELETE FROM egress_rules WHERE component=? AND host=? AND port=? AND protocol=?",
+                    rule,
+                )
 
     def authorize(self, request: EgressRequest) -> bool:
+        if type(request) is not EgressRequest:
+            return False
         try:
-            canonical_host = str(ipaddress.ip_address(request.host))
-        except ValueError:
-            canonical_host = request.host.lower().rstrip(".")
+            now = self._clock()
+        except Exception:
+            return False
+        if type(now) is not int or now < 0:
+            return False
+        rule = self._rule(request)
         with self._lock:
-            return (request.component, canonical_host, request.port, request.protocol) in self._rules
+            self._ensure_open()
+            if self._db is None:
+                lease_id, expires_at = self._network_lease_id, self._network_lease_expires_at
+                if lease_id is None or expires_at is None or now >= expires_at:
+                    return False
+                return rule in self._rules
+            lease = self._db.execute(
+                "SELECT expires_at FROM egress_network_lease WHERE singleton=1"
+            ).fetchone()
+            if lease is None or now >= lease[0]:
+                return False
+            return self._db.execute(
+                "SELECT 1 FROM egress_rules WHERE component=? AND host=? AND port=? AND protocol=?",
+                rule,
+            ).fetchone() is not None
 
     def rules(self) -> tuple[tuple[str, str, int, str], ...]:
         with self._lock:
-            return tuple(sorted(self._rules))
+            self._ensure_open()
+            if self._db is None:
+                return tuple(sorted(self._rules))
+            rows = self._db.execute(
+                "SELECT component, host, port, protocol FROM egress_rules ORDER BY component, host, port, protocol"
+            ).fetchall()
+            return tuple(tuple(row) for row in rows)
+
+    def close(self) -> None:
+        with self._lock:
+            if self._db is not None and not self._closed:
+                self._db.close()
+            self._closed = True
+
+    def __enter__(self) -> "EgressPolicy":
+        self._ensure_open()
+        return self
+
+    def __exit__(self, exc_type, exc, traceback) -> None:
+        self.close()

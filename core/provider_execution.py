@@ -11,6 +11,8 @@ from typing import Any, Callable
 
 from core.execution_fabric import ExecutionFabric, Observation, ProposedAction
 from core.provider_router import Provider, ProviderRouter
+from core.provider_operation_ledger import ProviderOperationLedger
+from core.provider_resilience import ResilientProviderExecutor, ProviderAttempt
 
 
 @dataclass(frozen=True)
@@ -18,6 +20,8 @@ class ProviderExecutionResult:
     provider: str
     capability: str
     output: Any
+    operation_id: str = ""
+    attempts: tuple[ProviderAttempt, ...] = ()
 
 
 class _ProviderAdapter:
@@ -41,8 +45,18 @@ class _ProviderAdapter:
 class ProviderExecutionGateway:
     """ProviderRouter -> ExecutionFabric bridge with per-call authorization."""
 
-    def __init__(self, router: ProviderRouter | None = None) -> None:
+    def __init__(
+        self, router: ProviderRouter | None = None, *,
+        operation_ledger: ProviderOperationLedger | None = None,
+    ) -> None:
         self.router = router or ProviderRouter()
+        if operation_ledger is not None and type(operation_ledger) is not ProviderOperationLedger:
+            raise TypeError("invalid_provider_operation_ledger")
+        self.operation_ledger = operation_ledger
+        self._resilient = (
+            ResilientProviderExecutor(self.router, operation_ledger=operation_ledger)
+            if operation_ledger is not None else None
+        )
         self._providers: dict[str, Provider] = {}
 
     def register(self, provider: Provider) -> None:
@@ -61,11 +75,40 @@ class ProviderExecutionGateway:
         logical_target: str,
         authorize_capability: str,
         authorize: Callable[[str, str, str], bool],
+        operation_id: str | None = None,
     ) -> ProviderExecutionResult:
-        if not isinstance(principal_id, str) or not principal_id.strip():
+        if type(principal_id) is not str or not principal_id.strip():
             raise PermissionError("provider_principal_required")
+        if type(capability) is not str or not capability.strip():
+            raise ValueError("provider_capability_required")
+        if type(logical_target) is not str or not logical_target.strip():
+            raise ValueError("provider_logical_target_required")
+        if type(authorize_capability) is not str or not authorize_capability.strip():
+            raise ValueError("provider_authorize_capability_required")
+        if operation_id is not None and (
+            type(operation_id) is not str or not operation_id.strip()
+        ):
+            raise ValueError("invalid_provider_operation_id")
         if not callable(authorize):
             raise TypeError("provider_authorizer_required")
+
+        if self._resilient is not None:
+            if operation_id is None:
+                raise ValueError("stable_provider_operation_id_required_with_ledger")
+            result = self._resilient.execute(
+                capability, payload, principal_id=principal_id,
+                logical_target=logical_target,
+                authorize=lambda actor, _capability, target: authorize(
+                    actor, authorize_capability, target,
+                ),
+                operation_id=operation_id,
+                authorize_capability=authorize_capability,
+            )
+            return ProviderExecutionResult(
+                provider=result.provider, capability=capability,
+                output=result.output, operation_id=result.operation_id,
+                attempts=result.attempts,
+            )
 
         provider = self.router.resolve(capability)
 

@@ -17,7 +17,8 @@ from .identity import AgentIdentityAuthority, IdentityRegistry
 from .interaction_context import InteractionContext, build_interaction_context
 from .user_understanding import UnderstandingConsent, UserContent, UserUnderstandingEngine
 from .limits import RuntimeLimits
-from .memory import MemoryStore
+from .memory import MemoryItem, MemoryStore
+from .secure_memory import EncryptedMemoryStore
 from .offline import OfflineExecution, OfflineRuntime, OfflineSnapshot
 from .offline_adapters import BoundAuthenticatedCipher, PolicyOfflineAdapter, VerificationOfflineAdapter
 from .orchestration import OrchestrationCoordinator, OrchestrationEnvelope, OrchestrationStage
@@ -28,6 +29,7 @@ from .security import SecurityBoundary
 from .state import NORYXState, StateStore
 from .state_journal import StateJournal
 from .verification import VerificationEngine
+from .skill_qualification import SkillQualificationRegistry
 
 
 class NORYXRuntime:
@@ -38,10 +40,19 @@ class NORYXRuntime:
         limits: RuntimeLimits | None = None,
         *,
         state_journal_path: str | None = None,
+        state_journal_cipher: AuthenticatedCipher | None = None,
+        state_journal_key_id: str | None = None,
+        memory_store_path: str | None = None,
+        memory_store_cipher: AuthenticatedCipher | None = None,
+        memory_store_key_id: str | None = None,
         model_fabric=None,
         user_understanding: UserUnderstandingEngine | None = None,
+        qualification_registry: SkillQualificationRegistry | None = None,
     ):
         self.limits = limits or RuntimeLimits()
+        if qualification_registry is not None and not isinstance(qualification_registry, SkillQualificationRegistry):
+            raise TypeError("invalid_skill_qualification_registry")
+        self.qualification_registry = qualification_registry
         self._model_fabric = model_fabric
         if user_understanding is not None and not isinstance(user_understanding, UserUnderstandingEngine):
             raise TypeError("invalid_user_understanding_engine")
@@ -51,8 +62,33 @@ class NORYXRuntime:
         self.recovery = RecoveryController()
         self.security = SecurityBoundary(self.policy, self.verifier, recovery=self.recovery)
         self.action_gate = ActionGate(self.policy, self.security, self.limits)
-        self.memory = MemoryStore(max_items=self.limits.max_memory_items)
-        self.state_journal = StateJournal(state_journal_path, max_commits=self.limits.max_memory_items) if state_journal_path else None
+        if memory_store_path is None and (memory_store_cipher is not None or memory_store_key_id is not None):
+            raise ValueError("memory_store_path_required_for_encryption")
+        if memory_store_path is not None:
+            if not isinstance(memory_store_cipher, AuthenticatedCipher):
+                raise TypeError("memory_store_cipher_required")
+            if not isinstance(memory_store_key_id, str) or not memory_store_key_id.strip():
+                raise ValueError("memory_store_key_id_required")
+            self.memory = EncryptedMemoryStore(
+                memory_store_cipher,
+                namespace="runtime-memory",
+                max_items=self.limits.max_memory_items,
+                sqlite_path=memory_store_path,
+                key_id=memory_store_key_id,
+            )
+        else:
+            self.memory = MemoryStore(max_items=self.limits.max_memory_items)
+        if state_journal_path is None and (state_journal_cipher is not None or state_journal_key_id is not None):
+            raise ValueError("state_journal_path_required_for_encryption")
+        self.state_journal = (
+            StateJournal(
+                state_journal_path,
+                max_commits=self.limits.max_memory_items,
+                cipher=state_journal_cipher,
+                key_id=state_journal_key_id,
+            )
+            if state_journal_path else None
+        )
         self.state = StateStore(max_commits=self.limits.max_memory_items, journal=self.state_journal)
         self.audit = AuditLog()
         self.identity_registry = IdentityRegistry()
@@ -81,6 +117,7 @@ class NORYXRuntime:
             limits=self.limits,
             memory=self.memory,
             recovery=self.recovery,
+            qualification_registry=self.qualification_registry,
         )
         self.capability_registry = self.hypersynth.tool_executor.capabilities
         self.tool_executor = self.hypersynth.tool_executor
@@ -112,6 +149,13 @@ class NORYXRuntime:
     @property
     def offline(self) -> OfflineRuntime | None:
         return self._offline
+
+    def close(self) -> None:
+        """Close durable runtime resources; safe to call more than once."""
+        if self.state_journal is not None:
+            self.state_journal.close()
+        if isinstance(self.memory, EncryptedMemoryStore):
+            self.memory.close()
 
     def install_offline_snapshot(self, snapshot: OfflineSnapshot) -> None:
         if self._offline is None:
@@ -176,6 +220,19 @@ class NORYXRuntime:
             committed = {}
 
             def commit(execution_spec, produced) -> None:
+                # Reconstruct the concrete verifier result at the commit boundary.
+                # The offline admission adapter's boolean is not itself commit evidence.
+                verification = self.verifier.verify_output(
+                    produced,
+                    stage="runtime_result",
+                )
+                if (
+                    not verification.is_well_formed()
+                    or verification.valid is not True
+                    or verification.stage != "runtime_result"
+                ):
+                    raise PermissionError("offline_runtime_result_verification_failed")
+
                 state = NORYXState(
                     input_digest=payload_digest,
                     goal=getattr(task, "objective", ""),
@@ -184,14 +241,17 @@ class NORYXRuntime:
                     hypotheses=[],
                     verification_results=[
                         {
-                            "stage": "runtime_result",
-                            "valid": True,
-                            "reason": "offline_result_verified",
+                            "stage": verification.stage,
+                            "valid": verification.valid,
+                            "reason": verification.reason,
                         }
                     ],
-                    confidence=1.0,
-                    final_answer=str(produced),
-                    status="verified",
+                    # No calibrated confidence estimate exists for this check.
+                    confidence=0.0,
+                    final_answer=produced.decode("utf-8", errors="replace")
+                    if isinstance(produced, bytes)
+                    else str(produced),
+                    status="completed",
                 )
 
                 principal_key_fingerprint = hashlib.sha256(
@@ -202,12 +262,48 @@ class NORYXRuntime:
                     state,
                     execution_id=execution_spec.execution_id,
                     task_id=task_id,
-                    verification_valid=True,
-                    verification_stage="runtime_result",
+                    verification_valid=verification.valid,
+                    verification_stage=verification.stage,
                     principal_id=execution_spec.principal_id,
                     principal_key_fingerprint=principal_key_fingerprint,
                 )
                 committed["state_commit"] = state_commit
+                # Offline memory follows the same invariant: commit first, persist second.
+                committed["memory_persisted"] = True
+                try:
+                    final_text = (
+                        produced.decode("utf-8", errors="replace")
+                        if isinstance(produced, bytes)
+                        else str(produced)
+                    )
+                    self.memory.put(
+                        MemoryItem(
+                            "task:" + execution_spec.execution_id + ":" + task_id,
+                            final_text,
+                            kind="working",
+                            source=task_id,
+                            importance=0.5,
+                            execution_id=execution_spec.execution_id,
+                        )
+                    )
+                    self.memory.put(
+                        MemoryItem(
+                            "execution:" + execution_spec.execution_id + ":final",
+                            final_text,
+                            kind="working",
+                            source=task_id,
+                            importance=0.7,
+                            execution_id=execution_spec.execution_id,
+                        )
+                    )
+                except Exception as memory_error:
+                    committed["memory_persisted"] = False
+                    self.audit.record(
+                        "memory_post_commit_persistence_failure",
+                        task_id=task_id,
+                        execution_id=execution_spec.execution_id,
+                        error=type(memory_error).__name__,
+                    )
 
             sync_envelope = self._offline.execute(
                 execution=execution,
@@ -221,6 +317,7 @@ class NORYXRuntime:
                 "task_id": task_id,
                 "execution_id": execution_id,
                 "state_commit": committed["state_commit"],
+                "memory_persisted": committed.get("memory_persisted", False),
                 "sync_envelope": sync_envelope,
             }
 
@@ -243,7 +340,30 @@ class NORYXRuntime:
         self,
         task: TaskSpec,
         interaction_context: InteractionContext | None = None,
+        *,
+        session_client_id: str | None = None,
     ):
+        if session_client_id is not None and (
+            type(session_client_id) is not str
+            or not session_client_id.strip()
+        ):
+            return self._rejection(
+                None, getattr(task, "task_id", None),
+                "session_client_id_invalid", self.audit,
+            )
+        constraints = getattr(task, "constraints", {})
+        browser_origin = (
+            isinstance(constraints, dict)
+            and constraints.get("_noryx7_origin") == "noryx-browser"
+        )
+        if browser_origin and (
+            session_client_id is None
+            or session_client_id != constraints.get("_noryx7_client_id")
+        ):
+            return self._rejection(
+                None, getattr(task, "task_id", None),
+                "session_client_binding_mismatch", self.audit,
+            )
         execution_id = getattr(task, "execution_id", None) or uuid4().hex
         if getattr(task, "execution_id", None) != execution_id:
             task = replace(task, execution_id=execution_id)
@@ -315,6 +435,7 @@ class NORYXRuntime:
                     if self._model_fabric is not None
                     else None
                 ),
+                session_client_id=session_client_id,
             )
 
             if not isinstance(result, dict):
@@ -332,6 +453,37 @@ class NORYXRuntime:
                     "task_identity_mismatch",
                     self.audit, execution_id=execution_id,
                 )
+
+            if result.get("status") == "completed_uncommitted":
+                verification = result.get("verification")
+                fabric_result = result.get("universal_intelligence")
+                results = result.get("results")
+                if not (
+                    isinstance(verification, VerificationResult)
+                    and verification.is_well_formed()
+                    and verification.valid
+                    and verification.stage == "hypersynth_result"
+                    and getattr(fabric_result, "commit_eligible", None) is False
+                    and result.get("commit_eligible") is False
+                    and isinstance(results, tuple)
+                    and results
+                ):
+                    return self._rejection(envelope, task_id, "invalid_uncommitted_execution_contract", self.audit, verification=verification, execution_id=execution_id)
+                final_result = results[-1]
+                final_answer = getattr(final_result, "output", None)
+                agent_id = getattr(final_result, "agent_id", None)
+                if not isinstance(final_answer, str) or not isinstance(agent_id, str) or not agent_id.strip():
+                    return self._rejection(envelope, task_id, "invalid_uncommitted_execution_result", self.audit, execution_id=execution_id)
+                runtime_verification = self.verifier.verify_output(final_answer, stage="runtime_result")
+                if not (runtime_verification.is_well_formed() and runtime_verification.valid and runtime_verification.stage == "runtime_result"):
+                    return self._rejection(envelope, task_id, runtime_verification.reason or "runtime_verification_failed", self.audit, verification=runtime_verification, execution_id=execution_id)
+                try:
+                    self._principal_binding(agent_id)
+                    self.recovery.require_normal()
+                except (PermissionError, LookupError) as exc:
+                    return self._rejection(envelope, task_id, "uncommitted_result_authority_or_recovery_denied", self.audit, error=type(exc).__name__, execution_id=execution_id)
+                self.audit.record("execution_completed_without_state_commit", task_id=task_id, execution_id=execution_id, commit_reason=result.get("commit_block_reason"))
+                return {**result, "status": "completed_uncommitted", "task_id": task_id, "execution_id": execution_id, "result": final_answer, "verification": runtime_verification, "hypersynth_verification": verification, "orchestration_stage": "verification_uncommitted", "state_commit": None, "memory_persisted": False, "audit": self.audit.snapshot()}
 
             if result.get("status") != "completed":
                 verification = result.get("verification")
@@ -540,6 +692,38 @@ class NORYXRuntime:
                 OrchestrationStage.COMMITTED,
             )
 
+            # Memory is updated only after the durable state commit has succeeded.
+            memory_persisted = True
+            try:
+                self.memory.put(
+                    MemoryItem(
+                        "task:" + execution_id + ":" + task_id,
+                        final_answer,
+                        kind="working",
+                        source=task_id,
+                        importance=0.5,
+                        execution_id=execution_id,
+                    )
+                )
+                self.memory.put(
+                    MemoryItem(
+                        "execution:" + execution_id + ":final",
+                        final_answer,
+                        kind="working",
+                        source=task_id,
+                        importance=0.7,
+                        execution_id=execution_id,
+                    )
+                )
+            except Exception as memory_error:
+                memory_persisted = False
+                self.audit.record(
+                    "memory_post_commit_persistence_failure",
+                    task_id=task_id,
+                    execution_id=execution_id,
+                    error=type(memory_error).__name__,
+                )
+
             self.audit.record(
                 "state_commit",
                 task_id=task_id,
@@ -564,6 +748,7 @@ class NORYXRuntime:
                 "hypersynth_verification": verification,
                 "orchestration_stage": envelope.stage.value,
                 "state_commit": commit,
+                "memory_persisted": memory_persisted,
                 "audit": self.audit.snapshot(),
             }
 
@@ -772,8 +957,16 @@ class NORYXRuntime:
             self.audit.record("task_timeout", task_id=task_id, reason="max_task_seconds_exceeded")
             return {"status": "rejected", "reason": "max_task_seconds_exceeded", "task_id": task_id}
         try:
-            agent = self.router.route(agent_id)
-            principal_id, principal_key_fingerprint = self._principal_binding(agent_id)
+            operational_fabric = self.hypersynth.operational_fabric
+            if operational_fabric is not None:
+                agent, qualification_decision = operational_fabric.select(task, preferred=agent_id)
+                if not qualification_decision.accepted or agent is None:
+                    return {"status": "rejected", "reason": qualification_decision.reason, "task_id": task_id}
+                if agent.agent_id != agent_id:
+                    return {"status": "rejected", "reason": "requested_agent_not_qualified", "task_id": task_id}
+            else:
+                agent = self.router.route(agent_id)
+            principal_id, principal_key_fingerprint = self._principal_binding(agent.agent_id)
         except LookupError:
             return {"status": "rejected", "reason": "agent_unavailable", "task_id": task_id}
         except PermissionError:
@@ -807,6 +1000,21 @@ class NORYXRuntime:
             child = TaskSpec(subtask.subtask_id, subtask.task_type, subtask.objective, task.input,
                              task.constraints, task.verification_requirements, task.risk_class, execution_id)
             action = ActionSpec("act:" + child.task_id, "compute", execution_id=child.execution_id, risk_class=child.risk_class)
+            qualification_snapshot = None
+            if operational_fabric is not None:
+                qualified_agent, qualification_decision = operational_fabric.select(child, preferred=agent.agent_id)
+                if (
+                    not qualification_decision.accepted
+                    or qualified_agent is None
+                    or qualified_agent.agent_id != agent.agent_id
+                ):
+                    return self._rejection(envelope, child.task_id, "agent_skill_qualification_changed", self.audit)
+                try:
+                    qualification_snapshot = operational_fabric.qualification_snapshot(
+                        child, qualified_agent.agent_id,
+                    )
+                except Exception:
+                    return self._rejection(envelope, child.task_id, "qualification_snapshot_unavailable", self.audit)
             try:
                 decision, result = self.recovery.run_if_normal(
                     lambda: self.action_gate.authorize_and_execute(
@@ -856,6 +1064,13 @@ class NORYXRuntime:
                 return self._rejection(envelope, child.task_id, "unverified_agent_result", self.audit)
             if result.verification.stage != "agent_result":
                 return self._rejection(envelope, child.task_id, "verification_stage_mismatch", self.audit)
+            if operational_fabric is not None:
+                admission = operational_fabric.admit(
+                    child, result, selected_agent_id=agent.agent_id,
+                    qualification_snapshot=qualification_snapshot,
+                )
+                if not admission.valid:
+                    return self._rejection(envelope, child.task_id, admission.reason, self.audit, verification=admission)
             if deadline_exceeded():
                 return self._rejection(envelope, child.task_id, "max_task_seconds_exceeded", self.audit)
             output = result.output

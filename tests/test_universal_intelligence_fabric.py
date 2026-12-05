@@ -1,5 +1,6 @@
 from core.contracts import TaskSpec
 from core.universal_intelligence import DomainAssessment, Evidence, UniversalIntelligenceFabric
+from core.contracts import VerificationResult
 
 
 def task():
@@ -25,9 +26,11 @@ def test_fabric_accepts_verified_low_uncertainty_assessment():
         (DomainAssessment("scientific", "bounded conclusion", evidence(), 0.9, 0.1, (), "normal", "pythagorean"),),
         budget="specialist",
     )
-    assert result.verification.valid
-    assert result.commit_eligible
+    assert not result.verification.valid
+    assert result.verification.reason == "independent_verifier_unavailable"
+    assert not result.commit_eligible
     assert result.evidence_coverage == 0.9
+    assert result.metadata["calibration_status"] == "uncalibrated"
 
 
 def test_fabric_blocks_contradiction_from_trusted_commit():
@@ -64,3 +67,70 @@ def test_specialists_have_no_authorization_or_commit_surface():
     assert not hasattr(DomainAssessment, "authorize")
     assert not hasattr(DomainAssessment, "commit")
     assert not hasattr(UniversalIntelligenceFabric, "authorize")
+
+
+def test_fabric_requires_explicit_independent_semantic_verifier():
+    def verifier(_task, _assessments):
+        return VerificationResult(True, "independent_semantic_verification", "independent_check_passed")
+
+    result = UniversalIntelligenceFabric(independent_verifier=verifier).assess(
+        task(),
+        (DomainAssessment("scientific", "bounded conclusion", evidence(), 0.9, 0.1, (), "normal", "pythagorean"),),
+        budget="specialist",
+    )
+    assert result.verification.valid
+    assert result.commit_eligible
+    assert result.metadata["calibration_status"] == "independent_verified"
+
+
+def test_fabric_rejects_untrusted_or_wrong_stage_verifier_result():
+    def wrong_stage(_task, _assessments):
+        return VerificationResult(True, "hypersynth_result", "not_independent")
+
+    result = UniversalIntelligenceFabric(independent_verifier=wrong_stage).assess(
+        task(),
+        (DomainAssessment("scientific", "bounded conclusion", evidence(), 0.9, 0.1, (), "normal", "pythagorean"),),
+        budget="specialist",
+    )
+    assert not result.commit_eligible
+    assert result.verification.reason == "independent_semantic_verification_failed"
+
+
+
+def test_specialist_route_has_stable_semantic_route_id():
+    from core.universal_intelligence import SpecialistRoute
+
+    first = SpecialistRoute("software_engineering", "eurelian", "specialist", "rationale A")
+    same_route = SpecialistRoute("software_engineering", "eurelian", "specialist", "rationale B")
+    changed_route = SpecialistRoute("software_engineering", "apollonian", "specialist", "rationale A")
+
+    assert first.route_id == same_route.route_id
+    assert first.route_id != changed_route.route_id
+    assert len(first.route_id) == 64
+
+
+def test_malformed_specialist_route_cannot_be_identified():
+    import pytest
+    from core.universal_intelligence import SpecialistRoute
+
+    with pytest.raises(ValueError, match="invalid_specialist_route"):
+        _ = SpecialistRoute("", "eurelian", "specialist", "reason").route_id
+
+
+def test_specialist_route_rejects_hostile_string_subclasses():
+    import pytest
+    from core.universal_intelligence import SpecialistRoute
+
+    class HostileString(str):
+        def strip(self, *args, **kwargs):
+            raise AssertionError("untrusted_route_method_called")
+
+    route = SpecialistRoute(
+        HostileString("software_engineering"),
+        "eurelian",
+        "specialist",
+        "reason",
+    )
+    assert not route.is_well_formed()
+    with pytest.raises(ValueError, match="invalid_specialist_route"):
+        _ = route.route_id

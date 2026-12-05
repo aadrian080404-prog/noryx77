@@ -1,0 +1,146 @@
+import pytest
+
+from core.skill_qualification import SkillQualificationRegistry
+
+
+DIGEST_A = "a" * 64
+DIGEST_B = "b" * 64
+
+
+def qualify(registry, agent="agent-1", skill="research", version="1"):
+    registry.propose(agent, skill, version, proposer_id="owner")
+    registry.transition(agent, skill, version, expected_status="proposed",
+                        new_status="sandboxed", actor_id="sandbox",
+                        evidence_digest=DIGEST_A)
+    registry.transition(agent, skill, version, expected_status="sandboxed",
+                        new_status="tested", actor_id="test-runner",
+                        evidence_digest=DIGEST_B, tests_passed=True)
+
+
+def test_skill_is_not_dispatch_eligible_until_independently_approved():
+    registry = SkillQualificationRegistry(
+        authorize_approver=lambda actor, agent, skill, digest: actor == "reviewer"
+    )
+    qualify(registry)
+    assert not registry.is_eligible("agent-1", "research")
+    approved = registry.transition(
+        "agent-1", "research", "1", expected_status="tested",
+        new_status="approved", actor_id="reviewer", evidence_digest=DIGEST_A,
+    )
+    assert approved.revision == 4
+    assert registry.is_eligible("agent-1", "research")
+
+
+def test_tested_transition_requires_explicit_passing_test_evidence():
+    registry = SkillQualificationRegistry()
+    registry.propose("agent-1", "research", "1", proposer_id="owner")
+    registry.transition("agent-1", "research", "1", expected_status="proposed",
+                        new_status="sandboxed", actor_id="sandbox",
+                        evidence_digest=DIGEST_A)
+    with pytest.raises(PermissionError, match="passing_test_evidence"):
+        registry.transition("agent-1", "research", "1", expected_status="sandboxed",
+                            new_status="tested", actor_id="runner",
+                            evidence_digest=DIGEST_B, tests_passed=False)
+
+
+def test_approval_requires_separate_authorized_reviewer():
+    registry = SkillQualificationRegistry(
+        authorize_approver=lambda actor, agent, skill, digest: actor == "reviewer"
+    )
+    qualify(registry)
+    with pytest.raises(PermissionError, match="independent_approver"):
+        registry.transition("agent-1", "research", "1", expected_status="tested",
+                            new_status="approved", actor_id="agent-1",
+                            evidence_digest=DIGEST_A)
+    with pytest.raises(PermissionError, match="not_authorized"):
+        registry.transition("agent-1", "research", "1", expected_status="tested",
+                            new_status="approved", actor_id="untrusted",
+                            evidence_digest=DIGEST_A)
+
+
+def test_suspension_immediately_removes_eligibility_and_revocation_is_terminal():
+    registry = SkillQualificationRegistry(
+        authorize_approver=lambda actor, agent, skill, digest: True
+    )
+    qualify(registry)
+    registry.transition("agent-1", "research", "1", expected_status="tested",
+                        new_status="approved", actor_id="reviewer",
+                        evidence_digest=DIGEST_A)
+    registry.transition("agent-1", "research", "1", expected_status="approved",
+                        new_status="suspended", actor_id="security",
+                        evidence_digest=DIGEST_B)
+    assert not registry.is_eligible("agent-1", "research")
+    registry.transition("agent-1", "research", "1", expected_status="suspended",
+                        new_status="revoked", actor_id="security",
+                        evidence_digest=DIGEST_A)
+    with pytest.raises(PermissionError, match="invalid_skill_qualification_transition"):
+        registry.transition("agent-1", "research", "1", expected_status="revoked",
+                            new_status="approved", actor_id="reviewer",
+                            evidence_digest=DIGEST_B)
+
+
+def test_optimistic_state_conflict_prevents_stale_transition():
+    registry = SkillQualificationRegistry()
+    registry.propose("agent-1", "research", "1", proposer_id="owner")
+    registry.transition("agent-1", "research", "1", expected_status="proposed",
+                        new_status="sandboxed", actor_id="sandbox",
+                        evidence_digest=DIGEST_A)
+    with pytest.raises(RuntimeError, match="state_conflict"):
+        registry.transition("agent-1", "research", "1", expected_status="proposed",
+                            new_status="revoked", actor_id="security",
+                            evidence_digest=DIGEST_B)
+
+
+def test_sqlite_registry_recovers_qualification_and_revision(tmp_path):
+    path = str(tmp_path / "qualifications.sqlite")
+    first = SkillQualificationRegistry(
+        sqlite_path=path,
+        authorize_approver=lambda actor, agent, skill, digest: actor == "reviewer",
+    )
+    qualify(first)
+    approved = first.transition(
+        "agent-1", "research", "1", expected_status="tested",
+        new_status="approved", actor_id="reviewer", evidence_digest=DIGEST_A,
+    )
+    assert approved.revision == 4
+    first.close()
+
+    reopened = SkillQualificationRegistry(
+        sqlite_path=path,
+        authorize_approver=lambda actor, agent, skill, digest: actor == "reviewer",
+    )
+    recovered = reopened.get("agent-1", "research", "1")
+    assert recovered == approved
+    assert reopened.is_eligible("agent-1", "research")
+    with pytest.raises(RuntimeError, match="state_conflict"):
+        reopened.transition(
+            "agent-1", "research", "1", expected_status="tested",
+            new_status="suspended", actor_id="security", evidence_digest=DIGEST_B,
+        )
+    reopened.close()
+
+
+def test_sqlite_registry_rejects_memory_only_database_path():
+    with pytest.raises(ValueError, match="durable_skill_qualification_path_required"):
+        SkillQualificationRegistry(sqlite_path=":memory:")
+
+
+def test_sqlite_registry_observes_revocation_from_another_process_view(tmp_path):
+    path = str(tmp_path / "shared-qualifications.sqlite")
+    authorizer = lambda actor, agent, skill, digest: actor == "reviewer"
+    writer = SkillQualificationRegistry(sqlite_path=path, authorize_approver=authorizer)
+    qualify(writer)
+    writer.transition(
+        "agent-1", "research", "1", expected_status="tested",
+        new_status="approved", actor_id="reviewer", evidence_digest=DIGEST_A,
+    )
+    reader = SkillQualificationRegistry(sqlite_path=path, authorize_approver=authorizer)
+    assert reader.is_eligible("agent-1", "research")
+
+    writer.transition(
+        "agent-1", "research", "1", expected_status="approved",
+        new_status="suspended", actor_id="security", evidence_digest=DIGEST_B,
+    )
+    assert not reader.is_eligible("agent-1", "research")
+    writer.close()
+    reader.close()

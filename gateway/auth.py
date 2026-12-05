@@ -22,9 +22,12 @@ class SessionAuthority:
         signing_secret: str,
         ttl_seconds: int = 3600,
     ):
-        if not bootstrap_token or not signing_secret:
+        if (
+            type(bootstrap_token) is not str or not bootstrap_token
+            or type(signing_secret) is not str or not signing_secret
+        ):
             raise ValueError("gateway_auth_secrets_required")
-        if isinstance(ttl_seconds, bool) or not isinstance(ttl_seconds, int):
+        if type(ttl_seconds) is not int:
             raise ValueError("invalid_session_ttl")
         if ttl_seconds <= 0:
             raise ValueError("invalid_session_ttl")
@@ -50,13 +53,13 @@ class SessionAuthority:
         )
 
     def issue(self, presented_bootstrap: str, client_id: str) -> str:
-        if not hmac.compare_digest(
-            str(presented_bootstrap),
+        if type(presented_bootstrap) is not str or not hmac.compare_digest(
+            presented_bootstrap,
             self._bootstrap,
         ):
             raise SessionError("bootstrap_auth_failed")
 
-        if not isinstance(client_id, str) or not client_id.strip():
+        if type(client_id) is not str or not client_id.strip():
             raise SessionError("client_identity_required")
 
         payload = {
@@ -76,7 +79,7 @@ class SessionAuthority:
         return encoded + "." + self._sign(encoded)
 
     def verify(self, token: str) -> dict:
-        if not isinstance(token, str) or "." not in token:
+        if type(token) is not str or "." not in token:
             raise SessionError("session_token_required")
 
         encoded, signature = token.split(".", 1)
@@ -95,16 +98,20 @@ class SessionAuthority:
         if not isinstance(payload, dict):
             raise SessionError("session_token_malformed")
 
-        try:
-            exp = int(payload.get("exp", 0))
-        except (TypeError, ValueError) as exc:
-            raise SessionError("session_token_malformed") from exc
+        if set(payload) != {"client_id", "exp", "nonce"}:
+            raise SessionError("session_token_malformed")
 
+        exp = payload.get("exp")
+        if type(exp) is not int:
+            raise SessionError("session_token_malformed")
         if exp <= int(time.time()):
             raise SessionError("session_token_expired")
 
         client_id = payload.get("client_id")
-        if not isinstance(client_id, str) or not client_id.strip():
+        nonce = payload.get("nonce")
+        if type(client_id) is not str or not client_id.strip():
             raise SessionError("session_identity_invalid")
+        if type(nonce) is not str or not nonce:
+            raise SessionError("session_token_malformed")
 
         return payload

@@ -129,7 +129,7 @@ def test_jarvis_provider_path_fails_closed_without_user_grant():
     assert trace.events()[-1].event_type == "execution_denied"
 
 
-def test_jarvis_provider_runtime_failover_uses_secondary_and_preserves_provenance():
+def test_jarvis_provider_generic_failure_does_not_retry_secondary():
     calls = []
 
     def primary(parameters):
@@ -141,15 +141,11 @@ def test_jarvis_provider_runtime_failover_uses_secondary_and_preserves_provenanc
         return {"provider_reply": parameters["payload"]["message"]}
 
     runtime = JarvisRuntime()
-    runtime.register_provider(
-        Provider("primary", frozenset({"chat"}), primary)
-    )
-    runtime.register_provider(
-        Provider("secondary", frozenset({"chat"}), secondary)
-    )
+    runtime.register_provider(Provider("primary", frozenset({"chat"}), primary))
+    runtime.register_provider(Provider("secondary", frozenset({"chat"}), secondary))
     runtime.grant("user", "provider_execute", "provider:chat")
 
-    request_id = "provider-runtime-failover-001"
+    request_id = "provider-runtime-indeterminate-001"
     frontend = _wake()
     item = frontend.build_input("usa il provider")
     result = JarvisFacade(runtime=runtime, frontend=frontend).accept_input(
@@ -157,19 +153,8 @@ def test_jarvis_provider_runtime_failover_uses_secondary_and_preserves_provenanc
         _plan(request_id),
     )
 
-    assert result.accepted is True
-    assert result.results[0].success is True
-    assert result.results[0].output == {
-        "provider": "secondary",
-        "capability": "chat",
-        "output": {"provider_reply": "NORYX7-PROVIDER-E2E"},
-        "attempts": (
-            {"provider": "primary", "attempt": 1, "success": False, "error": "RuntimeError"},
-            {"provider": "secondary", "attempt": 2, "success": True, "error": None},
-        ),
-    }
-    assert calls == ["primary", "secondary"]
+    # A generic exception does not prove that the primary had no side effect.
+    assert result.accepted is False
+    assert calls == ["primary"]
+    assert runtime.state.get(request_id, principal_id="user") is None
     assert runtime.execution_traces[request_id].verify() is True
-    committed = runtime.state.get(request_id, principal_id="user")
-    assert committed is not None
-    assert committed.state.status == "committed"

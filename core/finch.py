@@ -21,7 +21,7 @@ MAX_NEIGHBORS = 32
 
 
 def _text(value: str, limit: int = MAX_TEXT) -> str:
-    if not isinstance(value, str) or not value.strip():
+    if type(value) is not str or not value.strip():
         raise ValueError("invalid_text")
     if len(value.encode("utf-8")) > limit:
         raise ValueError("text_size_exceeded")
@@ -42,9 +42,9 @@ class Observation:
         _text(self.source, MAX_ID)
         _text(self.subject, MAX_ID)
         _text(self.signal)
-        if isinstance(self.timestamp, bool) or not isinstance(self.timestamp, (int, float)) or not math.isfinite(self.timestamp):
+        if type(self.timestamp) not in (int, float) or not math.isfinite(self.timestamp):
             raise ValueError("invalid_timestamp")
-        if isinstance(self.severity, bool) or not isinstance(self.severity, (int, float)) or not math.isfinite(self.severity) or not 0.0 <= self.severity <= 1.0:
+        if type(self.severity) not in (int, float) or not math.isfinite(self.severity) or not 0.0 <= self.severity <= 1.0:
             raise ValueError("invalid_severity")
 
 
@@ -68,6 +68,8 @@ class Forecast:
     likelihood: float
     horizon: float
     evidence: tuple[str, ...]
+    calibration_status: str = "uncalibrated"
+    score_semantics: str = "heuristic_severity_mean_not_probability"
 
 
 @dataclass(frozen=True)
@@ -81,9 +83,9 @@ class EventGraph:
     """Small temporal relationship graph with deterministic canonicalization."""
 
     def __init__(self, *, max_events: int = MAX_EVENTS, max_neighbors: int = MAX_NEIGHBORS):
-        if not isinstance(max_events, int) or isinstance(max_events, bool) or max_events <= 0 or max_events > MAX_EVENTS:
+        if type(max_events) is not int or max_events <= 0 or max_events > MAX_EVENTS:
             raise ValueError("invalid_max_events")
-        if not isinstance(max_neighbors, int) or isinstance(max_neighbors, bool) or max_neighbors <= 0 or max_neighbors > MAX_NEIGHBORS:
+        if type(max_neighbors) is not int or max_neighbors <= 0 or max_neighbors > MAX_NEIGHBORS:
             raise ValueError("invalid_max_neighbors")
         self._max_events = max_events
         self._max_neighbors = max_neighbors
@@ -91,7 +93,7 @@ class EventGraph:
         self._edges: set[tuple[str, str]] = set()
 
     def add(self, observation: Observation, *, related_to: Sequence[str] = ()) -> None:
-        if not isinstance(observation, Observation):
+        if type(observation) is not Observation:
             raise TypeError("observation_required")
         if len(self._observations) >= self._max_events:
             raise OverflowError("event_graph_capacity")
@@ -117,7 +119,7 @@ class MachineInspiredAnalyzer:
     """Defensive event-fusion engine: relevance -> anomaly -> bounded forecast."""
 
     def __init__(self, *, anomaly_baseline: float = 0.5):
-        if isinstance(anomaly_baseline, bool) or not isinstance(anomaly_baseline, (int, float)) or not math.isfinite(anomaly_baseline) or not 0.0 <= anomaly_baseline <= 1.0:
+        if type(anomaly_baseline) not in (int, float) or not math.isfinite(anomaly_baseline) or not 0.0 <= anomaly_baseline <= 1.0:
             raise ValueError("invalid_anomaly_baseline")
         self._baseline = float(anomaly_baseline)
 
@@ -149,9 +151,9 @@ class MachineInspiredAnalyzer:
         return tuple(sorted(result, key=lambda x: (-x.score, x.observation_id)))
 
     def forecast(self, observations: Sequence[Observation], *, horizon: float = 3600.0, limit: int = 8) -> tuple[Forecast, ...]:
-        if isinstance(horizon, bool) or not isinstance(horizon, (int, float)) or not math.isfinite(horizon) or horizon <= 0:
+        if type(horizon) not in (int, float) or not math.isfinite(horizon) or horizon <= 0:
             raise ValueError("invalid_horizon")
-        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 8:
+        if type(limit) is not int or not 1 <= limit <= 8:
             raise ValueError("invalid_forecast_limit")
         by_subject: dict[str, list[Observation]] = {}
         for item in observations:
