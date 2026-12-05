@@ -43,6 +43,33 @@ class HypersynthTests(unittest.TestCase):
         self.assertEqual(result["commit_status"], "blocked")
         self.assertFalse(result["commit_eligible"])
 
+    def test_browser_origin_requires_matching_authenticated_principal(self):
+        browser_task = self.task(
+            task_id="browser:exec-browser",
+            execution_id="exec-browser",
+            constraints={
+                "_noryx7_origin": "noryx-browser",
+                "_noryx7_client_id": "client-42",
+            },
+        )
+
+        missing = self.kernel.run(browser_task)
+        self.assertEqual(missing["status"], "rejected")
+        self.assertEqual(missing["verification"].reason, "authenticated_principal_binding_mismatch")
+
+        substituted = self.kernel.run(
+            browser_task,
+            authenticated_principal_id="client-43",
+        )
+        self.assertEqual(substituted["status"], "rejected")
+        self.assertEqual(substituted["verification"].reason, "authenticated_principal_binding_mismatch")
+
+        accepted_binding = self.kernel.run(
+            browser_task,
+            authenticated_principal_id="client-42",
+        )
+        self.assertEqual(accepted_binding["status"], "completed_uncommitted")
+
     def test_missing_execution_id_gets_fresh_run_binding(self):
         task = self.task()
         first = self.kernel.run(task)
