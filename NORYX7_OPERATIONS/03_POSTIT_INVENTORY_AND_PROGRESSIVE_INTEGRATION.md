@@ -1116,3 +1116,13 @@ This pass traced the actual `Hypersynth.run()` allocation/execution path against
 - **W10/W11 — trust and federation:** add independently signed reviewer attestations, authority lifecycle, membership changes and distributed consensus before claiming federated trust or consensus.
 - All workstreams continue to share the same execution authority path; no parallel coordinator, provider route or memory writer may bypass ActionGate, Recovery, Provider Ledger, verification or State Commit.
 
+
+
+### Principal-proof protocol and complete worker binding — 2026-12-05
+
+- Added the design contract at [NORYX7_OPERATIONS/04_AUTHENTICATED_PRINCIPAL_AND_WORKER_BINDING.md](04_AUTHENTICATED_PRINCIPAL_AND_WORKER_BINDING.md). It specifies independent key enrollment, nonce-bound Ed25519 proof of possession, one-time challenge consumption, session claims, revocation/rotation, and the complete per-step worker evidence set.
+- This is a design artifact, not implementation. The current SessionAuthority still uses a shared bootstrap token and caller-supplied client label. No authenticated principal is issued today.
+- Source inspection found that WorkerExecutionEnvelope.validate_complete_runtime_bindings() is not called by the live HYPERSYNTH dispatch loop. CanonicalWorkerAdapter.execute() currently receives session_client_id but no complete envelope. W02 therefore remains an open integration gate.
+- Do not populate principal_id from session_client_id, agent_id, task metadata or any caller-supplied string. Implement W01 authority and W02 envelope wiring as a dependent sequence; keep the existing ActionGate, ToolExecutor, qualification, Recovery, Provider Ledger and State Commit boundaries intact.
+- Parallel work continues under W03–W12 exit criteria in the design contract. No concurrency, external finality, OS-level egress enforcement, KMS/HSM, calibrated independent verification, or federated consensus claim is added by this documentation change.
+- The preceding exact-head CI evidence applies to 6244a787f2df6794f46b06e4d535675176836cf1 only. The new documentation commit requires its own CI result before it can be marked VERIFIED_CURRENT.
