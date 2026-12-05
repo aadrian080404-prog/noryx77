@@ -593,6 +593,7 @@ def test_runtime_bindings_reject_unqualified_or_unbound_snapshot():
             qualification_snapshot=suspended,
         )
 
+@pytest.mark.parametrize("revision", [True, 4.0, 0, -1])
 def test_runtime_bindings_reject_noncanonical_qualification_revisions(revision):
     from core.skill_qualification import SkillQualification
 
