@@ -91,8 +91,32 @@ class HypersynthRuntime:
         context_id = hashlib.sha256(f"runtime:{getattr(task, 'task_id', '')}".encode("utf-8")).hexdigest()
         return InteractionContext(profile_id="runtime", signals=(), context_id=context_id)
 
-    def run(self, task: TaskSpec, *, interaction_context: InteractionContext | None = None, preferred_agent=None):
+    def run(
+        self, task: TaskSpec, *,
+        interaction_context: InteractionContext | None = None,
+        preferred_agent=None,
+        authenticated_principal_id: str | None = None,
+    ):
         task_id = getattr(task, "task_id", None)
+        constraints = getattr(task, "constraints", {})
+        browser_origin = (
+            isinstance(constraints, dict)
+            and constraints.get("_noryx7_origin") == "noryx-browser"
+        )
+        if authenticated_principal_id is not None and (
+            type(authenticated_principal_id) is not str
+            or not authenticated_principal_id.strip()
+        ):
+            check = VerificationResult(False, "identity", "authenticated_principal_invalid")
+            self.audit.record("hypersynth_rejected", task_id=task_id, phase="identity", reason=check.reason)
+            return {"status": "rejected", "phase": "identity", "verification": check, "audit": self.audit.snapshot()}
+        if browser_origin and (
+            authenticated_principal_id is None
+            or authenticated_principal_id != constraints.get("_noryx7_client_id")
+        ):
+            check = VerificationResult(False, "identity", "authenticated_principal_binding_mismatch")
+            self.audit.record("hypersynth_rejected", task_id=task_id, phase="identity", reason=check.reason)
+            return {"status": "rejected", "phase": "identity", "verification": check, "audit": self.audit.snapshot()}
         started = self.clock()
         deadline = started + self.limits.max_task_seconds
         recovery_state, recovery_epoch = self.recovery.snapshot()
@@ -145,10 +169,18 @@ class HypersynthRuntime:
                 "interaction_context" in kernel_parameters
                 or any(parameter.kind is inspect.Parameter.VAR_KEYWORD for parameter in kernel_parameters.values())
             )
+            kernel_accepts_principal = (
+                "authenticated_principal_id" in kernel_parameters
+                or any(parameter.kind is inspect.Parameter.VAR_KEYWORD for parameter in kernel_parameters.values())
+            )
+            kernel_kwargs = {"deadline_check": deadline_exceeded}
+            if preferred_agent is not None:
+                kernel_kwargs["preferred_agent"] = preferred_agent
             if kernel_accepts_context:
-                result = self.kernel.run(task, deadline_check=deadline_exceeded, preferred_agent=preferred_agent, interaction_context=interaction_context) if preferred_agent is not None else self.kernel.run(task, deadline_check=deadline_exceeded, interaction_context=interaction_context)
-            else:
-                result = self.kernel.run(task, deadline_check=deadline_exceeded, preferred_agent=preferred_agent) if preferred_agent is not None else self.kernel.run(task, deadline_check=deadline_exceeded)
+                kernel_kwargs["interaction_context"] = interaction_context
+            if kernel_accepts_principal:
+                kernel_kwargs["authenticated_principal_id"] = authenticated_principal_id
+            result = self.kernel.run(task, **kernel_kwargs)
             if not isinstance(result, dict):
                 check = VerificationResult(False, "runtime", "malformed_kernel_result")
                 self.audit.record("hypersynth_failure", task_id=task_id, reason=check.reason)
