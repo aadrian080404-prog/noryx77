@@ -1060,3 +1060,16 @@ This pass traced the actual `Hypersynth.run()` allocation/execution path against
 - Added regression coverage for hostile text subclasses, integer/float subclasses, derived observations and derived forecast limits.
 - Code commit: `425e1eee9118dbdbf8be34247d3910d6787c9420`; test commit: `70471a8e1922be2d7ffb524772d77efd98becde2`.
 - This hardens local deterministic input handling only. It does not improve the statistical validity of FINCH forecasts, establish trusted holdout provenance, or make heuristic severity averages into calibrated probabilities.
+
+## 30. Complete worker-binding contract and qualification authority hardening
+
+- W01: `WorkerExecutionEnvelope.validate_runtime_bindings()` now requires the exact canonical `SkillQualificationRegistry` type whenever qualification evidence is supplied. A duck-typed or substituted object can no longer impersonate the qualification authority.
+- W02: added `validate_complete_runtime_bindings()` as a strict pre-dispatch contract. It requires exact context snapshot, capability metadata, trusted agent identity and identity registry, recovery epoch, UIF specialist route, qualification snapshot and canonical qualification registry, then revalidates their bindings and digests against the task/action/envelope.
+- Regression tests now exercise a real qualification lifecycle, revision/evidence change detection, registry closure, substituted registry rejection, complete binding acceptance and fail-closed missing-binding rejection.
+- Code commit: `e728f172f52d526440f62da1c362212912d85d34`.
+- Test commit: `c452587c1280763d9712ee83e1080ac04142bc15`.
+- This is a hardened contract, **not yet runtime integration**: `CanonicalWorkerAdapter.execute()` `Hypersynth.run()` do not yet construct/pass this complete envelope.
+- The authenticated principal source is still unresolved. The current capability path passes `agent.identity` to `ToolExecutor`; this is not accepted as proof of the authenticated request principal. No fallback from agent ID to principal ID is permitted.
+- The complete-binding method is not a production authority token and does not replace ActionGate, supervisor admission, Recovery fencing, Provider Ledger reconciliation, State Commit or independent verification.
+- No new test result is claimed until GitHub Actions completes on the resulting exact HEAD. `main` and `architecture-freeze-2026-09-06` remain untouched.
+
