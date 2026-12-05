@@ -782,7 +782,7 @@ def test_complete_runtime_bindings_fail_closed_when_any_binding_is_missing():
             task, action, principal_id="principal-1",
         )
 
-def test_worker_adapter_rejects_browser_task_without_authenticated_principal():
+def test_worker_adapter_rejects_browser_task_without_session_client_binding():
     from core.worker_execution import CanonicalWorkerAdapter
 
     calls = []
@@ -820,7 +820,7 @@ def test_worker_adapter_rejects_browser_task_without_authenticated_principal():
     assert calls == []
 
 
-def test_worker_adapter_rejects_substituted_browser_principal_before_dispatch():
+def test_worker_adapter_rejects_substituted_session_client_label_before_dispatch():
     from core.worker_execution import CanonicalWorkerAdapter
 
     calls = []
