@@ -274,7 +274,7 @@ class CanonicalWorkerAdapter:
     def execute(
         self, agent, task: TaskSpec, action: ActionSpec, *,
         calls_used: int, execution_id: str, recovery_epoch=None,
-        interaction_context=None,
+        interaction_context=None, authenticated_principal_id: str | None = None,
     ) -> WorkerStepExecution:
         if type(task) is not TaskSpec or not task.is_well_formed():
             return WorkerStepExecution(None, VerificationResult(False, "execution", "worker_task_invalid"))
@@ -287,6 +287,21 @@ class CanonicalWorkerAdapter:
         agent_id = getattr(agent, "agent_id", None)
         if type(agent_id) is not str or not agent_id.strip():
             return WorkerStepExecution(None, VerificationResult(False, "execution", "worker_agent_identity_required"))
+        constraints = task.constraints
+        browser_origin = (
+            type(constraints) is dict
+            and constraints.get("_noryx7_origin") == "noryx-browser"
+        )
+        if authenticated_principal_id is not None and (
+            type(authenticated_principal_id) is not str
+            or not authenticated_principal_id.strip()
+        ):
+            return WorkerStepExecution(None, VerificationResult(False, "identity", "authenticated_principal_invalid"))
+        if browser_origin and (
+            authenticated_principal_id is None
+            or authenticated_principal_id != constraints.get("_noryx7_client_id")
+        ):
+            return WorkerStepExecution(None, VerificationResult(False, "identity", "authenticated_principal_binding_mismatch"))
 
         try:
             capability = (
