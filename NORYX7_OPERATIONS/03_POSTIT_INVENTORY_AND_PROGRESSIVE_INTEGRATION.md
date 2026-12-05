@@ -1086,3 +1086,33 @@ This pass traced the actual `Hypersynth.run()` allocation/execution path against
 - The actual authenticated principal source is still unresolved. Session client ID is not used as WorkerExecutionEnvelope.principal_id and does not become an authorization principal. Per-step envelope construction/validation, cryptographic client/device authentication, qualification/capability evidence binding and provider-effect reconciliation remain open gates.
 - CI on exact head 9380dbef5d2a5a9feca71f190aa49b0e8bfa5246: both Python suites **1,091 passed**, 1 warning and 17 subtests passed; JARVIS Python/Rust/Go, Source Secrecy and Runner Smoke passed. Foundation completed Python compile and full pytest successfully; Android Browser Gradle verification was still running at the last observation. Earlier Foundation retry on head 926f6b26331753323c29a0a326b505433de40c67 succeeded after a transient Maven Central HTTP 429; that result does not verify the later code changes.
 - main and the frozen architecture baseline remain untouched. PR #213 remains draft and unmerged.
+
+### Exact-head verification and authority-boundary audit — 2026-12-05
+
+- PR #213 exact head at this audit: `6244a787f2df6794f46b06e4d535675176836cf1`.
+- All six Actions workflows for that exact head completed successfully: NORYX7 Tests, NORYX7 Core Verification, NORYX7 Foundation Verification, JARVIS Polyglot Verification (Python/Rust/Go), Source Secrecy and Runner Smoke.
+- NORYX7 Tests: **1,091 passed, 1 warning, 17 subtests passed**. Core Verification: **1,091 passed, 1 warning, 17 subtests passed**. Foundation's complete pytest suite: **1,091 passed, 1 warning**; Python compilation and Android Browser verification both succeeded (`BUILD SUCCESSFUL`).
+- The warning is an upstream FastAPI telemetry deprecation (`opentelemetry._logs`); CI also reports Node.js 20 action deprecation notices. Neither caused a failed job.
+- This is current CI evidence for the exact head above, not a production-readiness claim.
+
+#### Identity semantics — confirmed source-level boundary
+
+- `SessionAuthority.issue()` authenticates possession of the shared bootstrap token and signs a short-lived session containing a caller-supplied `client_id`. It does not verify a per-client/device key or proof of possession.
+- `session_client_id` is therefore a session correlation/binding label only. It must not be copied into `WorkerExecutionEnvelope.principal_id`, used as an authorization principal, or described as cryptographic device authentication.
+- Gateway → Runtime → HYPERSYNTH → CanonicalWorkerAdapter currently propagates and compares that label for browser-origin tasks. This proves request/session-label consistency, not individual client identity.
+- `WorkerExecutionEnvelope.validate_complete_runtime_bindings()` exists and validates the presence/consistency of context, capability metadata, agent identity/registry, recovery epoch, UIF route and qualification snapshot/registry. Source inspection confirms this validator is not invoked by the canonical HYPERSYNTH dispatch loop. The envelope is therefore not yet the mandatory runtime authority boundary.
+- The envelope's `principal_id` remains a required string supplied to validation; there is not yet a cryptographic principal authority that can issue it. Do not synthesize it from `session_client_id`, `agent_id`, execution IDs, or caller-provided metadata.
+- Two browser adapter test names were corrected because they tested absence/substitution of the session client label, not absence/substitution of an authenticated principal. Runtime behavior was not changed by that naming correction.
+
+#### Parallel workstream gates
+
+- **W01 — principal authority:** define device/client enrollment, public-key registration, signed challenge with server nonce, expiry and replay protection, revocation and key rotation. Only an authority-verified immutable principal claim may populate the envelope. Shared bootstrap remains provisioning/session bootstrap, not individual authentication.
+- **W02 — canonical envelope:** build one envelope per HYPERSYNTH step from trusted runtime-owned sources; require exact context/action digests, capability metadata, agent identity, current recovery epoch, UIF route and qualification evidence. Invoke complete validation before worker dispatch and revalidate mutable authority at admission. Fail closed while principal authority is absent.
+- **W03/W09 — durable state and keys:** retain encrypted persistence boundaries; next work is external key authority, rotation/revocation/recovery, protected DB roots and crash/restore tests. No KMS/HSM or cross-store atomicity claim.
+- **W04 — recovery and scheduling:** concurrent recovery admission exists as a primitive, but canonical HYPERSYNTH remains sequential. Wire only after envelope propagation, effect-independence proof, fencing and provider reconciliation tests.
+- **W05/W12 — external effects:** bind stable operation IDs to the ledger and actual provider dispatch; add provider-specific status reconciliation, signed receipts and settlement/finality. Unknown outcomes remain indeterminate; no blind retry.
+- **W06/W07 — verification and calibration:** replace structural output checks with separately operated semantic verification; establish independently sourced, provenance-controlled holdout data before calibrated FINCH claims.
+- **W08 — network boundary:** application-level egress policy is not OS firewall/socket/DNS/IP enforcement. Keep OS-level enforcement and default-off network control explicitly open.
+- **W10/W11 — trust and federation:** add independently signed reviewer attestations, authority lifecycle, membership changes and distributed consensus before claiming federated trust or consensus.
+- All workstreams continue to share the same execution authority path; no parallel coordinator, provider route or memory writer may bypass ActionGate, Recovery, Provider Ledger, verification or State Commit.
+
