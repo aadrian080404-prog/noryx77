@@ -90,7 +90,7 @@ class Hypersynth:
 
     def run(
         self, task: TaskSpec, *, deadline_check=None, preferred_agent=None,
-        interaction_context=None, authenticated_principal_id: str | None = None,
+        interaction_context=None, session_client_id: str | None = None,
     ):
         task = self._bind_execution(task)
         constraints = getattr(task, "constraints", {})
@@ -98,21 +98,21 @@ class Hypersynth:
             isinstance(constraints, dict)
             and constraints.get("_noryx7_origin") == "noryx-browser"
         )
-        if authenticated_principal_id is not None and (
-            type(authenticated_principal_id) is not str
-            or not authenticated_principal_id.strip()
+        if session_client_id is not None and (
+            type(session_client_id) is not str
+            or not session_client_id.strip()
         ):
             return self._reject(
                 "perception", task,
-                VerificationResult(False, "identity", "authenticated_principal_invalid"),
+                VerificationResult(False, "identity", "session_client_id_invalid"),
             )
         if browser_origin and (
-            authenticated_principal_id is None
-            or authenticated_principal_id != constraints.get("_noryx7_client_id")
+            session_client_id is None
+            or session_client_id != constraints.get("_noryx7_client_id")
         ):
             return self._reject(
                 "perception", task,
-                VerificationResult(False, "identity", "authenticated_principal_binding_mismatch"),
+                VerificationResult(False, "identity", "session_client_binding_mismatch"),
             )
         recovery_epoch = self.recovery.epoch if self.recovery is not None else None
         self.audit.record("hypersynth_start", task_id=getattr(task, "task_id", None), execution_id=getattr(task, "execution_id", ""))
@@ -279,7 +279,7 @@ class Hypersynth:
                 execution_id=routed_task.execution_id,
                 recovery_epoch=recovery_epoch,
                 interaction_context=interaction_context,
-                authenticated_principal_id=authenticated_principal_id,
+                session_client_id=session_client_id,
             )
             result = execution.result
             if not execution.verification.valid:
