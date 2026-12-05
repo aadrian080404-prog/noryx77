@@ -341,15 +341,15 @@ class NORYXRuntime:
         task: TaskSpec,
         interaction_context: InteractionContext | None = None,
         *,
-        authenticated_principal_id: str | None = None,
+        session_client_id: str | None = None,
     ):
-        if authenticated_principal_id is not None and (
-            type(authenticated_principal_id) is not str
-            or not authenticated_principal_id.strip()
+        if session_client_id is not None and (
+            type(session_client_id) is not str
+            or not session_client_id.strip()
         ):
             return self._rejection(
                 None, getattr(task, "task_id", None),
-                "authenticated_principal_invalid", self.audit,
+                "session_client_id_invalid", self.audit,
             )
         constraints = getattr(task, "constraints", {})
         browser_origin = (
@@ -357,12 +357,12 @@ class NORYXRuntime:
             and constraints.get("_noryx7_origin") == "noryx-browser"
         )
         if browser_origin and (
-            authenticated_principal_id is None
-            or authenticated_principal_id != constraints.get("_noryx7_client_id")
+            session_client_id is None
+            or session_client_id != constraints.get("_noryx7_client_id")
         ):
             return self._rejection(
                 None, getattr(task, "task_id", None),
-                "authenticated_principal_binding_mismatch", self.audit,
+                "session_client_binding_mismatch", self.audit,
             )
         execution_id = getattr(task, "execution_id", None) or uuid4().hex
         if getattr(task, "execution_id", None) != execution_id:
@@ -435,7 +435,7 @@ class NORYXRuntime:
                     if self._model_fabric is not None
                     else None
                 ),
-                authenticated_principal_id=authenticated_principal_id,
+                session_client_id=session_client_id,
             )
 
             if not isinstance(result, dict):
