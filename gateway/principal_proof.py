@@ -1,4 +1,4 @@
-"""Ed25519 principal proof primitives (in-memory prototype; not a production authority).
+"""Ed25519 principal proof primitives with optional durable SQLite state.
 
 Enrollment is an authority-controlled operation. This module deliberately does
 not enroll caller-supplied keys through a login endpoint and is not wired into
@@ -83,7 +83,7 @@ class AuthenticatedPrincipal:
 
 
 class PrincipalKeyRegistry:
-    """Explicit trust-anchor store; in-memory and non-durable by design."""
+    """Explicit trust-anchor store; SQLite mode persists public-key enrollment and revocation."""
 
     def __init__(self, *, sqlite_path: str | None = None) -> None:
         if sqlite_path is not None and (
@@ -257,11 +257,11 @@ class PrincipalKeyRegistry:
 
 
 class PrincipalProofAuthority:
-    """Single-use Ed25519 challenge verifier with bounded in-memory replay state.
+    """Single-use Ed25519 verifier with bounded in-memory or SQLite replay state.
 
-    The registry and challenge store are process-local. Deployments with more
-    than one process, restart tolerance, or durable revocation MUST replace
-    these stores with a shared transactional authority before enabling login.
+    SQLite mode persists local key records, revocations and one-time challenges
+    with transactional cross-instance consumption. It is not a distributed
+    authority, authenticated enrollment workflow, or production login path.
     """
 
     def __init__(
