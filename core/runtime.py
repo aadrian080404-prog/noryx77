@@ -51,6 +51,8 @@ class NORYXRuntime:
         qualification_registry: SkillQualificationRegistry | None = None,
     ):
         self.limits = limits or RuntimeLimits()
+        if type(state_journal_require_encryption) is not bool:
+            raise ValueError("invalid_state_journal_encryption_policy")
         if qualification_registry is not None and not isinstance(qualification_registry, SkillQualificationRegistry):
             raise TypeError("invalid_skill_qualification_registry")
         self.qualification_registry = qualification_registry
