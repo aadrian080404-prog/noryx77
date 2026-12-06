@@ -199,15 +199,18 @@ class EgressPolicy:
     def authorize(self, request: EgressRequest) -> bool:
         if type(request) is not EgressRequest:
             return False
-        try:
-            now = self._clock()
-        except Exception:
-            return False
-        if type(now) is not int or now < 0:
-            return False
         rule = self._rule(request)
         with self._lock:
             self._ensure_open()
+            # Sample time only after acquiring the policy lock. A request that
+            # waits behind a concurrent policy operation must not reuse a
+            # pre-wait timestamp to authorize an already-expired lease.
+            try:
+                now = self._clock()
+            except Exception:
+                return False
+            if type(now) is not int or now < 0:
+                return False
             if self._db is None:
                 lease_id, expires_at = self._network_lease_id, self._network_lease_expires_at
                 if lease_id is None or expires_at is None or now >= expires_at:
