@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from math import isfinite
 from typing import Any
 
 from .crypto import AuthenticatedCipher, EncryptedEnvelope
@@ -31,7 +32,7 @@ class EncryptedMemoryStore:
         sqlite_path: str | None = None,
         key_id: str | None = None,
     ):
-        if key_id is not None and (not isinstance(key_id, str) or not key_id.strip()):
+        if key_id is not None and (type(key_id) is not str or not key_id.strip()):
             raise ValueError("invalid_default_memory_key_id")
         self._default_key_id = key_id
         self._store = EncryptedRecordStore(
@@ -43,8 +44,25 @@ class EncryptedMemoryStore:
 
     @staticmethod
     def _serialize(item: MemoryItem) -> bytes:
-        if not isinstance(item, MemoryItem):
+        if type(item) is not MemoryItem:
             raise ValueError("memory_item_required")
+        if (
+            type(item.memory_id) is not str
+            or not item.memory_id.strip()
+            or len(item.memory_id.encode("utf-8")) > 256
+            or type(item.kind) is not str
+            or item.kind not in {"working", "local", "edge", "cloud", "long_term", "suspended"}
+            or type(item.source) is not str
+            or type(item.execution_id) is not str
+            or len(item.execution_id.encode("utf-8")) > 256
+        ):
+            raise ValueError("invalid_memory_metadata")
+        if (
+            type(item.importance) not in (int, float)
+            or not isfinite(float(item.importance))
+            or not 0.0 <= float(item.importance) <= 1.0
+        ):
+            raise ValueError("invalid_memory_importance")
         payload = {
             "schema_version": SCHEMA_VERSION,
             "memory_id": item.memory_id,
@@ -68,33 +86,47 @@ class EncryptedMemoryStore:
     @staticmethod
     def _deserialize(record_id: str, plaintext: bytes) -> MemoryItem:
         try:
-            payload: Any = json.loads(plaintext.decode("utf-8"))
+            payload: Any = json.loads(
+                plaintext.decode("utf-8"),
+                parse_constant=lambda _value: (_ for _ in ()).throw(ValueError("non_finite_json_number")),
+            )
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise ValueError("invalid_persisted_memory") from exc
-        if not isinstance(payload, dict) or payload.get("schema_version") != SCHEMA_VERSION:
+        if type(payload) is not dict or type(payload.get("schema_version")) is not int or payload.get("schema_version") != SCHEMA_VERSION:
             raise ValueError("invalid_persisted_memory_schema")
-        if payload.get("memory_id") != record_id:
+        if type(record_id) is not str or payload.get("memory_id") != record_id:
             raise ValueError("memory_identity_mismatch")
         execution_id = payload.get("execution_id", "")
-        if not isinstance(execution_id, str) or len(execution_id.encode("utf-8")) > 256:
+        if type(execution_id) is not str or len(execution_id.encode("utf-8")) > 256:
+            raise ValueError("invalid_persisted_memory")
+        if (
+            type(payload.get("memory_id")) is not str
+            or not payload["memory_id"].strip()
+            or type(payload.get("kind")) is not str
+            or payload["kind"] not in {"working", "local", "edge", "cloud", "long_term", "suspended"}
+            or type(payload.get("source")) is not str
+        ):
+            raise ValueError("invalid_persisted_memory")
+        importance = payload.get("importance")
+        if (
+            type(importance) not in (int, float)
+            or not isfinite(float(importance))
+            or not 0.0 <= float(importance) <= 1.0
+        ):
             raise ValueError("invalid_persisted_memory")
         item = MemoryItem(
             memory_id=payload.get("memory_id", ""),
             content=payload.get("content"),
             kind=payload.get("kind", "working"),
             source=payload.get("source", ""),
-            importance=payload.get("importance", 0.0),
+            importance=importance,
             execution_id=execution_id,
         )
-        if not item.memory_id or not isinstance(item.kind, str) or not isinstance(item.source, str):
-            raise ValueError("invalid_persisted_memory")
-        if isinstance(item.importance, bool) or not isinstance(item.importance, (int, float)):
-            raise ValueError("invalid_persisted_memory")
         return item
 
     def put(self, item: MemoryItem, *, key_id: str | None = None) -> None:
         selected_key_id = self._default_key_id if key_id is None else key_id
-        if not isinstance(selected_key_id, str) or not selected_key_id.strip():
+        if type(selected_key_id) is not str or not selected_key_id.strip():
             raise ValueError("memory_key_id_required")
         self._store.put(item.memory_id, self._serialize(item), key_id=selected_key_id)
 
