@@ -90,6 +90,22 @@ def test_invalid_signature_consumes_challenge_and_cannot_be_retried(monkeypatch)
         )
 
 
+def test_malformed_signature_consumes_challenge_and_cannot_be_retried(monkeypatch):
+    monkeypatch.setattr("gateway.principal_proof.time.time", lambda: 1000)
+    private, _, authority = setup_authority()
+    challenge = issue(authority)
+    monkeypatch.setattr("gateway.principal_proof.time.time", lambda: 1001)
+    with pytest.raises(PermissionError, match="principal_proof_invalid"):
+        authority.verify_and_consume(
+            challenge_id=challenge.challenge_id, signature=b"short",
+        )
+    with pytest.raises(PermissionError, match="unknown_or_replayed"):
+        authority.verify_and_consume(
+            challenge_id=challenge.challenge_id,
+            signature=private.sign(challenge.statement),
+        )
+
+
 def test_expired_challenge_is_rejected(monkeypatch):
     monkeypatch.setattr("gateway.principal_proof.time.time", lambda: 1000)
     private, _, authority = setup_authority(ttl=5)
