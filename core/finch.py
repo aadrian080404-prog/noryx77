@@ -79,6 +79,17 @@ class GraphSnapshot:
     digest: str
 
 
+
+def _observations(values: Sequence[Observation]) -> tuple[Observation, ...]:
+    if type(values) not in (tuple, list):
+        raise TypeError("observation_sequence_required")
+    if len(values) > MAX_EVENTS:
+        raise ValueError("observation_batch_exceeded")
+    if any(type(item) is not Observation for item in values):
+        raise TypeError("canonical_observation_required")
+    return tuple(values)
+
+
 class EventGraph:
     """Small temporal relationship graph with deterministic canonicalization."""
 
@@ -97,12 +108,14 @@ class EventGraph:
             raise TypeError("observation_required")
         if len(self._observations) >= self._max_events:
             raise OverflowError("event_graph_capacity")
-        related = tuple(dict.fromkeys(related_to))
+        if type(related_to) not in (tuple, list):
+            raise TypeError("related_node_sequence_required")
+        related = tuple(dict.fromkeys(_text(node, MAX_ID) for node in related_to))
         if len(related) > self._max_neighbors:
             raise ValueError("too_many_related_nodes")
+        # Validate the complete mutation before publishing any graph change.
         self._observations.append(observation)
         for node in related:
-            _text(node, MAX_ID)
             self._edges.add((observation.observation_id, node))
 
     def observations(self) -> tuple[Observation, ...]:
@@ -125,9 +138,12 @@ class MachineInspiredAnalyzer:
 
     @staticmethod
     def rank_relevance(observations: Sequence[Observation], *, keywords: Sequence[str] = ()) -> tuple[Relevance, ...]:
+        items = _observations(observations)
+        if type(keywords) not in (tuple, list):
+            raise TypeError("keyword_sequence_required")
         terms = tuple(_text(k, MAX_ID).casefold() for k in keywords)
         ranked = []
-        for item in observations:
+        for item in items:
             haystack = f"{item.source} {item.subject} {item.signal}".casefold()
             matches = tuple(term for term in terms if term in haystack)
             score = min(1.0, 0.7 * item.severity + 0.3 * (len(matches) / max(1, len(terms)))) if terms else item.severity
@@ -136,6 +152,7 @@ class MachineInspiredAnalyzer:
         return tuple(sorted(ranked, key=lambda x: (-x.score, x.observation_id)))
 
     def detect_anomalies(self, observations: Sequence[Observation]) -> tuple[Anomaly, ...]:
+        observations = _observations(observations)
         if not observations:
             return ()
         severities = [o.severity for o in observations]
@@ -155,6 +172,7 @@ class MachineInspiredAnalyzer:
             raise ValueError("invalid_horizon")
         if type(limit) is not int or not 1 <= limit <= 8:
             raise ValueError("invalid_forecast_limit")
+        observations = _observations(observations)
         by_subject: dict[str, list[Observation]] = {}
         for item in observations:
             by_subject.setdefault(item.subject, []).append(item)
@@ -166,9 +184,7 @@ class MachineInspiredAnalyzer:
         return tuple(sorted(forecasts, key=lambda x: (-x.likelihood, x.subject))[:limit])
 
     def analyze(self, observations: Sequence[Observation], *, keywords: Sequence[str] = (), horizon: float = 3600.0) -> Mapping[str, tuple]:
-        bounded = tuple(observations[:MAX_EVENTS])
-        if len(bounded) != len(observations):
-            raise ValueError("observation_batch_exceeded")
+        bounded = _observations(observations)
         return {
             "relevance": self.rank_relevance(bounded, keywords=keywords),
             "anomalies": self.detect_anomalies(bounded),
