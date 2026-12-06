@@ -11,7 +11,7 @@ permissions:
 
 concurrency:
   group: noryx7-foundation-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   foundation:
