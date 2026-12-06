@@ -340,3 +340,37 @@ def test_durable_challenge_store_requires_durable_key_registry(tmp_path):
             audience="noryx7-gateway",
             sqlite_path=str(tmp_path / "challenge-only.sqlite3"),
         )
+
+
+def test_sqlite_challenge_rejects_tampered_signed_metadata(tmp_path, monkeypatch):
+    monkeypatch.setattr("gateway.principal_proof.time.time", lambda: 1000)
+    path = str(tmp_path / "principal-tamper.sqlite3")
+    private = Ed25519PrivateKey.generate()
+    public = private.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    registry = PrincipalKeyRegistry(sqlite_path=path)
+    registry.register(PrincipalKeyRecord(
+        "principal:alice", "device-key-1", 1, public, "admin-enrollment-1",
+    ))
+    authority = PrincipalProofAuthority(
+        registry, audience="noryx7-gateway", sqlite_path=path,
+    )
+    challenge = issue(authority)
+    authority._db.execute(
+        "UPDATE principal_challenges SET audience=? WHERE challenge_id=?",
+        ("attacker-controlled-audience", challenge.challenge_id),
+    )
+    monkeypatch.setattr("gateway.principal_proof.time.time", lambda: 1001)
+    with pytest.raises(PermissionError, match="principal_challenge_record_integrity_failure"):
+        authority.verify_and_consume(
+            challenge_id=challenge.challenge_id,
+            signature=private.sign(challenge.statement),
+        )
+    with pytest.raises(PermissionError, match="unknown_or_replayed"):
+        authority.verify_and_consume(
+            challenge_id=challenge.challenge_id,
+            signature=private.sign(challenge.statement),
+        )
+    authority.close()
+    registry.close()
