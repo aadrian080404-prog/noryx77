@@ -1233,3 +1233,11 @@ This pass traced the actual `Hypersynth.run()` allocation/execution path against
 - Added a regression test with a lock-acquisition delay that advances the clock to the exact expiry boundary; authorization must fail.
 - This is an application-policy timing correction only. It does not install an OS firewall, pin DNS answers, or enforce redirects/socket/radio controls.
 - CI for this change is pending until all workflows finish on the exact resulting PR head.
+
+## 38. W03 — strict persisted state JSON parsing (2026-12-07)
+
+- `StateJournal._deserialize_state()` now rejects JSON `NaN`, `Infinity`, and `-Infinity` through a strict `parse_constant` callback rather than allowing Python's permissive JSON decoder to materialize non-finite floats.
+- Malformed plaintext journal payloads are normalized to `invalid_state_journal_payload`; recovery remains fail-closed.
+- Added a tampered-row regression test that writes a non-finite confidence value into SQLite and confirms recovery rejects it.
+- Encrypted payload parsing remains authenticated by the existing cipher/AAD boundary; this change does not add cross-store atomic commit, KMS/HSM custody, or external key recovery.
+- W08 lease-time sampling is now post-policy-lock; CI status for the W03/W08 code and tests must be evaluated on the exact resulting PR head.
