@@ -258,3 +258,25 @@ def test_state_journal_rejects_integer_subclass_capacity(tmp_path):
 
     with pytest.raises(ValueError, match="max_commits_must_be_positive"):
         StateJournal(str(tmp_path / "derived-capacity.db"), max_commits=ExtendedInt(10))
+
+
+
+def test_state_journal_can_require_encryption_fail_closed(tmp_path):
+    path = str(tmp_path / "strict-state.db")
+    with pytest.raises(ValueError, match="state_journal_encryption_required"):
+        StateJournal(path, require_encryption=True)
+
+    cipher = AuthenticatedCipher(InMemoryKeyProvider({"journal-key": b"z" * 32}))
+    with pytest.raises(ValueError, match="state_journal_encryption_required"):
+        StateJournal(path, cipher=cipher, require_encryption=True)
+
+    journal = StateJournal(
+        path, cipher=cipher, key_id="journal-key", require_encryption=True,
+    )
+    journal.close()
+
+
+@pytest.mark.parametrize("value", [1, "true", None])
+def test_state_journal_encryption_policy_requires_exact_boolean(tmp_path, value):
+    with pytest.raises(ValueError, match="invalid_state_journal_encryption_policy"):
+        StateJournal(str(tmp_path / "strict-policy.db"), require_encryption=value)
