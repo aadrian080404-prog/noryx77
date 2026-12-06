@@ -7,7 +7,7 @@ from core.operational_runtime import OperationalNORYXRuntime
 
 
 class RuntimeAdapter:
-    """Translate an authenticated browser request into the canonical operational runtime."""
+    """Translate a session-bound browser request; client_id is a label, not a principal."""
 
     def __init__(self, runtime: OperationalNORYXRuntime | None = None):
         self.runtime = runtime or OperationalNORYXRuntime()
