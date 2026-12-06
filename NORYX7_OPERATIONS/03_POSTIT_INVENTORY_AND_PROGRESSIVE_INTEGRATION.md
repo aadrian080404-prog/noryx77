@@ -1134,3 +1134,13 @@ This pass traced the actual `Hypersynth.run()` allocation/execution path against
 - Added tests/test_session_authority.py for positive issuance, strict input types, TTL boundaries, exact claims, malformed claim sets and expired sessions.
 - Security boundary remains unchanged: these sessions still authenticate only possession of the shared bootstrap secret and protect server-issued session contents. session_client_id remains a caller-provided label, not a principal. This patch does not add enrolled client keys, proof-of-possession, challenge replay storage, or device authentication.
 - W02 envelope integration and W03–W12 remain separate open workstreams; no authority or completion claim is inferred from this W01 hardening. Exact-head CI is required for the new code and tests.
+
+
+## 32. Browser session boundary hardening — 2026-12-06
+
+- `gateway/server.py` no longer coerces JSON `bootstrap_token` or `client_id` values with `str(...)`. The SessionAuthority receives the original parsed value and rejects non-exact strings.
+- Session creation now reports `session_issued` and `identity_kind=untrusted_client_label`; it no longer calls this state `authenticated`.
+- `gateway/runtime_adapter.py` documents the value as a session client label, not a principal.
+- Regression test added for numeric client-label rejection through the actual HTTP endpoint, plus assertions on the session response semantics.
+- This is a W01/W02 boundary correction, not proof-of-possession. The existing shared bootstrap secret still gates session issuance, and the live HYPERSYNTH path still lacks a verified principal and a complete WorkerExecutionEnvelope.
+- CI status must be read from the exact resulting PR head. No implementation is classified operational until all required checks pass on that exact SHA.
