@@ -118,3 +118,57 @@ def test_operational_runtime_requires_encrypted_state_journal_by_default(tmp_pat
             model_fabric=fabric,
             state_journal_path=str(tmp_path / "plaintext-must-not-open.db"),
         )
+
+
+def test_operational_runtime_wires_encrypted_memory_through_canonical_composition(tmp_path):
+    from core.crypto import AuthenticatedCipher, InMemoryKeyProvider
+    from core.memory import MemoryItem
+    from core.secure_memory import EncryptedMemoryStore
+
+    database = str(tmp_path / "operational-memory.sqlite3")
+    key = b"o" * 32
+
+    first = OperationalNORYXRuntime(
+        model_fabric=ModelFabric([FakeOperationalModel()], runtime_id="operational-memory-first"),
+        memory_store_path=database,
+        memory_store_cipher=AuthenticatedCipher(
+            InMemoryKeyProvider({"operational-memory-key": key})
+        ),
+        memory_store_key_id="operational-memory-key",
+    )
+    assert type(first.memory) is EncryptedMemoryStore
+    item = MemoryItem(
+        "operational:execution-1:result",
+        {"payload": "encrypted-operational-memory"},
+        kind="long_term",
+        source="verified-commit",
+        importance=0.9,
+        execution_id="operational-execution-1",
+    )
+    first.memory.put(item)
+    first.close()
+
+    raw = (tmp_path / "operational-memory.sqlite3").read_bytes()
+    assert b"encrypted-operational-memory" not in raw
+
+    second = OperationalNORYXRuntime(
+        model_fabric=ModelFabric([FakeOperationalModel()], runtime_id="operational-memory-second"),
+        memory_store_path=database,
+        memory_store_cipher=AuthenticatedCipher(
+            InMemoryKeyProvider({"operational-memory-key": key})
+        ),
+        memory_store_key_id="operational-memory-key",
+    )
+    assert second.memory.get(item.memory_id, execution_id=item.execution_id) == item
+    second.close()
+
+
+def test_operational_runtime_rejects_incomplete_encrypted_memory_configuration(tmp_path):
+    import pytest
+
+    with pytest.raises(TypeError, match="memory_store_cipher_required"):
+        OperationalNORYXRuntime(
+            model_fabric=ModelFabric([FakeOperationalModel()], runtime_id="operational-memory-invalid"),
+            memory_store_path=str(tmp_path / "missing-key.sqlite3"),
+            memory_store_key_id="missing-cipher",
+        )
