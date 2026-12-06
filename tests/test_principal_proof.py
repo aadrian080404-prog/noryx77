@@ -189,3 +189,87 @@ def test_registry_requires_monotonic_versions_for_same_key_id():
         registry.register(PrincipalKeyRecord("principal:alice", "device-key", 1, public, "admin"))
     with pytest.raises(ValueError, match="principal_key_binding_conflict"):
         registry.register(PrincipalKeyRecord("principal:bob", "device-key", 3, public, "admin"))
+
+
+
+def test_sqlite_registry_persists_enrollment_and_cross_instance_revocation(tmp_path):
+    path = str(tmp_path / "principal-authority.sqlite3")
+    private = Ed25519PrivateKey.generate()
+    public = private.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    first = PrincipalKeyRegistry(sqlite_path=path)
+    first.register(PrincipalKeyRecord(
+        "principal:alice", "device-key-1", 1, public, "admin-enrollment-1",
+    ))
+    second = PrincipalKeyRegistry(sqlite_path=path)
+    assert second.get_active("device-key-1", 1).principal_id == "principal:alice"
+    second.revoke("device-key-1", 1)
+    with pytest.raises(PermissionError, match="principal_key_not_active"):
+        first.get_active("device-key-1", 1)
+    first.close()
+    second.close()
+
+
+def test_sqlite_challenge_survives_restart_and_is_consumed_across_instances(tmp_path, monkeypatch):
+    monkeypatch.setattr("gateway.principal_proof.time.time", lambda: 1000)
+    path = str(tmp_path / "principal-authority.sqlite3")
+    private = Ed25519PrivateKey.generate()
+    public = private.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    registry_one = PrincipalKeyRegistry(sqlite_path=path)
+    registry_one.register(PrincipalKeyRecord(
+        "principal:alice", "device-key-1", 1, public, "admin-enrollment-1",
+    ))
+    authority_one = PrincipalProofAuthority(
+        registry_one, audience="noryx7-gateway", sqlite_path=path,
+    )
+    challenge = issue(authority_one)
+
+    registry_two = PrincipalKeyRegistry(sqlite_path=path)
+    authority_two = PrincipalProofAuthority(
+        registry_two, audience="noryx7-gateway", sqlite_path=path,
+    )
+    monkeypatch.setattr("gateway.principal_proof.time.time", lambda: 1001)
+    claims = authority_two.verify_and_consume(
+        challenge_id=challenge.challenge_id,
+        signature=private.sign(challenge.statement),
+    )
+    assert claims.principal_id == "principal:alice"
+    with pytest.raises(PermissionError, match="unknown_or_replayed"):
+        authority_one.verify_and_consume(
+            challenge_id=challenge.challenge_id,
+            signature=private.sign(challenge.statement),
+        )
+    authority_one.close()
+    authority_two.close()
+    registry_one.close()
+    registry_two.close()
+
+
+def test_sqlite_authority_enforces_challenge_capacity_across_instances(tmp_path, monkeypatch):
+    monkeypatch.setattr("gateway.principal_proof.time.time", lambda: 1000)
+    path = str(tmp_path / "principal-authority.sqlite3")
+    private = Ed25519PrivateKey.generate()
+    public = private.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    registry = PrincipalKeyRegistry(sqlite_path=path)
+    registry.register(PrincipalKeyRecord(
+        "principal:alice", "device-key-1", 1, public, "admin-enrollment-1",
+    ))
+    first = PrincipalProofAuthority(
+        registry, audience="noryx7-gateway", max_pending_challenges=1,
+        sqlite_path=path,
+    )
+    second = PrincipalProofAuthority(
+        registry, audience="noryx7-gateway", max_pending_challenges=1,
+        sqlite_path=path,
+    )
+    issue(first)
+    with pytest.raises(PermissionError, match="capacity_exceeded"):
+        issue(second)
+    first.close()
+    second.close()
+    registry.close()
