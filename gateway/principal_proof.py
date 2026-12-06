@@ -428,7 +428,6 @@ class PrincipalProofAuthority:
         self, *, challenge_id: str, signature: bytes,
     ) -> AuthenticatedPrincipal:
         _text(challenge_id, "challenge_id")
-        verified_at = int(time.time())
         # Consume before validating or verifying the proof: every attempt for
         # a known challenge is single-use, including malformed signatures.
         with self._lock:
@@ -475,9 +474,13 @@ class PrincipalProofAuthority:
             raise PermissionError("principal_challenge_record_integrity_failure")
         if type(signature) is not bytes or len(signature) != _SIGNATURE_SIZE:
             raise PermissionError("principal_proof_invalid")
-        if verified_at < challenge.issued_at or verified_at >= challenge.expires_at:
-            raise PermissionError("principal_challenge_expired")
         def verify(record: PrincipalKeyRecord) -> AuthenticatedPrincipal:
+            # Sample server time only after acquiring the key-registry authority
+            # lock/transaction. Queueing behind SQLite or revocation must not
+            # extend the lifetime of a single-use challenge.
+            verified_at = int(time.time())
+            if verified_at < challenge.issued_at or verified_at >= challenge.expires_at:
+                raise PermissionError("principal_challenge_expired")
             if record.principal_id != challenge.principal_id:
                 raise PermissionError("principal_key_binding_mismatch")
             try:
