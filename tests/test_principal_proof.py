@@ -168,8 +168,8 @@ def test_registry_requires_monotonic_versions_for_same_key_id():
         serialization.Encoding.Raw, serialization.PublicFormat.Raw,
     )
     registry = PrincipalKeyRegistry()
-    registry.register(PrincipalKeyRecord("principal:alice", "device-key", 1, public, "admin"))
+    registry.register(PrincipalKeyRecord("principal:alice", "device-key", 2, public, "admin"))
     with pytest.raises(ValueError, match="principal_key_version_not_monotonic"):
         registry.register(PrincipalKeyRecord("principal:alice", "device-key", 1, public, "admin"))
     with pytest.raises(ValueError, match="principal_key_binding_conflict"):
-        registry.register(PrincipalKeyRecord("principal:bob", "device-key", 2, public, "admin"))
+        registry.register(PrincipalKeyRecord("principal:bob", "device-key", 3, public, "admin"))
