@@ -1201,3 +1201,20 @@ This pass traced the actual `Hypersynth.run()` allocation/execution path against
 - W08 requires OS/network enforcement beyond the current Python adapter.
 - W10 signed qualification authority and W11 distributed membership/consensus remain independent trust-plane gates.
 - Analysis, documentation and tests may proceed concurrently; execution paths must not bypass their owning authority boundaries.
+
+
+## 35. Principal challenge record integrity and operational encrypted memory — 2026-12-06
+
+### W01 — Signed challenge metadata integrity
+- `gateway/principal_proof.py` now reconstructs the domain-separated challenge statement from the consumed challenge record and requires byte-for-byte equality with the stored signed statement before accepting a proof.
+- This detects durable-store metadata alteration (for example changing audience, principal, key/version, method, target, request digest or timestamps independently of the signed statement). The challenge remains consumed on integrity failure.
+- Regression test tampers with SQLite audience metadata and verifies fail-closed rejection plus one-shot consumption.
+
+### W03 — Encrypted memory reaches the operational composition root
+- `OperationalNORYXRuntime` now accepts and forwards `memory_store_path`, `memory_store_cipher` and `memory_store_key_id` into the base runtime, making the existing encrypted SQLite memory adapter selectable through the canonical operational runtime rather than only the base runtime.
+- Operational composition tests cover restart recovery, ciphertext-only persistence, execution-scoped retrieval and rejection of incomplete encryption configuration.
+- `core/secure_memory.py` now rejects derived MemoryItem records, noncanonical key IDs and malformed metadata; importance must be a finite exact numeric value in [0,1], and persisted JSON NaN/Infinity is rejected.
+- This is optional configuration, not a claim that every deployment has encryption enabled. The caller still supplies key custody; InMemoryKeyProvider remains test-only and does not provide production KMS/HSM custody.
+
+### Verification boundary
+- Changes in this section are not marked verified until all CI workflows complete on the exact new PR head. No merge or baseline modification is authorized by this work.
