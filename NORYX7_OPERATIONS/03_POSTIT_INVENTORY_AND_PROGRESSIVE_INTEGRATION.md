@@ -1241,3 +1241,9 @@ This pass traced the actual `Hypersynth.run()` allocation/execution path against
 - Added tampered-row regression tests that write a non-finite confidence value and duplicate `confidence` keys into SQLite; recovery rejects both.
 - Encrypted payload parsing remains authenticated by the existing cipher/AAD boundary; this change does not add cross-store atomic commit, KMS/HSM custody, or external key recovery.
 - W08 lease-time sampling is now post-policy-lock; CI status for the W03/W08 code and tests must be evaluated on the exact resulting PR head.
+
+### W03/W08 verification checkpoint (2026-12-07)
+
+- The code/test head `3b72b7bacacc0a20a78baa93bf887fc23c4293ec` completed NORYX7 Tests and Core Verification with `1144 passed, 17 subtests passed` in each workflow; JARVIS Python/Rust/Go, Runner Smoke, and Source Secrecy also passed.
+- Foundation Verification was cancelled while the PR head was being advanced by the documentation update. This is not recorded as a pass; a fresh run on the stable resulting PR head is required.
+- The duplicate-key rejection hook is applied to both the stored JSON envelope and decrypted state payload; non-finite constants are rejected in both paths.
