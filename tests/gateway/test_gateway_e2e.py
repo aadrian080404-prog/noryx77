@@ -142,7 +142,40 @@ def test_gateway_http_e2e():
 
         assert result["status"] == "completed"
         assert result["result"] == "NORYX7: hello from browser"
+        assert session["status"] == "session_issued"
+        assert session["identity_kind"] == "untrusted_client_label"
 
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_gateway_session_endpoint_does_not_coerce_non_string_identity_fields():
+    gateway = NoryxGateway(
+        runtime_adapter=RuntimeAdapter(FakeRuntime()),
+        bootstrap_token="bootstrap-test",
+        signing_secret="signing-test",
+    )
+    from http.server import ThreadingHTTPServer
+    server = ThreadingHTTPServer(("127.0.0.1", 0), gateway.handler_class())
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_port}"
+    try:
+        request = Request(
+            base + "/v1/session",
+            data=json.dumps({"bootstrap_token": "bootstrap-test", "client_id": 123}).encode(),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            urlopen(request)
+        except Exception as exc:
+            assert getattr(exc, "code", None) == 401
+            payload = json.loads(exc.read().decode())
+            assert payload["reason"] == "client_identity_required"
+        else:
+            raise AssertionError("numeric client label was coerced and accepted")
     finally:
         server.shutdown()
         server.server_close()
