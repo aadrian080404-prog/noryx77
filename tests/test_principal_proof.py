@@ -330,3 +330,13 @@ def test_sqlite_challenge_consumption_is_atomic_across_concurrent_authorities(tm
     for item in registries:
         item.close()
     registry.close()
+
+
+
+def test_durable_challenge_store_requires_durable_key_registry(tmp_path):
+    with pytest.raises(ValueError, match="durable_principal_registry_required"):
+        PrincipalProofAuthority(
+            PrincipalKeyRegistry(),
+            audience="noryx7-gateway",
+            sqlite_path=str(tmp_path / "challenge-only.sqlite3"),
+        )
