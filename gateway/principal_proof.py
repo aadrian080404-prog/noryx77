@@ -116,6 +116,10 @@ class PrincipalKeyRegistry:
                 if row[5]:
                     self._revoked.add((record.key_id, record.key_version))
 
+    @property
+    def durable(self) -> bool:
+        return self._db is not None and not self._closed
+
     def _ensure_open(self) -> None:
         if self._closed:
             raise RuntimeError("principal_key_registry_closed")
@@ -275,6 +279,8 @@ class PrincipalProofAuthority:
     ) -> None:
         if type(registry) is not PrincipalKeyRegistry:
             raise ValueError("principal_registry_required")
+        if sqlite_path is not None and not registry.durable:
+            raise ValueError("durable_principal_registry_required")
         self._registry = registry
         self._audience = _text(audience, "audience")
         if type(challenge_ttl_seconds) is not int or not 1 <= challenge_ttl_seconds <= 600:
