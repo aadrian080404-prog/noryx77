@@ -96,14 +96,17 @@ class PrincipalKeyRegistry:
         with self._lock:
             if identity in self._records:
                 raise ValueError("principal_key_version_already_registered")
-            if any(
-                existing.principal_id == record.principal_id
-                and existing.key_id == record.key_id
-                and version >= record.key_version
+            prior = [
+                (version, existing)
                 for (key_id, version), existing in self._records.items()
                 if key_id == record.key_id
-            ):
-                raise ValueError("principal_key_version_not_monotonic")
+            ]
+            if prior:
+                previous_version, previous_record = max(prior, key=lambda item: item[0])
+                if previous_record.principal_id != record.principal_id:
+                    raise ValueError("principal_key_binding_conflict")
+                if record.key_version <= previous_version:
+                    raise ValueError("principal_key_version_not_monotonic")
             self._records[identity] = record
 
     def revoke(self, key_id: str, key_version: int) -> None:
@@ -126,6 +129,20 @@ class PrincipalKeyRegistry:
             if record is None or identity in self._revoked:
                 raise PermissionError("principal_key_not_active")
             return record
+
+    def with_active_key(self, key_id: str, key_version: int, callback):
+        """Hold revocation stable during bounded signature verification."""
+        _text(key_id, "key_id")
+        if type(key_version) is not int or key_version <= 0:
+            raise ValueError("invalid_key_version")
+        if not callable(callback):
+            raise TypeError("callback_must_be_callable")
+        with self._lock:
+            identity = (key_id, key_version)
+            record = self._records.get(identity)
+            if record is None or identity in self._revoked:
+                raise PermissionError("principal_key_not_active")
+            return callback(record)
 
 
 class PrincipalProofAuthority:
@@ -247,16 +264,20 @@ class PrincipalProofAuthority:
             raise PermissionError("principal_challenge_unknown_or_replayed")
         if verified_at < challenge.issued_at or verified_at >= challenge.expires_at:
             raise PermissionError("principal_challenge_expired")
-        record = self._registry.get_active(challenge.key_id, challenge.key_version)
-        if record.principal_id != challenge.principal_id:
-            raise PermissionError("principal_key_binding_mismatch")
-        try:
-            Ed25519PublicKey.from_public_bytes(record.public_key).verify(
-                signature, challenge.statement,
+        def verify(record: PrincipalKeyRecord) -> AuthenticatedPrincipal:
+            if record.principal_id != challenge.principal_id:
+                raise PermissionError("principal_key_binding_mismatch")
+            try:
+                Ed25519PublicKey.from_public_bytes(record.public_key).verify(
+                    signature, challenge.statement,
+                )
+            except (InvalidSignature, ValueError, TypeError) as exc:
+                raise PermissionError("principal_proof_invalid") from exc
+            return AuthenticatedPrincipal(
+                record.principal_id, record.key_id, record.key_version,
+                challenge.challenge_id, challenge.audience, verified_at,
             )
-        except (InvalidSignature, ValueError, TypeError) as exc:
-            raise PermissionError("principal_proof_invalid") from exc
-        return AuthenticatedPrincipal(
-            record.principal_id, record.key_id, record.key_version,
-            challenge.challenge_id, challenge.audience, verified_at,
+
+        return self._registry.with_active_key(
+            challenge.key_id, challenge.key_version, verify,
         )
