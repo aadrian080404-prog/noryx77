@@ -42,6 +42,7 @@ class NORYXRuntime:
         state_journal_path: str | None = None,
         state_journal_cipher: AuthenticatedCipher | None = None,
         state_journal_key_id: str | None = None,
+        state_journal_require_encryption: bool = False,
         memory_store_path: str | None = None,
         memory_store_cipher: AuthenticatedCipher | None = None,
         memory_store_key_id: str | None = None,
@@ -86,6 +87,7 @@ class NORYXRuntime:
                 max_commits=self.limits.max_memory_items,
                 cipher=state_journal_cipher,
                 key_id=state_journal_key_id,
+                require_encryption=state_journal_require_encryption,
             )
             if state_journal_path else None
         )
