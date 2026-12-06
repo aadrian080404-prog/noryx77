@@ -1,4 +1,5 @@
 import unittest
+import math
 
 from .crypto import AuthenticatedCipher, InMemoryKeyProvider
 from .memory import MemoryItem
@@ -78,6 +79,40 @@ class EncryptedMemoryStoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.store.put(item, key_id="memory-key")
         self.assertEqual(len(self.store), 0)
+
+
+    def test_exact_memory_item_and_metadata_types_are_required(self):
+        class DerivedMemoryItem(MemoryItem):
+            pass
+
+        with self.assertRaisesRegex(ValueError, "memory_item_required"):
+            self.store.put(DerivedMemoryItem("derived", {"x": 1}), key_id="memory-key")
+        with self.assertRaisesRegex(ValueError, "invalid_memory_importance"):
+            self.store.put(MemoryItem("bool-importance", 1, importance=True), key_id="memory-key")
+        with self.assertRaisesRegex(ValueError, "invalid_memory_importance"):
+            self.store.put(MemoryItem("nan-importance", 1, importance=math.nan), key_id="memory-key")
+        self.assertEqual(len(self.store), 0)
+
+    def test_memory_key_id_subclasses_are_rejected_without_coercion(self):
+        class HostileString(str):
+            def strip(self, *args, **kwargs):
+                raise AssertionError("untrusted_string_method_called")
+
+        with self.assertRaisesRegex(ValueError, "memory_key_id_required"):
+            self.store.put(MemoryItem("hostile-key", 1), key_id=HostileString("memory-key"))
+        with self.assertRaisesRegex(ValueError, "invalid_default_memory_key_id"):
+            EncryptedMemoryStore(
+                AuthenticatedCipher(InMemoryKeyProvider({"memory-key": b"m" * 32})),
+                key_id=HostileString("memory-key"),
+            )
+        self.assertEqual(len(self.store), 0)
+
+    def test_persisted_non_finite_json_numbers_are_rejected(self):
+        with self.assertRaisesRegex(ValueError, "invalid_persisted_memory"):
+            EncryptedMemoryStore._deserialize(
+                "memory-id",
+                b'{"schema_version":1,"memory_id":"memory-id","content":{"n":NaN},"kind":"working","source":"","importance":0.0,"execution_id":""}',
+            )
 
     def test_capacity_is_enforced(self):
         self.store.put(MemoryItem("m1", 1), key_id="memory-key")
