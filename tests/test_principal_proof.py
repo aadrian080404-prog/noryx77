@@ -25,20 +25,21 @@ def setup_authority(*, ttl=120, capacity=10):
     return private, registry, authority
 
 
-def issue(authority, *, now=1000, body=b'{"input":"hello"}'):
+def issue(authority, *, body=b'{"input":"hello"}'):
     return authority.issue_challenge(
         key_id="device-key-1", key_version=1, method="POST",
         target="/v1/session", body=body, session_client_id="browser-label",
-        now=now,
     )
 
 
-def test_ed25519_proof_returns_authority_derived_principal_claims():
+def test_ed25519_proof_returns_authority_derived_principal_claims(monkeypatch):
+    monkeypatch.setattr("gateway.principal_proof.time.time", lambda: 1000)
     private, _, authority = setup_authority()
     challenge = issue(authority)
+    monkeypatch.setattr("gateway.principal_proof.time.time", lambda: 1001)
     claims = authority.verify_and_consume(
         challenge_id=challenge.challenge_id,
-        signature=private.sign(challenge.statement), now=1001,
+        signature=private.sign(challenge.statement),
     )
     assert claims.principal_id == "principal:alice"
     assert claims.key_id == "device-key-1"
@@ -59,25 +60,29 @@ def test_challenge_binds_request_body_method_target_audience_and_client_label():
     assert b'"session_client_id":"browser-label"' in challenge.statement
 
 
-def test_challenge_is_single_use_even_after_success():
+def test_challenge_is_single_use_even_after_success(monkeypatch):
+    monkeypatch.setattr("gateway.principal_proof.time.time", lambda: 1000)
     private, _, authority = setup_authority()
     challenge = issue(authority)
     signature = private.sign(challenge.statement)
+    monkeypatch.setattr("gateway.principal_proof.time.time", lambda: 1001)
     authority.verify_and_consume(
-        challenge_id=challenge.challenge_id, signature=signature, now=1001,
+        challenge_id=challenge.challenge_id, signature=signature,
     )
     with pytest.raises(PermissionError, match="unknown_or_replayed"):
         authority.verify_and_consume(
-            challenge_id=challenge.challenge_id, signature=signature, now=1001,
+            challenge_id=challenge.challenge_id, signature=signature,
         )
 
 
-def test_invalid_signature_consumes_challenge_and_cannot_be_retried():
+def test_invalid_signature_consumes_challenge_and_cannot_be_retried(monkeypatch):
+    monkeypatch.setattr("gateway.principal_proof.time.time", lambda: 1000)
     _, _, authority = setup_authority()
     challenge = issue(authority)
+    monkeypatch.setattr("gateway.principal_proof.time.time", lambda: 1001)
     with pytest.raises(PermissionError, match="principal_proof_invalid"):
         authority.verify_and_consume(
-            challenge_id=challenge.challenge_id, signature=b"x" * 64, now=1001,
+            challenge_id=challenge.challenge_id, signature=b"x" * 64,
         )
     with pytest.raises(PermissionError, match="unknown_or_replayed"):
         authority.verify_and_consume(
@@ -85,24 +90,27 @@ def test_invalid_signature_consumes_challenge_and_cannot_be_retried():
         )
 
 
-def test_expired_challenge_is_rejected():
+def test_expired_challenge_is_rejected(monkeypatch):
+    monkeypatch.setattr("gateway.principal_proof.time.time", lambda: 1000)
     private, _, authority = setup_authority(ttl=5)
-    challenge = issue(authority, now=1000)
+    challenge = issue(authority)
+    monkeypatch.setattr("gateway.principal_proof.time.time", lambda: 1005)
     with pytest.raises(PermissionError, match="principal_challenge_expired"):
         authority.verify_and_consume(
             challenge_id=challenge.challenge_id,
-            signature=private.sign(challenge.statement), now=1005,
+            signature=private.sign(challenge.statement),
         )
 
 
-def test_revoked_key_cannot_complete_existing_challenge():
+def test_revoked_key_cannot_complete_existing_challenge(monkeypatch):
+    monkeypatch.setattr("gateway.principal_proof.time.time", lambda: 1000)
     private, registry, authority = setup_authority()
     challenge = issue(authority)
     registry.revoke("device-key-1", 1)
     with pytest.raises(PermissionError, match="principal_key_not_active"):
         authority.verify_and_consume(
             challenge_id=challenge.challenge_id,
-            signature=private.sign(challenge.statement), now=1001,
+            signature=private.sign(challenge.statement),
         )
 
 
@@ -113,7 +121,8 @@ def test_unknown_or_revoked_key_cannot_receive_challenge():
         issue(authority)
 
 
-def test_challenge_capacity_fails_closed():
+def test_challenge_capacity_fails_closed(monkeypatch):
+    monkeypatch.setattr("gateway.principal_proof.time.time", lambda: 1000)
     _, _, authority = setup_authority(capacity=1)
     issue(authority)
     with pytest.raises(PermissionError, match="capacity_exceeded"):
