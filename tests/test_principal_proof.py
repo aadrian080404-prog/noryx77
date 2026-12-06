@@ -298,12 +298,12 @@ def test_sqlite_challenge_consumption_is_atomic_across_concurrent_authorities(tm
     registry.register(PrincipalKeyRecord(
         "principal:alice", "device-key-1", 1, public, "admin-enrollment-1",
     ))
+    registries = [PrincipalKeyRegistry(sqlite_path=path) for _ in range(2)]
     authorities = [
         PrincipalProofAuthority(
-            PrincipalKeyRegistry(sqlite_path=path), audience="noryx7-gateway",
-            sqlite_path=path,
+            item, audience="noryx7-gateway", sqlite_path=path,
         )
-        for _ in range(2)
+        for item in registries
     ]
     challenge = issue(authorities[0])
     monkeypatch.setattr("gateway.principal_proof.time.time", lambda: 1001)
@@ -327,5 +327,6 @@ def test_sqlite_challenge_consumption_is_atomic_across_concurrent_authorities(tm
 
     for authority in authorities:
         authority.close()
-        authority._registry.close()
+    for item in registries:
+        item.close()
     registry.close()
