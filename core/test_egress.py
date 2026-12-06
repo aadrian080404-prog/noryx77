@@ -222,3 +222,23 @@ def test_egress_rejects_integer_subclass_clock_value():
     policy.allow("agent", "example.com", 443)
     policy.open_network_lease("lease", expires_at=20)
     assert policy.authorize(EgressRequest("agent", "example.com", 443)) is False
+
+def test_egress_lease_expiry_is_checked_after_policy_lock_wait():
+    now = [10]
+
+    class AdvancingLock:
+        def __enter__(self):
+            now[0] = 20
+            return self
+
+        def __exit__(self, exc_type, exc, traceback):
+            return False
+
+    policy = EgressPolicy(clock=lambda: now[0])
+    policy.allow("agent", "example.com", 443)
+    policy.open_network_lease("lease", expires_at=20)
+    # Model contention: acquiring the authorization lock consumes the
+    # remaining lease lifetime. The decision must use post-acquisition time.
+    policy._lock = AdvancingLock()
+    assert policy.authorize(EgressRequest("agent", "example.com", 443)) is False
+
