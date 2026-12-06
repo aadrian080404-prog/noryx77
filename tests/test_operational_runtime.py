@@ -106,3 +106,15 @@ def test_operational_runtime_can_require_durable_skill_qualification_before_disp
     assert result["reason"] == "agent_skill_not_qualified"
     runtime.close()
     qualifications.close()
+
+
+
+def test_operational_runtime_requires_encrypted_state_journal_by_default(tmp_path):
+    import pytest
+
+    fabric = ModelFabric([FakeOperationalModel()], runtime_id="operational-strict-journal")
+    with pytest.raises(ValueError, match="state_journal_encryption_required"):
+        OperationalNORYXRuntime(
+            model_fabric=fabric,
+            state_journal_path=str(tmp_path / "plaintext-must-not-open.db"),
+        )
