@@ -374,3 +374,42 @@ def test_sqlite_challenge_rejects_tampered_signed_metadata(tmp_path, monkeypatch
         )
     authority.close()
     registry.close()
+
+def test_challenge_expiry_is_checked_after_key_authority_lock(tmp_path, monkeypatch):
+    now = {"value": 1000}
+    monkeypatch.setattr("gateway.principal_proof.time.time", lambda: now["value"])
+    path = str(tmp_path / "principal-expiry-lock.sqlite3")
+    private = Ed25519PrivateKey.generate()
+    public = private.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    registry = PrincipalKeyRegistry(sqlite_path=path)
+    registry.register(PrincipalKeyRecord(
+        "principal:alice", "device-key-1", 1, public, "admin-enrollment-1",
+    ))
+    authority = PrincipalProofAuthority(
+        registry, audience="noryx7-gateway", challenge_ttl_seconds=10,
+        sqlite_path=path,
+    )
+    challenge = issue(authority)
+    original_with_active_key = registry.with_active_key
+
+    def delayed_authority_acquisition(key_id, key_version, callback):
+        # Model time spent waiting for the key authority's SQLite write lock.
+        now["value"] = challenge.expires_at
+        return original_with_active_key(key_id, key_version, callback)
+
+    monkeypatch.setattr(registry, "with_active_key", delayed_authority_acquisition)
+    with pytest.raises(PermissionError, match="principal_challenge_expired"):
+        authority.verify_and_consume(
+            challenge_id=challenge.challenge_id,
+            signature=private.sign(challenge.statement),
+        )
+    with pytest.raises(PermissionError, match="unknown_or_replayed"):
+        authority.verify_and_consume(
+            challenge_id=challenge.challenge_id,
+            signature=private.sign(challenge.statement),
+        )
+    authority.close()
+    registry.close()
+
