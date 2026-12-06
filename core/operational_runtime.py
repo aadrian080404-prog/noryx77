@@ -12,7 +12,7 @@ class OperationalNORYXRuntime(NORYXRuntime):
 
     REQUIRED_AGENT_IDS = frozenset({"noryx7-llm", "noryx7-secondary"})
 
-    def __init__(self, limits=None, *, state_journal_path=None, state_journal_cipher=None, state_journal_key_id=None, model_fabric=None, qualification_registry: SkillQualificationRegistry | None = None):
+    def __init__(self, limits=None, *, state_journal_path=None, state_journal_cipher=None, state_journal_key_id=None, state_journal_require_encryption: bool = True, model_fabric=None, qualification_registry: SkillQualificationRegistry | None = None):
         if model_fabric is None:
             raise ValueError("model_fabric_required_for_operational_agents")
         if qualification_registry is not None and not isinstance(qualification_registry, SkillQualificationRegistry):
@@ -22,6 +22,7 @@ class OperationalNORYXRuntime(NORYXRuntime):
             state_journal_path=state_journal_path,
             state_journal_cipher=state_journal_cipher,
             state_journal_key_id=state_journal_key_id,
+            state_journal_require_encryption=state_journal_require_encryption,
             model_fabric=model_fabric,
         )
         self.agent_runtime = AgentRuntime(self.router, self.identity_registry)
