@@ -131,8 +131,9 @@ This design is complete only when implementation, negative tests, positive tests
 - Verification consumes the challenge before signature verification, rejects replay/expiry/revocation, and holds the key-registry lock during bounded Ed25519 verification so revocation cannot race the proof check.
 - Challenge times use the server clock; callers cannot supply or override issue/verification timestamps. Pending challenge state is bounded.
 - Added focused tests for positive Ed25519 proof, request binding, replay, invalid-signature consumption, expiry, revocation, capacity, exact body types and key ownership/version rules.
-- **This remains an isolated in-memory prototype.** Enrollment is an authority-controlled registry operation, not a public self-enrollment endpoint. Registry/challenge state is process-local and lost on restart; it is not safe for multi-process production deployment. It is not connected to /v1/session, /v1/execute, SessionAuthority or WorkerExecutionEnvelope, and does not issue gateway sessions or production principal claims.
-- W01 remains OPEN pending durable/shared transactional enrollment and challenge stores, authenticated enrollment governance, gateway route integration, request-proof verification and exact-head CI. W02 remains OPEN; no principal ID is yet propagated into the live worker envelope.
+- The initial implementation was in-memory; subsequent work added optional SQLite-backed key and challenge stores with transactional registration/revocation, durable challenge retention, capacity enforcement and cross-instance single-use consumption. Durable challenge storage requires a durable key registry. These are local SQLite persistence primitives, not distributed consensus or external key custody.
+- Enrollment remains an authority-controlled server-side operation, not a public self-enrollment endpoint. The proof primitive is not connected to /v1/session, /v1/execute, SessionAuthority or WorkerExecutionEnvelope and does not issue gateway sessions or production principal claims.
+- W01 remains OPEN pending authenticated enrollment governance, HTTP challenge/proof route integration, principal-backed session issuance, per-request proof and exact-head end-to-end CI. W02 remains OPEN; no principal ID is yet propagated into the live worker envelope.
 
 
 ## Durable local storage update — 2026-12-06
