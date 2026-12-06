@@ -25,6 +25,15 @@ def _reject_nonfinite_json_constant(value: str):
     raise ValueError("non_finite_json_constant")
 
 
+def _reject_duplicate_json_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate_json_object_key")
+        result[key] = value
+    return result
+
+
 class StateJournal:
     """Append-only durable commit journal with replay and tamper checks."""
 
@@ -122,7 +131,7 @@ class StateJournal:
         sequence: int, principal_id: str, fingerprint: str, state_json: str,
     ) -> NORYXState:
         try:
-            payload = json.loads(state_json, parse_constant=_reject_nonfinite_json_constant)
+            payload = json.loads(state_json, parse_constant=_reject_nonfinite_json_constant, object_pairs_hook=_reject_duplicate_json_object)
         except (TypeError, ValueError, json.JSONDecodeError) as exc:
             raise RuntimeError("invalid_state_journal_payload") from exc
         if isinstance(payload, dict) and payload.get("__noryx7_encrypted__") is True:
@@ -144,7 +153,11 @@ class StateJournal:
                 )
                 if envelope.aad != expected_aad:
                     raise RuntimeError("state_journal_identity_binding_failed")
-                payload = json.loads(self._cipher.decrypt(envelope).decode("utf-8"))
+                payload = json.loads(
+                    self._cipher.decrypt(envelope).decode("utf-8"),
+                    parse_constant=_reject_nonfinite_json_constant,
+                    object_pairs_hook=_reject_duplicate_json_object,
+                )
             except RuntimeError:
                 raise
             except Exception as exc:
