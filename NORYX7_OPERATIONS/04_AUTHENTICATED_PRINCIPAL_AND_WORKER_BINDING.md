@@ -153,3 +153,7 @@ This closes the earlier process-memory-only limitation for local persistence, bu
 The proof verifier now reconstructs the domain-separated signed statement from every consumed challenge record and compares it byte-for-byte with the persisted statement before validating the signature. A modified SQLite field cannot silently alter the audience or principal/key/request bindings while retaining an old signature. Integrity failure consumes the challenge, preserving one-shot semantics. A SQLite tampering regression test covers the audience field.
 
 This protects consistency between stored columns and the signed statement; it does not make the local SQLite database a trusted remote authority, provide authenticated enrollment, or integrate proof into gateway session issuance.
+
+## 11. Challenge lifetime under authority contention (2026-12-06)
+
+Challenge expiry is evaluated only after the key registry's active-key authority has been acquired. The timestamp is sampled inside the bounded verification callback, so waiting for a SQLite write lock or revocation serialization cannot extend the challenge's valid lifetime. The challenge remains consumed if it expires during that wait. This hardens the proof primitive only; gateway session issuance and live worker principal propagation remain unimplemented.
