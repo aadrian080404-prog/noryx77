@@ -21,6 +21,10 @@ from .crypto import AuthenticatedCipher, EncryptedEnvelope
 from .canonical_digest import canonical_json_bytes
 
 
+def _reject_nonfinite_json_constant(value: str):
+    raise ValueError("non_finite_json_constant")
+
+
 class StateJournal:
     """Append-only durable commit journal with replay and tamper checks."""
 
@@ -118,8 +122,8 @@ class StateJournal:
         sequence: int, principal_id: str, fingerprint: str, state_json: str,
     ) -> NORYXState:
         try:
-            payload = json.loads(state_json)
-        except (TypeError, json.JSONDecodeError) as exc:
+            payload = json.loads(state_json, parse_constant=_reject_nonfinite_json_constant)
+        except (TypeError, ValueError, json.JSONDecodeError) as exc:
             raise RuntimeError("invalid_state_journal_payload") from exc
         if isinstance(payload, dict) and payload.get("__noryx7_encrypted__") is True:
             if self._cipher is None:
