@@ -1247,3 +1247,11 @@ This pass traced the actual `Hypersynth.run()` allocation/execution path against
 - The code/test head `3b72b7bacacc0a20a78baa93bf887fc23c4293ec` completed NORYX7 Tests and Core Verification with `1144 passed, 17 subtests passed` in each workflow; JARVIS Python/Rust/Go, Runner Smoke, and Source Secrecy also passed.
 - Foundation Verification was cancelled while the PR head was being advanced by the documentation update. This is not recorded as a pass; a fresh run on the stable resulting PR head is required.
 - The duplicate-key rejection hook is applied to both the stored JSON envelope and decrypted state payload; non-finite constants are rejected in both paths.
+
+## 39. W07 — FINCH input admission and atomic graph updates (2026-12-07)
+
+- FINCH analysis entry points now require bounded exact `tuple`/`list` batches containing exact `Observation` records; keyword and graph-edge collections are also constrained to exact built-in sequences.
+- `EventGraph.add()` validates every related node before mutating observations or edges, preventing partial graph updates when a later edge is malformed.
+- Repaired the FINCH test module structure so the pre-existing hostile-input and derived-record tests are actually collected by pytest; added regressions for iterator inputs, derived observations, malformed batches, and no-partial-mutation behavior.
+- These are input-integrity and deterministic-state improvements only. FINCH forecasts remain heuristic severity aggregates, explicitly uncalibrated and not probabilities; trusted holdout provenance and statistical calibration remain open.
+- CI for the new W07 commits is pending on the resulting exact branch head.
