@@ -62,3 +62,61 @@ def test_key_lifecycle_register_requires_positive_exact_integer_version(version)
     lifecycle = KeyLifecycle()
     with pytest.raises(ValueError, match="invalid_key_version"):
         lifecycle.register("prod", version=version)
+
+
+
+def test_sqlite_key_lifecycle_persists_rotation_history_across_restart(tmp_path):
+    path = str(tmp_path / "key-lifecycle.sqlite3")
+    first = KeyLifecycle(sqlite_path=path)
+    first.register("storage")
+    rotated = first.rotate("storage")
+    assert rotated.version == 2
+    first.close()
+
+    reopened = KeyLifecycle(sqlite_path=path)
+    assert reopened.require_active("storage") == rotated
+    assert reopened.get_version("storage", 1).state is KeyState.RETIRING
+    assert reopened.get_version("storage", 2).state is KeyState.ACTIVE
+    assert len(reopened.history()) == 2
+    reopened.close()
+
+
+def test_sqlite_key_lifecycle_revocation_is_visible_across_instances(tmp_path):
+    path = str(tmp_path / "key-lifecycle.sqlite3")
+    first = KeyLifecycle(sqlite_path=path)
+    first.register("journal")
+    second = KeyLifecycle(sqlite_path=path)
+    revoked = second.revoke("journal")
+    assert revoked.state is KeyState.REVOKED
+    with pytest.raises(PermissionError, match="key_not_active"):
+        first.require_active("journal")
+    assert first.snapshot()[0].state is KeyState.REVOKED
+    first.close()
+    second.close()
+
+
+def test_sqlite_key_lifecycle_serializes_concurrent_rotation(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    path = str(tmp_path / "key-lifecycle.sqlite3")
+    first = KeyLifecycle(sqlite_path=path)
+    first.register("provider")
+    second = KeyLifecycle(sqlite_path=path)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        records = list(pool.map(lambda lifecycle: lifecycle.rotate("provider"), (first, second)))
+
+    assert sorted(record.version for record in records) == [2, 3]
+    assert first.require_active("provider").version == 3
+    assert [record.version for record in first.history()] == [1, 2, 3]
+    first.close()
+    second.close()
+
+
+def test_key_lifecycle_rejects_non_durable_or_closed_registry(tmp_path):
+    with pytest.raises(ValueError, match="durable_key_lifecycle_path_required"):
+        KeyLifecycle(sqlite_path=":memory:")
+    lifecycle = KeyLifecycle(sqlite_path=str(tmp_path / "closed.sqlite3"))
+    lifecycle.close()
+    with pytest.raises(RuntimeError, match="key_lifecycle_closed"):
+        lifecycle.snapshot()
