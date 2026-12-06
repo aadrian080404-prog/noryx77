@@ -38,7 +38,7 @@ class NoryxGateway:
 
     def create_session(self, *, bootstrap_token: str, client_id: str) -> dict:
         token = self.auth.issue(bootstrap_token, client_id)
-        return {"status": "authenticated", "client_id": client_id, "session_token": token}
+        return {"status": "session_issued", "client_id": client_id, "identity_kind": "untrusted_client_label", "session_token": token}
 
     def execute(self, *, session_token: str, text: str, execution_id: str | None = None) -> dict:
         identity = self.auth.verify(session_token)
@@ -89,8 +89,8 @@ class NoryxGateway:
                     body = self._body()
                     if self.path == "/v1/session":
                         result = gateway.create_session(
-                            bootstrap_token=str(body.get("bootstrap_token", "")),
-                            client_id=str(body.get("client_id", "")),
+                            bootstrap_token=body.get("bootstrap_token", ""),
+                            client_id=body.get("client_id", ""),
                         )
                         self._json(200, result)
                         return
