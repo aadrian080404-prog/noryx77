@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives import serialization
@@ -281,4 +283,49 @@ def test_sqlite_authority_enforces_challenge_capacity_across_instances(tmp_path,
         issue(second)
     first.close()
     second.close()
+    registry.close()
+
+
+
+def test_sqlite_challenge_consumption_is_atomic_across_concurrent_authorities(tmp_path, monkeypatch):
+    monkeypatch.setattr("gateway.principal_proof.time.time", lambda: 1000)
+    path = str(tmp_path / "principal-authority.sqlite3")
+    private = Ed25519PrivateKey.generate()
+    public = private.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    registry = PrincipalKeyRegistry(sqlite_path=path)
+    registry.register(PrincipalKeyRecord(
+        "principal:alice", "device-key-1", 1, public, "admin-enrollment-1",
+    ))
+    authorities = [
+        PrincipalProofAuthority(
+            PrincipalKeyRegistry(sqlite_path=path), audience="noryx7-gateway",
+            sqlite_path=path,
+        )
+        for _ in range(2)
+    ]
+    challenge = issue(authorities[0])
+    monkeypatch.setattr("gateway.principal_proof.time.time", lambda: 1001)
+
+    def consume(authority):
+        try:
+            return authority.verify_and_consume(
+                challenge_id=challenge.challenge_id,
+                signature=private.sign(challenge.statement),
+            )
+        except PermissionError as exc:
+            return str(exc)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(consume, authorities))
+    successes = [item for item in results if not isinstance(item, str)]
+    failures = [item for item in results if isinstance(item, str)]
+    assert len(successes) == 1
+    assert len(failures) == 1
+    assert failures[0] == "principal_challenge_unknown_or_replayed"
+
+    for authority in authorities:
+        authority.close()
+        authority._registry.close()
     registry.close()
