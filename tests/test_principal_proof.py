@@ -86,7 +86,7 @@ def test_invalid_signature_consumes_challenge_and_cannot_be_retried(monkeypatch)
         )
     with pytest.raises(PermissionError, match="unknown_or_replayed"):
         authority.verify_and_consume(
-            challenge_id=challenge.challenge_id, signature=b"x" * 64, now=1001,
+            challenge_id=challenge.challenge_id, signature=b"x" * 64,
         )
 
 
@@ -161,3 +161,15 @@ def test_registry_rejects_noncanonical_configuration():
         PrincipalProofAuthority(object(), audience="noryx7-gateway")
     with pytest.raises(ValueError, match="invalid_challenge_ttl"):
         PrincipalProofAuthority(registry, audience="noryx7-gateway", challenge_ttl_seconds=True)
+
+def test_registry_requires_monotonic_versions_for_same_key_id():
+    private = Ed25519PrivateKey.generate()
+    public = private.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    registry = PrincipalKeyRegistry()
+    registry.register(PrincipalKeyRecord("principal:alice", "device-key", 1, public, "admin"))
+    with pytest.raises(ValueError, match="principal_key_version_not_monotonic"):
+        registry.register(PrincipalKeyRecord("principal:alice", "device-key", 1, public, "admin"))
+    with pytest.raises(ValueError, match="principal_key_binding_conflict"):
+        registry.register(PrincipalKeyRecord("principal:bob", "device-key", 2, public, "admin"))
