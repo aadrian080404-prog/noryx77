@@ -4,6 +4,7 @@ import pytest
 
 from core.state import NORYXState, StateStore
 from core.state_journal import StateJournal
+from core.runtime import NORYXRuntime
 from core.crypto import AuthenticatedCipher, InMemoryKeyProvider
 
 
@@ -280,3 +281,9 @@ def test_state_journal_can_require_encryption_fail_closed(tmp_path):
 def test_state_journal_encryption_policy_requires_exact_boolean(tmp_path, value):
     with pytest.raises(ValueError, match="invalid_state_journal_encryption_policy"):
         StateJournal(str(tmp_path / "strict-policy.db"), require_encryption=value)
+
+
+
+def test_runtime_rejects_noncanonical_state_journal_encryption_policy():
+    with pytest.raises(ValueError, match="invalid_state_journal_encryption_policy"):
+        NORYXRuntime(state_journal_require_encryption=1)
