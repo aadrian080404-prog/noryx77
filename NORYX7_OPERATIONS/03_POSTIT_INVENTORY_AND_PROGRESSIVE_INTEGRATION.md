@@ -1156,3 +1156,48 @@ This pass traced the actual `Hypersynth.run()` allocation/execution path against
 - The prototype must not be used as a live authorization authority until durable transactional storage, authenticated enrollment, gateway integration, request binding at the actual HTTP boundary and end-to-end negative tests are complete.
 - Code commit: 123e4afc97010398d79aaef41f6ec56b5355a77e; test commit: 04538bf966b0965a12b04c5007e0d54159bf8ec7; revocation-race/server-clock hardening: 05026dba54c2e00492ba733d4997a4329602a91c, 776d0c917562f38aacd28af7c3960ed9c1d2d078; test corrections: 89ebc76c981e5f68b5ad0025d740d60531fa2278, 5e8d38f4b73445e5a6a45228917ec50c632ffa2a.
 - Exact-head CI is pending; this workstream is not marked VERIFIED_CURRENT.
+
+
+
+## 34. 2026-12-06 — durable local authority, strict state journaling and key lifecycle
+
+### W01 — principal proof persistence (code head `744d4eb404a77336f6b9f89edfe0408501230a36`)
+- `PrincipalKeyRegistry` now supports optional SQLite persistence for public-key enrollment records and monotonic revocation state, using WAL and `synchronous=FULL`.
+- `PrincipalProofAuthority` now supports an optional SQLite challenge store. Challenge issuance prunes expired records and enforces the pending-capacity limit inside one write transaction. Verification atomically removes a known challenge before checking signature type, length, expiry or cryptographic validity.
+- SQLite transactions serialize challenge consumption and registry revocation across separate process-local objects. A durable challenge store rejects an in-memory key registry; both sides must be configured for persistence.
+- Regression tests cover restart recovery, cross-instance revocation, shared challenge capacity, concurrent one-shot consumption and rejection of a durable challenge store paired with an in-memory registry.
+- **Still not a live authentication authority:** no authenticated enrollment governance or administrative route, no HTTP challenge/proof endpoint, no principal-backed SessionAuthority issuance, no per-request proof middleware, and no W02 principal propagation. The SQLite stores are local durability primitives, not distributed consensus or external key custody.
+
+### W03 / W09 — durable state and key lifecycle
+- `StateJournal` now accepts an exact-boolean `require_encryption` policy. When enabled, it rejects a missing cipher or key ID before opening the journal.
+- `NORYXRuntime` exposes the policy and validates its type. `OperationalNORYXRuntime` defaults it to enabled whenever a persistent state-journal path is configured. The lower-level journal and generic runtime retain an explicit compatibility mode; plaintext compatibility is therefore not globally removed.
+- `KeyLifecycle` now supports optional SQLite-backed lifecycle metadata with transactional registration, rotation, retirement and revocation. Current-version and historical queries read the database, so revocation and rotation are visible across instances. Raw key material remains outside this component.
+- Regression tests cover strict encryption configuration, operational-runtime default denial of plaintext journals, key-lifecycle restart, cross-instance revocation and concurrent serialized rotation.
+- These changes improve local durability and fail-closed configuration; they do not supply KMS/HSM, protected key custody, OS-level filesystem controls or distributed key authority.
+
+### Exact-head verification snapshot
+- Code head `744d4eb404a77336f6b9f89edfe0408501230a36`: NORYX7 tests **1,134 passed, 17 subtests passed**; Core Verification, JARVIS Polyglot, Runner Smoke and Source Secrecy succeeded.
+- Foundation Verification remained pending with no jobs returned at the snapshot. Its success is not claimed. A later documentation/workflow-only head must receive its own exact-head checks before being marked VERIFIED_CURRENT.
+- PR #213 remains open, draft and unmerged. Its base is `main` at `7d900bc75843ea968aa5886d251dbfac83a5d93c`; compare at this snapshot was 408 commits ahead and zero behind. The frozen architecture baseline remains untouched.
+
+### W01–W12 status and dependency gates after this cycle
+- **W01:** durable local registry/challenge persistence implemented; authenticated enrollment, gateway proof routes and principal session issuance remain open.
+- **W02:** complete worker-envelope validator exists but is not yet invoked by the canonical HYPERSYNTH dispatch loop. Do not synthesize principal identity from `session_client_id`, `agent_id` or caller metadata.
+- **W03:** operational persistent state journals now default to encryption-required; generic compatibility mode and cross-store atomic commit/recovery remain open.
+- **W04:** bounded recovery admission exists, but canonical HYPERSYNTH plan execution remains sequential. The separate coordinator is compute-only and is not the canonical worker pipeline.
+- **W05:** provider ledger and stable operation IDs exist, but ledger enforcement is not universal; provider-specific reconciliation and signed receipts remain open. Unknown outcomes must not be blindly retried.
+- **W06:** verification remains structural at the current output boundary; independent semantic verification and reproducible proof remain open.
+- **W07:** FINCH calibration has a holdout gate, but independently sourced trusted holdout data and real-world calibration evidence remain open.
+- **W08:** application-level egress rules/leases exist; OS firewall, DNS/IP pinning, redirect/socket enforcement and physical radio control remain open.
+- **W09:** local key-lifecycle metadata is now SQLite-persistent; external KMS/HSM, protected custody, rotation/recovery integration remain open.
+- **W10:** skill qualification and approval callback gates exist; independently signed reviewer attestations and federated authority remain open.
+- **W11:** fixed-epoch quorum checks and durable vote journaling exist; distributed consensus, transport, membership lifecycle and replicated state remain open.
+- **W12:** financial operation ledger primitives exist; provider-signed receipts, settlement/finality and complete double-entry reconciliation remain open.
+
+### Dependency-aware execution order
+- W01 enrollment authority → W02 mandatory per-step envelope → W04 canonical controlled concurrency.
+- W03 durable commit/recovery + W09 key custody + W05 provider ledger/reconciliation → W12 signed financial receipt and settlement.
+- W06 independent verification gates admission/commit; W07 requires a separate trusted holdout pipeline.
+- W08 requires OS/network enforcement beyond the current Python adapter.
+- W10 signed qualification authority and W11 distributed membership/consensus remain independent trust-plane gates.
+- Analysis, documentation and tests may proceed concurrently; execution paths must not bypass their owning authority boundaries.
