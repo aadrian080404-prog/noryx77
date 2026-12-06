@@ -90,7 +90,7 @@ class EncryptedMemoryStore:
                 plaintext.decode("utf-8"),
                 parse_constant=lambda _value: (_ for _ in ()).throw(ValueError("non_finite_json_number")),
             )
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        except (UnicodeDecodeError, ValueError) as exc:
             raise ValueError("invalid_persisted_memory") from exc
         if type(payload) is not dict or type(payload.get("schema_version")) is not int or payload.get("schema_version") != SCHEMA_VERSION:
             raise ValueError("invalid_persisted_memory_schema")
