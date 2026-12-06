@@ -457,6 +457,22 @@ class PrincipalProofAuthority:
                     raise
         if challenge is None:
             raise PermissionError("principal_challenge_unknown_or_replayed")
+        expected_statement = self._statement(
+            challenge_id=challenge.challenge_id,
+            nonce=challenge.nonce,
+            principal_id=challenge.principal_id,
+            key_id=challenge.key_id,
+            key_version=challenge.key_version,
+            session_client_id=challenge.session_client_id,
+            audience=challenge.audience,
+            method=challenge.method,
+            target=challenge.target,
+            body_sha256=challenge.body_sha256,
+            issued_at=challenge.issued_at,
+            expires_at=challenge.expires_at,
+        )
+        if type(challenge.statement) is not bytes or challenge.statement != expected_statement:
+            raise PermissionError("principal_challenge_record_integrity_failure")
         if type(signature) is not bytes or len(signature) != _SIGNATURE_SIZE:
             raise PermissionError("principal_proof_invalid")
         if verified_at < challenge.issued_at or verified_at >= challenge.expires_at:
