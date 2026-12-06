@@ -145,3 +145,10 @@ The isolated proof primitive now has optional SQLite-backed stores:
 - Tests cover restart, cross-instance revocation, cross-instance capacity and concurrent one-shot challenge consumption.
 
 This closes the earlier process-memory-only limitation for local persistence, but does **not** close W01. Enrollment is still a trusted server-side operation; no authenticated enrollment workflow, HTTP challenge/proof routes, principal-backed gateway session issuance or per-request proof middleware is wired. The primitive remains disabled from the live session/execute path and is not a distributed authority or KMS/HSM.
+
+
+## 10. Durable challenge-record integrity — 2026-12-06
+
+The proof verifier now reconstructs the domain-separated signed statement from every consumed challenge record and compares it byte-for-byte with the persisted statement before validating the signature. A modified SQLite field cannot silently alter the audience or principal/key/request bindings while retaining an old signature. Integrity failure consumes the challenge, preserving one-shot semantics. A SQLite tampering regression test covers the audience field.
+
+This protects consistency between stored columns and the signed statement; it does not make the local SQLite database a trusted remote authority, provide authenticated enrollment, or integrate proof into gateway session issuance.
