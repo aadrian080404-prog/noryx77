@@ -1226,3 +1226,10 @@ This pass traced the actual `Hypersynth.run()` allocation/execution path against
 - Added a regression test that advances the server clock to challenge expiry while simulating authority-lock acquisition; proof verification must fail as expired and the consumed challenge cannot be replayed.
 - This is a narrow W01 timing-boundary correction. It does not connect principal proof to `/v1/session` or `/v1/execute`, does not establish enrollment governance, and does not complete the W02 worker-envelope binding.
 - CI completed successfully on exact HEAD `debe2438018ffd103b48a7b92f127d562f0cefc8`: NORYX7 Tests and Core Verification each report `1141 passed, 17 subtests passed`; JARVIS Python/Rust/Go, Runner Smoke, Source Secrecy and Foundation Verification all succeeded (Foundation run `47706284648`).
+
+## 37. W08 — egress lease expiry after policy-lock wait (2026-12-06)
+
+- `EgressPolicy.authorize()` now samples its clock only after acquiring the policy lock, so time spent waiting for local policy serialization cannot preserve a stale pre-lock lease timestamp.
+- Added a regression test with a lock-acquisition delay that advances the clock to the exact expiry boundary; authorization must fail.
+- This is an application-policy timing correction only. It does not install an OS firewall, pin DNS answers, or enforce redirects/socket/radio controls.
+- CI for this change is pending until all workflows finish on the exact resulting PR head.
