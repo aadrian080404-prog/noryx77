@@ -122,3 +122,14 @@ This design is complete only when implementation, negative tests, positive tests
 - These changes improve input canonicality and prevent the API response/documentation from overstating identity assurance. They do **not** implement principal enrollment, Ed25519 proof-of-possession, a durable one-time challenge store, per-request proof, or authenticated-principal propagation.
 - The gateway still accepts the existing shared bootstrap flow for session issuance. Until W01's enrolled-key authority is implemented and wired into the live request path, browser sessions remain bootstrap-authenticated sessions with an untrusted client label, not principal-authenticated sessions.
 - Regression evidence required on the exact resulting branch head: gateway E2E tests, SessionAuthority tests, full Python suite, Foundation Android workflow, and all repository security/runner workflows.
+
+
+## 9. Isolated Ed25519 principal-proof primitives — 2026-12-06
+
+- Added gateway/principal_proof.py with an authority-managed PrincipalKeyRegistry, immutable principal key records, key-version monotonicity and revocation, and PrincipalProofAuthority.
+- Challenges are signed over a domain-separated canonical JSON statement binding principal/key/version, audience, HTTP method, request target, SHA-256 of exact request-body bytes, issue/expiry time, nonce, challenge ID and the session client label as non-authoritative metadata.
+- Verification consumes the challenge before signature verification, rejects replay/expiry/revocation, and holds the key-registry lock during bounded Ed25519 verification so revocation cannot race the proof check.
+- Challenge times use the server clock; callers cannot supply or override issue/verification timestamps. Pending challenge state is bounded.
+- Added focused tests for positive Ed25519 proof, request binding, replay, invalid-signature consumption, expiry, revocation, capacity, exact body types and key ownership/version rules.
+- **This remains an isolated in-memory prototype.** Enrollment is an authority-controlled registry operation, not a public self-enrollment endpoint. Registry/challenge state is process-local and lost on restart; it is not safe for multi-process production deployment. It is not connected to /v1/session, /v1/execute, SessionAuthority or WorkerExecutionEnvelope, and does not issue gateway sessions or production principal claims.
+- W01 remains OPEN pending durable/shared transactional enrollment and challenge stores, authenticated enrollment governance, gateway route integration, request-proof verification and exact-head CI. W02 remains OPEN; no principal ID is yet propagated into the live worker envelope.
