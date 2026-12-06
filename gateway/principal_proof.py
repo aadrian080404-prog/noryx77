@@ -258,15 +258,15 @@ class PrincipalProofAuthority:
         self, *, challenge_id: str, signature: bytes,
     ) -> AuthenticatedPrincipal:
         _text(challenge_id, "challenge_id")
-        if type(signature) is not bytes or len(signature) != _SIGNATURE_SIZE:
-            raise PermissionError("principal_proof_invalid")
         verified_at = int(time.time())
-        # Consume before cryptographic verification: failed attempts cannot
-        # retry a challenge with a different signature.
+        # Consume before validating or verifying the proof: every attempt for
+        # a known challenge is single-use, including malformed signatures.
         with self._lock:
             challenge = self._pending.pop(challenge_id, None)
         if challenge is None:
             raise PermissionError("principal_challenge_unknown_or_replayed")
+        if type(signature) is not bytes or len(signature) != _SIGNATURE_SIZE:
+            raise PermissionError("principal_proof_invalid")
         if verified_at < challenge.issued_at or verified_at >= challenge.expires_at:
             raise PermissionError("principal_challenge_expired")
         def verify(record: PrincipalKeyRecord) -> AuthenticatedPrincipal:
