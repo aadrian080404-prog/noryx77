@@ -227,6 +227,10 @@ def test_sqlite_challenge_survives_restart_and_is_consumed_across_instances(tmp_
     )
     challenge = issue(authority_one)
 
+    # Close both original connections to exercise a genuine process restart.
+    authority_one.close()
+    registry_one.close()
+
     registry_two = PrincipalKeyRegistry(sqlite_path=path)
     authority_two = PrincipalProofAuthority(
         registry_two, audience="noryx7-gateway", sqlite_path=path,
@@ -237,15 +241,20 @@ def test_sqlite_challenge_survives_restart_and_is_consumed_across_instances(tmp_
         signature=private.sign(challenge.statement),
     )
     assert claims.principal_id == "principal:alice"
+
+    registry_three = PrincipalKeyRegistry(sqlite_path=path)
+    authority_three = PrincipalProofAuthority(
+        registry_three, audience="noryx7-gateway", sqlite_path=path,
+    )
     with pytest.raises(PermissionError, match="unknown_or_replayed"):
-        authority_one.verify_and_consume(
+        authority_three.verify_and_consume(
             challenge_id=challenge.challenge_id,
             signature=private.sign(challenge.statement),
         )
-    authority_one.close()
     authority_two.close()
-    registry_one.close()
+    authority_three.close()
     registry_two.close()
+    registry_three.close()
 
 
 def test_sqlite_authority_enforces_challenge_capacity_across_instances(tmp_path, monkeypatch):
