@@ -1144,3 +1144,15 @@ This pass traced the actual `Hypersynth.run()` allocation/execution path against
 - Regression test added for numeric client-label rejection through the actual HTTP endpoint, plus assertions on the session response semantics.
 - This is a W01/W02 boundary correction, not proof-of-possession. The existing shared bootstrap secret still gates session issuance, and the live HYPERSYNTH path still lacks a verified principal and a complete WorkerExecutionEnvelope.
 - CI status must be read from the exact resulting PR head. No implementation is classified operational until all required checks pass on that exact SHA.
+
+
+## 33. Ed25519 principal proof prototype — 2026-12-06
+
+- W01 added an isolated gateway/principal_proof.py prototype: authority-registered Ed25519 public keys, principal/key/version binding, monotonic key versions, revocation, server-timed single-use challenges and bounded replay state.
+- The challenge statement is domain-separated and binds the principal, key/version, audience, HTTP method, request target, SHA-256 of exact body bytes, issued/expiry times, nonce, challenge ID and session_client_id as metadata only.
+- Verification consumes a challenge before checking its signature and holds the registry lock across signature verification, preventing a concurrent revocation from racing a successful proof.
+- Tests cover positive proof, binding fields, replay, invalid signature, expiry, revocation, capacity, exact body type and key ownership/version checks.
+- **Not integrated and not production-ready:** both registry and replay store are in-memory; restart loses enrollment/revocation/challenge history; no cross-process atomicity; no admin enrollment workflow; no HTTP challenge/proof endpoint; no session issuance from authenticated claims; no per-request proof; no W02 envelope propagation. The current /v1/session still uses the shared bootstrap flow and untrusted_client_label.
+- The prototype must not be used as a live authorization authority until durable transactional storage, authenticated enrollment, gateway integration, request binding at the actual HTTP boundary and end-to-end negative tests are complete.
+- Code commit: 123e4afc97010398d79aaef41f6ec56b5355a77e; test commit: 04538bf966b0965a12b04c5007e0d54159bf8ec7; revocation-race/server-clock hardening: 05026dba54c2e00492ba733d4997a4329602a91c, 776d0c917562f38aacd28af7c3960ed9c1d2d078; test corrections: 89ebc76c981e5f68b5ad0025d740d60531fa2278, 5e8d38f4b73445e5a6a45228917ec50c632ffa2a.
+- Exact-head CI is pending; this workstream is not marked VERIFIED_CURRENT.
