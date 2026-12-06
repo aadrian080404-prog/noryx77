@@ -287,3 +287,28 @@ def test_state_journal_encryption_policy_requires_exact_boolean(tmp_path, value)
 def test_runtime_rejects_noncanonical_state_journal_encryption_policy():
     with pytest.raises(ValueError, match="invalid_state_journal_encryption_policy"):
         NORYXRuntime(state_journal_require_encryption=1)
+
+def test_state_journal_rejects_non_finite_json_constants(tmp_path):
+    import json
+
+    path = str(tmp_path / "non-finite-state.db")
+    journal = StateJournal(path)
+    StateStore(journal=journal).commit(
+        make_state(), execution_id="non-finite-exec", task_id="non-finite-task",
+        verification_valid=True, verification_stage="runtime_result",
+        principal_id="principal-non-finite", principal_key_fingerprint="a" * 64,
+    )
+    row = journal._db.execute(
+        "SELECT state_json FROM state_commits WHERE execution_id=?",
+        ("non-finite-exec",),
+    ).fetchone()
+    payload = json.loads(row[0])
+    payload["confidence"] = float("nan")
+    journal._db.execute(
+        "UPDATE state_commits SET state_json=? WHERE execution_id=?",
+        (json.dumps(payload, allow_nan=True), "non-finite-exec"),
+    )
+    with pytest.raises(RuntimeError, match="invalid_state_journal_payload"):
+        journal.recover()
+    journal.close()
+
