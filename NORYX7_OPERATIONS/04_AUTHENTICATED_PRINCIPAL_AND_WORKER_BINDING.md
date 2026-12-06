@@ -112,3 +112,13 @@ No field may be populated from session_client_id, agent_id, a display label, a m
 ## 7. Acceptance rule
 
 This design is complete only when implementation, negative tests, positive tests, exact-HEAD CI, and an end-to-end trace all agree. A document, class, signature, green unrelated workflow, or successful unit test alone does not close an integration gap.
+
+
+## 8. Browser gateway boundary correction (2026-12-06)
+
+- The HTTP session handler passes JSON values to SessionAuthority without string coercion. Numeric, list, object, or boolean values cannot be silently converted into client labels or bootstrap secrets.
+- The session response uses `session_issued`, not `authenticated`, and explicitly labels the identity kind as `untrusted_client_label`.
+- RuntimeAdapter documentation describes the browser session client ID as a label, not an authenticated principal.
+- These changes improve input canonicality and prevent the API response/documentation from overstating identity assurance. They do **not** implement principal enrollment, Ed25519 proof-of-possession, a durable one-time challenge store, per-request proof, or authenticated-principal propagation.
+- The gateway still accepts the existing shared bootstrap flow for session issuance. Until W01's enrolled-key authority is implemented and wired into the live request path, browser sessions remain bootstrap-authenticated sessions with an untrusted client label, not principal-authenticated sessions.
+- Regression evidence required on the exact resulting branch head: gateway E2E tests, SessionAuthority tests, full Python suite, Foundation Android workflow, and all repository security/runner workflows.
