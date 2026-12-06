@@ -133,3 +133,15 @@ This design is complete only when implementation, negative tests, positive tests
 - Added focused tests for positive Ed25519 proof, request binding, replay, invalid-signature consumption, expiry, revocation, capacity, exact body types and key ownership/version rules.
 - **This remains an isolated in-memory prototype.** Enrollment is an authority-controlled registry operation, not a public self-enrollment endpoint. Registry/challenge state is process-local and lost on restart; it is not safe for multi-process production deployment. It is not connected to /v1/session, /v1/execute, SessionAuthority or WorkerExecutionEnvelope, and does not issue gateway sessions or production principal claims.
 - W01 remains OPEN pending durable/shared transactional enrollment and challenge stores, authenticated enrollment governance, gateway route integration, request-proof verification and exact-head CI. W02 remains OPEN; no principal ID is yet propagated into the live worker envelope.
+
+
+## Durable local storage update — 2026-12-06
+
+The isolated proof primitive now has optional SQLite-backed stores:
+
+- `PrincipalKeyRegistry(sqlite_path=...)` persists public-key records and revocation state.
+- `PrincipalProofAuthority(..., sqlite_path=...)` persists pending challenges, enforces capacity transactionally, and consumes each challenge atomically before proof validation.
+- Durable challenge storage requires a durable key registry. Configure both stores with persistent paths; using one SQLite database file for both is supported.
+- Tests cover restart, cross-instance revocation, cross-instance capacity and concurrent one-shot challenge consumption.
+
+This closes the earlier process-memory-only limitation for local persistence, but does **not** close W01. Enrollment is still a trusted server-side operation; no authenticated enrollment workflow, HTTP challenge/proof routes, principal-backed gateway session issuance or per-request proof middleware is wired. The primitive remains disabled from the live session/execute path and is not a distributed authority or KMS/HSM.
