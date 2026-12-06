@@ -1218,3 +1218,11 @@ This pass traced the actual `Hypersynth.run()` allocation/execution path against
 
 ### Verification boundary
 - Changes in this section are not marked verified until all CI workflows complete on the exact new PR head. No merge or baseline modification is authorized by this work.
+
+## 36. W01 — challenge expiry after authority-lock wait (2026-12-06)
+
+- `PrincipalProofAuthority.verify_and_consume()` now samples authoritative server time inside the `with_active_key` callback, after acquiring the key-registry lock/SQLite transaction.
+- This prevents time spent waiting for a contended authority database from extending a challenge's effective lifetime.
+- Added a regression test that advances the server clock to challenge expiry while simulating authority-lock acquisition; proof verification must fail as expired and the consumed challenge cannot be replayed.
+- This is a narrow W01 timing-boundary correction. It does not connect principal proof to `/v1/session` or `/v1/execute`, does not establish enrollment governance, and does not complete the W02 worker-envelope binding.
+- CI status is pending for the new code/test commits until workflows complete on the resulting exact HEAD.
