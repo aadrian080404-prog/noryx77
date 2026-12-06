@@ -56,10 +56,6 @@ class MachineInspiredTests(unittest.TestCase):
             MachineInspiredAnalyzer().analyze((self.obs(),) * 4097)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
     def test_event_inputs_reject_hostile_text_and_numeric_subclasses(self):
         class HostileString(str):
             def strip(self, *args, **kwargs):
@@ -95,3 +91,28 @@ if __name__ == "__main__":
             graph.add(derived)
         with self.assertRaises(ValueError):
             MachineInspiredAnalyzer().forecast((self.obs(),), limit=ExtendedInt(2))
+
+    def test_analysis_rejects_noncanonical_observation_batches(self):
+        class ExtendedObservation(Observation):
+            pass
+
+        analyzer = MachineInspiredAnalyzer()
+        with self.assertRaises(TypeError):
+            analyzer.forecast([ExtendedObservation("x", 1.0, "test", "s", "signal", 0.2)])
+        with self.assertRaises(TypeError):
+            analyzer.detect_anomalies((self.obs(), object()))
+        with self.assertRaises(TypeError):
+            analyzer.rank_relevance(iter((self.obs(),)))
+        with self.assertRaises(TypeError):
+            analyzer.rank_relevance((self.obs(),), keywords=iter(("signal",)))
+
+    def test_graph_add_validates_all_edges_before_mutation(self):
+        graph = EventGraph(max_events=2, max_neighbors=2)
+        with self.assertRaises(ValueError):
+            graph.add(self.obs("invalid"), related_to=("valid-node", ""))
+        self.assertEqual(graph.observations(), ())
+        self.assertEqual(graph.snapshot().edges, ())
+
+
+if __name__ == "__main__":
+    unittest.main()
