@@ -1,0 +1,154 @@
+import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives import serialization
+
+from gateway.principal_proof import (
+    PrincipalKeyRecord,
+    PrincipalKeyRegistry,
+    PrincipalProofAuthority,
+)
+
+
+def setup_authority(*, ttl=120, capacity=10):
+    private = Ed25519PrivateKey.generate()
+    public = private.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    registry = PrincipalKeyRegistry()
+    registry.register(PrincipalKeyRecord(
+        "principal:alice", "device-key-1", 1, public, "admin-enrollment-1",
+    ))
+    authority = PrincipalProofAuthority(
+        registry, audience="noryx7-gateway", challenge_ttl_seconds=ttl,
+        max_pending_challenges=capacity,
+    )
+    return private, registry, authority
+
+
+def issue(authority, *, now=1000, body=b'{"input":"hello"}'):
+    return authority.issue_challenge(
+        key_id="device-key-1", key_version=1, method="POST",
+        target="/v1/session", body=body, session_client_id="browser-label",
+        now=now,
+    )
+
+
+def test_ed25519_proof_returns_authority_derived_principal_claims():
+    private, _, authority = setup_authority()
+    challenge = issue(authority)
+    claims = authority.verify_and_consume(
+        challenge_id=challenge.challenge_id,
+        signature=private.sign(challenge.statement), now=1001,
+    )
+    assert claims.principal_id == "principal:alice"
+    assert claims.key_id == "device-key-1"
+    assert claims.key_version == 1
+    assert claims.audience == "noryx7-gateway"
+    assert claims.challenge_id == challenge.challenge_id
+
+
+def test_challenge_binds_request_body_method_target_audience_and_client_label():
+    _, _, authority = setup_authority()
+    challenge = issue(authority)
+    assert challenge.method == "POST"
+    assert challenge.target == "/v1/session"
+    assert challenge.audience == "noryx7-gateway"
+    assert challenge.session_client_id == "browser-label"
+    assert len(challenge.body_sha256) == 64
+    assert b'"body_sha256"' in challenge.statement
+    assert b'"session_client_id":"browser-label"' in challenge.statement
+
+
+def test_challenge_is_single_use_even_after_success():
+    private, _, authority = setup_authority()
+    challenge = issue(authority)
+    signature = private.sign(challenge.statement)
+    authority.verify_and_consume(
+        challenge_id=challenge.challenge_id, signature=signature, now=1001,
+    )
+    with pytest.raises(PermissionError, match="unknown_or_replayed"):
+        authority.verify_and_consume(
+            challenge_id=challenge.challenge_id, signature=signature, now=1001,
+        )
+
+
+def test_invalid_signature_consumes_challenge_and_cannot_be_retried():
+    _, _, authority = setup_authority()
+    challenge = issue(authority)
+    with pytest.raises(PermissionError, match="principal_proof_invalid"):
+        authority.verify_and_consume(
+            challenge_id=challenge.challenge_id, signature=b"x" * 64, now=1001,
+        )
+    with pytest.raises(PermissionError, match="unknown_or_replayed"):
+        authority.verify_and_consume(
+            challenge_id=challenge.challenge_id, signature=b"x" * 64, now=1001,
+        )
+
+
+def test_expired_challenge_is_rejected():
+    private, _, authority = setup_authority(ttl=5)
+    challenge = issue(authority, now=1000)
+    with pytest.raises(PermissionError, match="principal_challenge_expired"):
+        authority.verify_and_consume(
+            challenge_id=challenge.challenge_id,
+            signature=private.sign(challenge.statement), now=1005,
+        )
+
+
+def test_revoked_key_cannot_complete_existing_challenge():
+    private, registry, authority = setup_authority()
+    challenge = issue(authority)
+    registry.revoke("device-key-1", 1)
+    with pytest.raises(PermissionError, match="principal_key_not_active"):
+        authority.verify_and_consume(
+            challenge_id=challenge.challenge_id,
+            signature=private.sign(challenge.statement), now=1001,
+        )
+
+
+def test_unknown_or_revoked_key_cannot_receive_challenge():
+    _, registry, authority = setup_authority()
+    registry.revoke("device-key-1", 1)
+    with pytest.raises(PermissionError, match="principal_key_not_active"):
+        issue(authority)
+
+
+def test_challenge_capacity_fails_closed():
+    _, _, authority = setup_authority(capacity=1)
+    issue(authority)
+    with pytest.raises(PermissionError, match="capacity_exceeded"):
+        issue(authority)
+
+
+@pytest.mark.parametrize("body", [bytearray(b"x"), "x", None])
+def test_request_body_must_be_exact_bytes(body):
+    _, _, authority = setup_authority()
+    with pytest.raises(ValueError, match="request_body_must_be_bytes"):
+        authority.issue_challenge(
+            key_id="device-key-1", key_version=1, method="POST",
+            target="/v1/session", body=body,
+        )
+
+
+def test_registry_rejects_derived_record_and_invalid_public_key():
+    registry = PrincipalKeyRegistry()
+
+    class DerivedRecord(PrincipalKeyRecord):
+        pass
+
+    with pytest.raises(ValueError, match="invalid_principal_key_record"):
+        registry.register(DerivedRecord(
+            "principal:alice", "key", 1, b"x" * 32, "admin",
+        ))
+    with pytest.raises(ValueError, match="invalid_principal_key_record"):
+        registry.register(PrincipalKeyRecord(
+            "principal:alice", "key", 1, b"x", "admin",
+        ))
+
+
+def test_registry_rejects_noncanonical_configuration():
+    registry = PrincipalKeyRegistry()
+    with pytest.raises(ValueError, match="principal_registry_required"):
+        PrincipalProofAuthority(object(), audience="noryx7-gateway")
+    with pytest.raises(ValueError, match="invalid_challenge_ttl"):
+        PrincipalProofAuthority(registry, audience="noryx7-gateway", challenge_ttl_seconds=True)
