@@ -1225,4 +1225,4 @@ This pass traced the actual `Hypersynth.run()` allocation/execution path against
 - This prevents time spent waiting for a contended authority database from extending a challenge's effective lifetime.
 - Added a regression test that advances the server clock to challenge expiry while simulating authority-lock acquisition; proof verification must fail as expired and the consumed challenge cannot be replayed.
 - This is a narrow W01 timing-boundary correction. It does not connect principal proof to `/v1/session` or `/v1/execute`, does not establish enrollment governance, and does not complete the W02 worker-envelope binding.
-- CI status is pending for the new code/test commits until workflows complete on the resulting exact HEAD.
+- CI completed successfully on exact HEAD `debe2438018ffd103b48a7b92f127d562f0cefc8`: NORYX7 Tests and Core Verification each report `1141 passed, 17 subtests passed`; JARVIS Python/Rust/Go, Runner Smoke, Source Secrecy and Foundation Verification all succeeded (Foundation run `47706284648`).
