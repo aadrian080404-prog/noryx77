@@ -70,9 +70,9 @@ def signed_payload(sessions, payload):
     "payload",
     [
         {"client_id": "browser-1", "exp": True, "nonce": "n"},
-        {"client_id": "browser-1", "exp": 300, "nonce": ""},
-        {"client_id": "browser-1", "exp": 300},
-        {"client_id": "browser-1", "exp": 300, "nonce": "n", "principal_id": "forged"},
+        {"client_id": "browser-1", "exp": int(time.time()) + 300, "nonce": ""},
+        {"client_id": "browser-1", "exp": int(time.time()) + 300},
+        {"client_id": "browser-1", "exp": int(time.time()) + 300, "nonce": "n", "principal_id": "forged"},
     ],
 )
 def test_verify_rejects_noncanonical_or_unexpected_session_claims(payload):
