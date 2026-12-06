@@ -201,20 +201,27 @@ class PrincipalProofAuthority:
 
     def issue_challenge(
         self, *, key_id: str, key_version: int, method: str, target: str,
-        body: bytes, session_client_id: str | None = None, now: int | None = None,
+        body: bytes, session_client_id: str | None = None,
     ) -> PrincipalChallenge:
         _text(key_id, "key_id")
         if type(key_version) is not int or key_version <= 0:
             raise ValueError("invalid_key_version")
-        method = _text(method, "method").upper()
+        method = _text(method, "method")
+        if method.upper() != method or not method.isascii() or not method.isalpha():
+            raise ValueError("invalid_http_method")
         target = _text(target, "target")
+        if (
+            not target.startswith("/")
+            or target.startswith("//")
+            or "#" in target
+            or any(ord(char) <= 32 or ord(char) == 127 for char in target)
+        ):
+            raise ValueError("invalid_request_target")
         if type(body) is not bytes:
             raise ValueError("request_body_must_be_bytes")
         if session_client_id is not None:
             _text(session_client_id, "session_client_id")
-        issued_at = int(time.time()) if now is None else now
-        if type(issued_at) is not int or issued_at < 0:
-            raise ValueError("invalid_issue_time")
+        issued_at = int(time.time())
         record = self._registry.get_active(key_id, key_version)
         expires_at = issued_at + self._ttl
         challenge_id = secrets.token_urlsafe(24)
@@ -248,14 +255,12 @@ class PrincipalProofAuthority:
             self._pending.pop(challenge_id, None)
 
     def verify_and_consume(
-        self, *, challenge_id: str, signature: bytes, now: int | None = None,
+        self, *, challenge_id: str, signature: bytes,
     ) -> AuthenticatedPrincipal:
         _text(challenge_id, "challenge_id")
         if type(signature) is not bytes or len(signature) != _SIGNATURE_SIZE:
             raise PermissionError("principal_proof_invalid")
-        verified_at = int(time.time()) if now is None else now
-        if type(verified_at) is not int or verified_at < 0:
-            raise ValueError("invalid_verification_time")
+        verified_at = int(time.time())
         # Consume before cryptographic verification: failed attempts cannot
         # retry a challenge with a different signature.
         with self._lock:
