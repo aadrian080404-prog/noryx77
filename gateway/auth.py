@@ -102,16 +102,15 @@ class SessionAuthority:
             raise SessionError("session_token_malformed")
 
         exp = payload.get("exp")
-        if type(exp) is not int:
-            raise SessionError("session_token_malformed")
-        if exp <= int(time.time()):
-            raise SessionError("session_token_expired")
-
         client_id = payload.get("client_id")
         nonce = payload.get("nonce")
+        if type(exp) is not int:
+            raise SessionError("session_token_malformed")
         if type(client_id) is not str or not client_id.strip():
             raise SessionError("session_identity_invalid")
         if type(nonce) is not str or not nonce:
             raise SessionError("session_token_malformed")
+        if exp <= int(time.time()):
+            raise SessionError("session_token_expired")
 
         return payload
