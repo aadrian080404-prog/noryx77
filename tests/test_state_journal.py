@@ -312,3 +312,19 @@ def test_state_journal_rejects_non_finite_json_constants(tmp_path):
         journal.recover()
     journal.close()
 
+def test_state_journal_rejects_duplicate_json_object_keys(tmp_path):
+    path = str(tmp_path / "duplicate-state.db")
+    journal = StateJournal(path)
+    StateStore(journal=journal).commit(
+        make_state(), execution_id="duplicate-exec", task_id="duplicate-task",
+        verification_valid=True, verification_stage="runtime_result",
+        principal_id="principal-duplicate", principal_key_fingerprint="b" * 64,
+    )
+    journal._db.execute(
+        "UPDATE state_commits SET state_json=? WHERE execution_id=?",
+        ('{"confidence":0.1,"confidence":0.9}', "duplicate-exec"),
+    )
+    with pytest.raises(RuntimeError, match="invalid_state_journal_payload"):
+        journal.recover()
+    journal.close()
+
