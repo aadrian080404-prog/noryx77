@@ -16,7 +16,13 @@ MAX_SIGNATURE_BYTES = 4096
 
 
 def _identity(value: str, field: str) -> str:
-    if type(value) is not str or not value.strip() or len(value.encode("utf-8")) > 256:
+    if type(value) is not str or not value.strip():
+        raise ValueError(f"invalid_{field}")
+    try:
+        encoded_length = len(value.encode("utf-8"))
+    except UnicodeEncodeError:
+        raise ValueError(f"invalid_{field}") from None
+    if encoded_length > 256:
         raise ValueError(f"invalid_{field}")
     return value
 
