@@ -291,3 +291,23 @@ def test_provider_ledger_rejects_unencodable_utf8_identifiers(tmp_path):
         )
     assert ledger.get("bad") is None
     ledger.close()
+
+@pytest.mark.parametrize(
+    ("column", "value"),
+    [("status", "unknown-state"), ("attempt_count", -1)],
+)
+def test_provider_ledger_rejects_malformed_persisted_rows(tmp_path, column, value):
+    ledger = ProviderOperationLedger(str(tmp_path / "tampered-provider.sqlite"))
+    ledger.prepare(
+        "op-tampered", principal_id="principal", capability="payment",
+        logical_target="merchant:1", payload={"amount": 1},
+    )
+    ledger._db.execute(
+        f"UPDATE provider_operations SET {column}=? WHERE operation_id=?",
+        (value, "op-tampered"),
+    )
+
+    with pytest.raises(RuntimeError, match="persisted_provider_operation_malformed"):
+        ledger.get("op-tampered")
+    ledger.close()
+
