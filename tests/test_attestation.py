@@ -101,3 +101,20 @@ def test_runtime_identity_persistent_nonce_capacity_is_fail_closed(tmp_path):
     with pytest.raises(PermissionError, match="attestation_nonce_capacity_exhausted"):
         reopened.bind(Attestation("runtime-a", measurement, 90, 110, "persistent-2"))
     reopened.close()
+
+
+def test_runtime_identity_close_revokes_in_memory_binding_and_blocks_reads():
+    identity = RuntimeIdentity(verifier=AcceptingVerifier(), clock=lambda: 100)
+    measurement = hashlib.sha256(b"measurement").hexdigest()
+    identity.bind(Attestation("runtime-a", measurement, 90, 110, "close-nonce"))
+    assert identity.is_bound()
+    identity.close()
+
+    with pytest.raises(RuntimeError, match="runtime_identity_closed"):
+        _ = identity.runtime_id
+    with pytest.raises(RuntimeError, match="runtime_identity_closed"):
+        identity.is_bound()
+    with pytest.raises(RuntimeError, match="runtime_identity_closed"):
+        identity.binding_digest()
+    with pytest.raises(RuntimeError, match="runtime_identity_closed"):
+        identity.bind(Attestation("runtime-b", measurement, 90, 110, "another-nonce"))

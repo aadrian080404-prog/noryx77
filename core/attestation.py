@@ -116,25 +116,41 @@ class RuntimeIdentity:
                     self._db.execute("ROLLBACK")
                 raise
 
+    def _ensure_open(self) -> None:
+        if self._closed:
+            raise RuntimeError("runtime_identity_closed")
+
     @property
     def runtime_id(self) -> str:
-        if self._runtime_id is None:
-            raise PermissionError("runtime_not_attested")
-        return self._runtime_id
+        with self._lock:
+            self._ensure_open()
+            if self._runtime_id is None:
+                raise PermissionError("runtime_not_attested")
+            return self._runtime_id
 
     def is_bound(self) -> bool:
-        return self._runtime_id is not None and self._measurement is not None and self._nonce is not None
+        with self._lock:
+            self._ensure_open()
+            return self._runtime_id is not None and self._measurement is not None and self._nonce is not None
 
     def binding_digest(self) -> str:
-        if not self.is_bound():
-            raise PermissionError("runtime_not_attested")
-        return hashlib.sha256(f"noryx7/identity/v1|{self._runtime_id}|{self._measurement}|{self._nonce}".encode()).hexdigest()
+        with self._lock:
+            self._ensure_open()
+            if self._runtime_id is None or self._measurement is None or self._nonce is None:
+                raise PermissionError("runtime_not_attested")
+            return hashlib.sha256(
+                f"noryx7/identity/v1|{self._runtime_id}|{self._measurement}|{self._nonce}".encode()
+            ).hexdigest()
 
     def close(self) -> None:
         with self._lock:
-            if self._db is not None and not self._closed:
-                self._db.close()
-            self._closed = True
+            if not self._closed:
+                if self._db is not None:
+                    self._db.close()
+                self._runtime_id = None
+                self._measurement = None
+                self._nonce = None
+                self._closed = True
 
     def __enter__(self) -> "RuntimeIdentity":
         with self._lock:
