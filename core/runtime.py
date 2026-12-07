@@ -1131,10 +1131,16 @@ class NORYXRuntime:
             status="verified",
         )
         try:
-            commit = self.state.commit(
-                state, execution_id=execution_id, task_id=task_id,
-                principal_id=principal_id, principal_key_fingerprint=principal_key_fingerprint,
-                verification_valid=True, verification_stage="runtime_result",
+            # Fence the final state commit with the same recovery epoch that
+            # admitted execution. A recovery transition after verification
+            # must prevent a success-shaped durable commit.
+            commit = self.recovery.run_if_normal(
+                lambda: self.state.commit(
+                    state, execution_id=execution_id, task_id=task_id,
+                    principal_id=principal_id, principal_key_fingerprint=principal_key_fingerprint,
+                    verification_valid=True, verification_stage="runtime_result",
+                ),
+                expected_epoch=recovery_epoch,
             )
             envelope, _ = OrchestrationCoordinator.transition(envelope, OrchestrationStage.COMMITTED)
         except Exception as exc:
