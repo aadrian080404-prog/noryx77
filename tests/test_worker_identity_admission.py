@@ -88,3 +88,43 @@ def test_canonical_worker_rechecks_ed25519_identity_after_agent_execution():
     assert result.result is None
     assert result.verification.reason == "worker_agent_identity_revoked"
     assert gate.calls == 1
+
+
+
+class _Capabilities:
+    @staticmethod
+    def resolve(name):
+        return object()
+
+
+class _ToolExecutor:
+    def __init__(self):
+        self.capabilities = _Capabilities()
+        self.received_principal = object()
+
+    def execute(self, action, *, calls_used, execution_id, principal=None):
+        self.received_principal = principal
+        return "ok", VerificationResult(True, "tool_result", "verified")
+
+
+def test_tool_executor_receives_authenticated_principal_not_agent_identity():
+    identity, _ = AgentIdentityAuthority.generate("agent-1")
+    registry = IdentityRegistry()
+    registry.register(identity)
+    gate = _Gate()
+    tool_executor = _ToolExecutor()
+    authenticated_principal = object()
+    task, action = _pair()
+
+    result = CanonicalWorkerAdapter(
+        gate, tool_executor=tool_executor, identity_registry=registry,
+    ).execute(
+        _Agent(identity), task, action,
+        calls_used=0, execution_id="exec-1",
+        authenticated_principal=authenticated_principal,
+    )
+
+    assert result.result is not None
+    assert result.verification.valid
+    assert tool_executor.received_principal is authenticated_principal
+    assert tool_executor.received_principal is not identity
