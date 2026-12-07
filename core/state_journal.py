@@ -170,7 +170,36 @@ class StateJournal:
             raise RuntimeError("invalid_state_journal_state") from exc
 
     def _from_row(self, row: tuple[Any, ...]) -> StateCommit:
-        execution_id, task_id, state_json, verification_stage, sequence, principal_id, fingerprint, digest, schema = row
+        try:
+            if type(row) is not tuple or len(row) != 9:
+                raise ValueError
+            (
+                execution_id, task_id, state_json, verification_stage, sequence,
+                principal_id, fingerprint, digest, schema,
+            ) = row
+            text_fields = (
+                (execution_id, 256), (task_id, 256), (state_json, None),
+                (verification_stage, 64), (principal_id, 256),
+                (fingerprint, 64), (digest, 64),
+            )
+            for value, max_bytes in text_fields:
+                if type(value) is not str or not value:
+                    raise ValueError
+                encoded = value.encode("utf-8")
+                if max_bytes is not None and len(encoded) > max_bytes:
+                    raise ValueError
+            if (
+                type(sequence) is not int or sequence < 1
+                or type(schema) is not int
+                or type(fingerprint) is not str or len(fingerprint) != 64
+                or any(char not in "0123456789abcdef" for char in fingerprint)
+                or type(digest) is not str or len(digest) != 64
+                or any(char not in "0123456789abcdef" for char in digest)
+                or verification_stage != "runtime_result"
+            ):
+                raise ValueError
+        except (TypeError, ValueError, UnicodeError):
+            raise RuntimeError("persisted_state_commit_malformed") from None
         if schema != self.SCHEMA_VERSION:
             raise RuntimeError("unsupported_journal_schema")
         state = self._deserialize_state(
