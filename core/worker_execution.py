@@ -391,6 +391,13 @@ class CanonicalWorkerAdapter:
                 reason = str(exc).strip() or "worker_envelope_validation_failed"
                 return WorkerStepExecution(None, VerificationResult(False, "execution", reason))
 
+        # In strict envelope mode, the immutable envelope is the source of truth
+        # for the recovery fence; a caller-supplied epoch must never weaken it.
+        expected_recovery_epoch = (
+            execution_envelope.recovery_epoch
+            if execution_envelope is not None else recovery_epoch
+        )
+
         constraints = task.constraints
         browser_origin = (
             type(constraints) is dict
@@ -423,7 +430,7 @@ class CanonicalWorkerAdapter:
                 )
                 if self.recovery is not None:
                     capability_output, capability_check = self.recovery.run_if_normal(
-                        operation, expected_epoch=recovery_epoch,
+                        operation, expected_epoch=expected_recovery_epoch,
                     )
                 else:
                     capability_output, capability_check = operation()
@@ -467,7 +474,7 @@ class CanonicalWorkerAdapter:
                 )
             if self.recovery is not None:
                 decision, result = self.recovery.run_if_normal(
-                    operation, expected_epoch=recovery_epoch,
+                    operation, expected_epoch=expected_recovery_epoch,
                 )
             else:
                 decision, result = operation()

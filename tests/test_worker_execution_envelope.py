@@ -912,6 +912,14 @@ def test_canonical_worker_envelope_mode_validates_all_authorities_before_and_aft
     principal_registry.register(principal)
     qualification_registry, qualification = make_approved_qualification_registry()
     recovery = RecoveryController()
+    observed_recovery_epochs = []
+    original_run_if_normal = recovery.run_if_normal
+
+    def record_recovery_epoch(operation, *, expected_epoch=None):
+        observed_recovery_epochs.append(expected_epoch)
+        return original_run_if_normal(operation, expected_epoch=expected_epoch)
+
+    recovery.run_if_normal = record_recovery_epoch
     item = envelope(
         uif_route_id=route.route_id,
         recovery_epoch=recovery.epoch,
@@ -947,6 +955,7 @@ def test_canonical_worker_envelope_mode_validates_all_authorities_before_and_aft
     )
     assert result.verification.valid
     assert result.result.output == "ok"
+    assert observed_recovery_epochs == [item.recovery_epoch]
 
 
 def test_canonical_worker_envelope_mode_rejects_qualification_change_after_dispatch():
