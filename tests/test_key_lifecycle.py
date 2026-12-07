@@ -115,6 +115,31 @@ def test_sqlite_key_lifecycle_serializes_concurrent_rotation(tmp_path):
     second.close()
 
 
+@pytest.mark.parametrize("reader", ["get_version", "snapshot", "history"])
+def test_key_lifecycle_revalidates_all_persisted_read_paths(tmp_path, reader):
+    path = str(tmp_path / f"malformed-{reader}.sqlite3")
+    lifecycle = KeyLifecycle(sqlite_path=path)
+    lifecycle.register("storage")
+    lifecycle.close()
+
+    with sqlite3.connect(path) as db:
+        db.execute(
+            "UPDATE key_lifecycle_records SET state=? WHERE key_id=? AND version=?",
+            ("unexpected", "storage", 1),
+        )
+
+    reopened = KeyLifecycle(sqlite_path=path)
+    with pytest.raises(RuntimeError, match="persisted_key_lifecycle_malformed"):
+        if reader == "get_version":
+            reopened.get_version("storage", 1)
+        elif reader == "snapshot":
+            reopened.snapshot()
+        else:
+            reopened.history()
+    reopened.close()
+
+
+
 def test_key_lifecycle_rejects_non_durable_or_closed_registry(tmp_path):
     with pytest.raises(ValueError, match="durable_key_lifecycle_path_required"):
         KeyLifecycle(sqlite_path=":memory:")

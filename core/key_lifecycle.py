@@ -297,7 +297,7 @@ class KeyLifecycle:
                     "SELECT key_id, version, state FROM key_lifecycle_records "
                     "WHERE key_id=? AND version=?", (key_id, version),
                 ).fetchone()
-                record = KeyRecord(row[0], row[1], KeyState(row[2])) if row else None
+                record = self._record_from_row(row) if row is not None else None
             if record is None:
                 raise KeyError("unknown_key_version")
             self._history[(key_id, version)] = record
@@ -314,7 +314,7 @@ class KeyLifecycle:
                 "JOIN key_lifecycle_records r ON r.key_id=c.key_id AND r.version=c.current_version "
                 "ORDER BY r.key_id"
             ).fetchall()
-            records = tuple(KeyRecord(row[0], row[1], KeyState(row[2])) for row in rows)
+            records = tuple(self._record_from_row(row) for row in rows)
             self._records = {record.key_id: record for record in records}
             return records
 
@@ -330,6 +330,6 @@ class KeyLifecycle:
             rows = self._db.execute(
                 "SELECT key_id, version, state FROM key_lifecycle_records ORDER BY key_id, version"
             ).fetchall()
-            records = tuple(KeyRecord(row[0], row[1], KeyState(row[2])) for row in rows)
+            records = tuple(self._record_from_row(row) for row in rows)
             self._history = {(record.key_id, record.version): record for record in records}
             return records
