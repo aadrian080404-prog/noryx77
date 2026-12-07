@@ -9,6 +9,24 @@ from .security import SecurityBoundary
 from .identity import AgentIdentity
 from .provider_resilience import ResilientProviderExecutor
 
+def provider_operation_id(execution_id: str, action_id: str) -> str:
+    """Return the canonical stable ID shared by envelopes and provider dispatch."""
+    if type(execution_id) is not str or not execution_id.strip():
+        raise ValueError("provider_execution_identity_required")
+    if type(action_id) is not str or not action_id.strip():
+        raise ValueError("stable_provider_operation_id_required")
+    try:
+        execution_bytes = execution_id.encode("utf-8")
+        action_bytes = action_id.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ValueError("provider_operation_identity_invalid_unicode") from None
+    return hashlib.sha256(
+        b"noryx7/provider-operation/v1\x00"
+        + execution_bytes + b"\x00" + action_bytes
+    ).hexdigest()
+
+
+
 
 @dataclass(frozen=True, slots=True)
 class CapabilityMetadata:
@@ -157,12 +175,9 @@ class ToolExecutor:
                 return None, VerificationResult(
                     False, "tool_identity", "stable_provider_operation_id_required",
                 )
-            operation_id = hashlib.sha256(
-                b"noryx7/provider-operation/v1\x00"
-                + effective_execution_id.encode("utf-8")
-                + b"\x00"
-                + action.action_id.encode("utf-8")
-            ).hexdigest()
+            operation_id = provider_operation_id(
+                effective_execution_id, action.action_id,
+            )
             dispatch = lambda: self.provider_executor.execute(
                 capability_name, parameters,
                 principal_id=principal.agent_id,

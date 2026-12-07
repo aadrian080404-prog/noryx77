@@ -1041,3 +1041,30 @@ def test_strict_worker_envelope_requires_live_recovery_authority_before_dispatch
     assert result.verification.reason == "worker_recovery_authority_required"
     assert calls == []
 
+
+
+def test_provider_operation_id_is_canonical_and_can_be_bound_to_effect_envelope():
+    from core.tools import provider_operation_id
+
+    operation_id = provider_operation_id("exec-1", "act:step-1")
+    expected = __import__("hashlib").sha256(
+        b"noryx7/provider-operation/v1\\x00exec-1\\x00act:step-1"
+    ).hexdigest()
+    assert operation_id == expected
+    item = envelope(effect_class="idempotent", provider_operation_id=operation_id)
+    assert item.provider_operation_id == operation_id
+
+
+@pytest.mark.parametrize(
+    "execution_id,action_id,reason",
+    [
+        ("", "act:step-1", "provider_execution_identity_required"),
+        ("exec-1", "", "stable_provider_operation_id_required"),
+        ("bad" + chr(0xD800), "act:step-1", "provider_operation_identity_invalid_unicode"),
+    ],
+)
+def test_provider_operation_id_rejects_invalid_identity(execution_id, action_id, reason):
+    from core.tools import provider_operation_id
+
+    with pytest.raises(ValueError, match=reason):
+        provider_operation_id(execution_id, action_id)

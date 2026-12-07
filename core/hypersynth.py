@@ -21,6 +21,7 @@ from .subtask_uif import SubtaskUIFRouter
 from .subtask_verification import verify_subtasks
 from .universal_intelligence import DomainAssessment, Evidence, UniversalIntelligenceFabric
 from .worker_execution import CanonicalWorkerAdapter, WorkerExecutionEnvelope
+from .tools import provider_operation_id
 
 
 @dataclass(frozen=True)
@@ -369,6 +370,10 @@ class Hypersynth:
                         capability_id=capability_metadata.name,
                         capability_version=capability_metadata.version,
                         effect_class=capability_metadata.effect_class,
+                        provider_operation_id=(
+                            provider_operation_id(routed_task.execution_id, action.action_id)
+                            if capability_metadata.effect_class != "pure" else None
+                        ),
                     )
                     envelope_bindings = {
                         "principal_id": authenticated_principal.agent_id,
