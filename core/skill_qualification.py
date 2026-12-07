@@ -7,6 +7,8 @@ identity and ActionGate policy checks.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
+import json
 import sqlite3
 from threading import RLock
 from typing import Callable
@@ -59,12 +61,97 @@ class SkillQualificationRegistry:
                 "status TEXT NOT NULL, evidence_digest TEXT NOT NULL, actor_id TEXT NOT NULL, "
                 "revision INTEGER NOT NULL, PRIMARY KEY(agent_id, skill_name, version))"
             )
+            self._db.execute(
+                "CREATE TABLE IF NOT EXISTS skill_qualification_events ("
+                "sequence INTEGER PRIMARY KEY AUTOINCREMENT, agent_id TEXT NOT NULL, "
+                "skill_name TEXT NOT NULL, version TEXT NOT NULL, revision INTEGER NOT NULL, "
+                "transition TEXT NOT NULL, status TEXT NOT NULL, evidence_digest TEXT NOT NULL, "
+                "actor_id TEXT NOT NULL, previous_digest TEXT NOT NULL, event_digest TEXT NOT NULL)"
+            )
             for row in self._db.execute(
                 "SELECT agent_id, skill_name, version, status, evidence_digest, actor_id, revision "
                 "FROM skill_qualifications"
             ):
                 record = self._record_from_row(row)
                 self._records[(record.agent_id, record.skill_name, record.version)] = record
+            # Existing databases receive an explicit snapshot anchor; it does not
+            # pretend to reconstruct transitions that predate this audit ledger.
+            if self._db.execute("SELECT 1 FROM skill_qualification_events LIMIT 1").fetchone() is None:
+                for record in sorted(self._records.values(), key=lambda item: (
+                    item.agent_id, item.skill_name, item.version
+                )):
+                    self._append_audit_event(record, "legacy_snapshot")
+            self._validate_audit_chain()
+
+    @staticmethod
+    def _audit_digest(payload: dict[str, object]) -> str:
+        encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        return hashlib.sha256(encoded.encode("utf-8", errors="strict")).hexdigest()
+
+    def _append_audit_event(self, record: SkillQualification, transition: str) -> None:
+        if self._db is None:
+            return
+        previous = self._db.execute(
+            "SELECT event_digest FROM skill_qualification_events ORDER BY sequence DESC LIMIT 1"
+        ).fetchone()
+        previous_digest = previous[0] if previous else ""
+        payload = {
+            "agent_id": record.agent_id, "skill_name": record.skill_name,
+            "version": record.version, "revision": record.revision,
+            "transition": transition, "status": record.status,
+            "evidence_digest": record.evidence_digest, "actor_id": record.actor_id,
+            "previous_digest": previous_digest,
+        }
+        event_digest = self._audit_digest(payload)
+        self._db.execute(
+            "INSERT INTO skill_qualification_events "
+            "(agent_id, skill_name, version, revision, transition, status, evidence_digest, "
+            "actor_id, previous_digest, event_digest) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (record.agent_id, record.skill_name, record.version, record.revision,
+             transition, record.status, record.evidence_digest, record.actor_id,
+             previous_digest, event_digest),
+        )
+
+    def _validate_audit_chain(self) -> None:
+        if self._db is None:
+            return
+        previous_digest = ""
+        latest = {}
+        for row in self._db.execute(
+            "SELECT agent_id, skill_name, version, revision, transition, status, "
+            "evidence_digest, actor_id, previous_digest, event_digest "
+            "FROM skill_qualification_events ORDER BY sequence"
+        ):
+            (agent_id, skill_name, version, revision, transition, status,
+             evidence_digest, actor_id, recorded_previous, recorded_digest) = row
+            payload = {
+                "agent_id": agent_id, "skill_name": skill_name, "version": version,
+                "revision": revision, "transition": transition, "status": status,
+                "evidence_digest": evidence_digest, "actor_id": actor_id,
+                "previous_digest": recorded_previous,
+            }
+            if (
+                type(recorded_previous) is not str or recorded_previous != previous_digest
+                or type(recorded_digest) is not str
+                or recorded_digest != self._audit_digest(payload)
+                or type(revision) is not int or revision < 1
+                or transition not in {"legacy_snapshot", "proposed", "transition"}
+                or not all(self._valid_text(value) for value in (agent_id, skill_name, version, actor_id))
+                or type(status) is not str or status not in _VALID_STATES
+                or (evidence_digest and not self._valid_digest(evidence_digest))
+                or (status == "proposed" and evidence_digest != "")
+                or (status != "proposed" and not evidence_digest)
+            ):
+                raise RuntimeError("skill_qualification_audit_chain_invalid")
+            previous_digest = recorded_digest
+            latest[(agent_id, skill_name, version)] = (revision, status, evidence_digest, actor_id)
+        for key, record in self._records.items():
+            if latest.get(key) != (
+                record.revision, record.status, record.evidence_digest, record.actor_id
+            ):
+                raise RuntimeError("skill_qualification_audit_state_mismatch")
+        if set(latest) != set(self._records):
+            raise RuntimeError("skill_qualification_audit_state_mismatch")
 
     @classmethod
     def _record_from_row(cls, row) -> SkillQualification:
@@ -118,14 +205,21 @@ class SkillQualificationRegistry:
                 raise ValueError("skill_qualification_already_exists")
             record = SkillQualification(agent_id, skill_name, version, "proposed", "", proposer_id, 1)
             if self._db is not None:
+                self._db.execute("BEGIN IMMEDIATE")
                 try:
                     self._db.execute(
                         "INSERT INTO skill_qualifications VALUES (?, ?, ?, ?, ?, ?, ?)",
                         (record.agent_id, record.skill_name, record.version, record.status,
                          record.evidence_digest, record.actor_id, record.revision),
                     )
+                    self._append_audit_event(record, "proposed")
+                    self._db.execute("COMMIT")
                 except sqlite3.IntegrityError as exc:
+                    self._db.execute("ROLLBACK")
                     raise ValueError("skill_qualification_already_exists") from exc
+                except Exception:
+                    self._db.execute("ROLLBACK")
+                    raise
             self._records[key] = record
             return record
 
@@ -200,6 +294,7 @@ class SkillQualificationRegistry:
                     )
                     if cursor.rowcount != 1:
                         raise RuntimeError("skill_qualification_persistent_state_conflict")
+                    self._append_audit_event(updated, "transition")
                     self._db.execute("COMMIT")
                 except Exception:
                     self._db.execute("ROLLBACK")

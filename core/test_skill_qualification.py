@@ -225,3 +225,54 @@ def test_stale_approval_does_not_invoke_approver():
             new_status="approved", actor_id="reviewer", evidence_digest=DIGEST_A,
         )
     assert calls == []
+
+
+def test_sqlite_audit_chain_records_atomic_transitions_and_survives_restart(tmp_path):
+    path = str(tmp_path / "qualification-audit.sqlite")
+    registry = SkillQualificationRegistry(sqlite_path=path)
+    registry.propose("agent-1", "research", "1", proposer_id="owner")
+    registry.transition(
+        "agent-1", "research", "1", expected_status="proposed",
+        new_status="sandboxed", actor_id="sandbox", evidence_digest=DIGEST_A,
+    )
+    rows = registry._db.execute(
+        "SELECT transition, revision, previous_digest, event_digest "
+        "FROM skill_qualification_events ORDER BY sequence"
+    ).fetchall()
+    assert [row[0] for row in rows] == ["proposed", "transition"]
+    assert [row[1] for row in rows] == [1, 2]
+    assert rows[0][2] == ""
+    assert rows[1][2] == rows[0][3]
+    registry.close()
+
+    reopened = SkillQualificationRegistry(sqlite_path=path)
+    assert reopened.get("agent-1", "research", "1").status == "sandboxed"
+    reopened.close()
+
+
+def test_sqlite_audit_chain_rejects_tampered_event(tmp_path):
+    path = str(tmp_path / "tampered-qualification-audit.sqlite")
+    registry = SkillQualificationRegistry(sqlite_path=path)
+    registry.propose("agent-1", "research", "1", proposer_id="owner")
+    registry.close()
+    with sqlite3.connect(path) as db:
+        db.execute(
+            "UPDATE skill_qualification_events SET actor_id=? WHERE sequence=1",
+            ("attacker",),
+        )
+    with pytest.raises(RuntimeError, match="skill_qualification_audit_chain_invalid"):
+        SkillQualificationRegistry(sqlite_path=path)
+
+
+def test_sqlite_audit_event_and_state_rollback_together_on_event_failure(tmp_path):
+    path = str(tmp_path / "qualification-audit-rollback.sqlite")
+    registry = SkillQualificationRegistry(sqlite_path=path)
+    registry._db.execute(
+        "CREATE TRIGGER reject_qualification_audit BEFORE INSERT ON skill_qualification_events "
+        "BEGIN SELECT RAISE(ABORT, 'audit_write_rejected'); END"
+    )
+    with pytest.raises(sqlite3.IntegrityError, match="audit_write_rejected"):
+        registry.propose("agent-1", "research", "1", proposer_id="owner")
+    assert registry.get("agent-1", "research", "1") is None
+    assert registry._db.execute("SELECT COUNT(*) FROM skill_qualification_events").fetchone()[0] == 0
+    registry.close()
