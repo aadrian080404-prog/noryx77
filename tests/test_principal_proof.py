@@ -496,3 +496,27 @@ def test_sqlite_challenge_rejects_malformed_persisted_rows(
         )
     authority.close()
     registry.close()
+
+
+@pytest.mark.parametrize("operation", ["get_active", "with_active_key"])
+def test_sqlite_registry_rejects_live_malformed_trust_anchor(tmp_path, operation):
+    path = str(tmp_path / "live-principal-key.sqlite")
+    private = Ed25519PrivateKey.generate()
+    public = private.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    registry = PrincipalKeyRegistry(sqlite_path=path)
+    registry.register(PrincipalKeyRecord(
+        "principal:alice", "device-key-1", 1, public, "admin-enrollment-1",
+    ))
+    with sqlite3.connect(path) as db:
+        db.execute(
+            "UPDATE principal_keys SET public_key=? WHERE key_id=?",
+            ("not-binary", "device-key-1"),
+        )
+    with pytest.raises(RuntimeError, match="persisted_principal_key_malformed"):
+        if operation == "get_active":
+            registry.get_active("device-key-1", 1)
+        else:
+            registry.with_active_key("device-key-1", 1, lambda _record: True)
+    registry.close()
