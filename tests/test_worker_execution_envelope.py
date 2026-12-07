@@ -1022,7 +1022,7 @@ def test_strict_worker_envelope_requires_live_recovery_authority_before_dispatch
             return AgentResult(self.agent_id, task.task_id, "completed", "ok", VerificationResult(True, "agent_result", "ok"), task.execution_id)
 
     task, action = runtime_pair()
-    principal = AgentIdentity("principal-1", b"\\x09" * 32)
+    principal = AgentIdentity("principal-1", b"\x09" * 32)
     result = CanonicalWorkerAdapter(Gate()).execute(
         Agent(), task, action, calls_used=0, execution_id="exec-1",
         authenticated_principal=principal, execution_envelope=envelope(),
