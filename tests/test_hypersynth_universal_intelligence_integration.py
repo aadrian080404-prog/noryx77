@@ -62,3 +62,25 @@ def test_uif_route_never_grants_authority():
     assert route.domain == "finance_economics"
     assert not hasattr(route, "authorize")
     assert not hasattr(route, "commit")
+
+
+
+def test_hypersynth_propagates_authenticated_principal_to_canonical_worker():
+    from core.identity import AgentIdentityAuthority
+
+    verifier = VerificationEngine()
+    router = ResourceRouter()
+    router.register(DeterministicAgent(verifier))
+    runtime = Hypersynth(verifier, router, max_steps=1, max_agents=1)
+    principal, _ = AgentIdentityAuthority.generate("user-principal")
+    captured = {}
+    original_execute = runtime.worker_adapter.execute
+
+    def capture_execute(*args, **kwargs):
+        captured["authenticated_principal"] = kwargs.get("authenticated_principal")
+        return original_execute(*args, **kwargs)
+
+    runtime.worker_adapter.execute = capture_execute
+    runtime.run(_task(task_id="principal-propagation"), authenticated_principal=principal)
+
+    assert captured["authenticated_principal"] is principal
