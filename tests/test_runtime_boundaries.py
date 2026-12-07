@@ -76,4 +76,4 @@ def test_recovery_transition_after_aggregate_verification_blocks_final_state_com
     assert result["status"] == "rejected"
     assert result["reason"] == "state_commit_failed"
     assert committed == []
-    assert runtime.state.snapshot() == ()
+    assert len(runtime.state) == 0
