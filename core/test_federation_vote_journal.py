@@ -69,6 +69,37 @@ def test_invalid_signature_is_not_persisted(tmp_path):
     journal.close()
 
 
+def test_journal_pins_membership_to_epoch_and_rejects_reconfiguration(tmp_path):
+    journal = FederationVoteJournal(str(tmp_path / "membership-pinned.sqlite"))
+    first = make_quorum()
+    journal.submit(first, (make_vote("node-a"),), proposal_digest=DIGEST, epoch=12)
+    changed = FederationQuorum(
+        ("node-a", "node-b", "node-d"), epoch=12,
+        verify_signature=lambda vote: vote.signature == b"valid",
+    )
+    with pytest.raises(PermissionError, match="federation_membership_changed_within_epoch"):
+        journal.submit(
+            changed, (NodeVote("node-b", 12, DIGEST, True, b"valid"),),
+            proposal_digest=DIGEST, epoch=12,
+        )
+    assert tuple(v.node_id for v in journal.votes(epoch=12, proposal_digest=DIGEST)) == ("node-a",)
+    journal.close()
+
+
+def test_journal_fails_closed_on_legacy_votes_without_epoch_membership_binding(tmp_path):
+    journal = FederationVoteJournal(str(tmp_path / "legacy-membership.sqlite"))
+    journal._db.execute(
+        "INSERT INTO federation_votes (epoch, proposal_digest, node_id, approved, signature) "
+        "VALUES (?, ?, ?, ?, ?)", (12, DIGEST, "node-a", 1, b"valid"),
+    )
+    with pytest.raises(RuntimeError, match="persisted_federation_membership_unbound"):
+        journal.submit(
+            make_quorum(), (make_vote("node-b"),), proposal_digest=DIGEST, epoch=12,
+        )
+    assert tuple(v.node_id for v in journal.votes(epoch=12, proposal_digest=DIGEST)) == ("node-a",)
+    journal.close()
+
+
 def test_vote_journal_requires_file_backed_storage():
     with pytest.raises(ValueError, match="durable_federation_vote_path_required"):
         FederationVoteJournal(":memory:")

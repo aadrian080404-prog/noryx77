@@ -77,6 +77,30 @@ def test_federation_requires_three_unique_members():
         FederationQuorum(("node-a", "node-b", "node-a"), epoch=1, verify_signature=lambda _: True)
 
 
+def test_membership_digest_is_order_independent_and_epoch_content_sensitive():
+    first = FederationQuorum(
+        ("node-a", "node-b", "node-c"), epoch=7, verify_signature=lambda _: True,
+    )
+    reordered = FederationQuorum(
+        ("node-c", "node-a", "node-b"), epoch=7, verify_signature=lambda _: True,
+    )
+    changed = FederationQuorum(
+        ("node-a", "node-b", "node-d"), epoch=7, verify_signature=lambda _: True,
+    )
+    assert first.membership_digest == reordered.membership_digest
+    assert first.membership_digest != changed.membership_digest
+
+
+def test_membership_digest_uses_unambiguous_canonical_encoding():
+    first = FederationQuorum(
+        ("a\\nb", "c", "d"), epoch=7, verify_signature=lambda _: True,
+    )
+    second = FederationQuorum(
+        ("a", "b\\nc", "d"), epoch=7, verify_signature=lambda _: True,
+    )
+    assert first.membership_digest != second.membership_digest
+
+
 def test_vote_batch_cannot_exceed_fixed_membership_size():
     with pytest.raises(ValueError, match="vote_count_exceeds_membership"):
         quorum().evaluate(

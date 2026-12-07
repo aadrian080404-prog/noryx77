@@ -7,6 +7,8 @@ distributed consensus protocol, or durable replication layer.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
+import json
 import re
 from typing import Callable, Sequence
 
@@ -85,6 +87,14 @@ class FederationQuorum:
     @property
     def members(self) -> tuple[str, ...]:
         return tuple(sorted(self._members))
+
+    @property
+    def membership_digest(self) -> str:
+        """Stable commitment to the exact sorted membership for this epoch."""
+        payload = json.dumps(
+            list(self.members), ensure_ascii=False, separators=(",", ":"),
+        ).encode("utf-8")
+        return hashlib.sha256(b"noryx7/federation-membership/v1\\0" + payload).hexdigest()
 
     def evaluate(
         self,

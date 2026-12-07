@@ -23,6 +23,14 @@ class FederationVoteJournal:
         self._db.execute("PRAGMA synchronous=FULL")
         self._db.execute(
             """
+            CREATE TABLE IF NOT EXISTS federation_epoch_memberships (
+                epoch INTEGER PRIMARY KEY,
+                membership_digest TEXT NOT NULL
+            )
+            """
+        )
+        self._db.execute(
+            """
             CREATE TABLE IF NOT EXISTS federation_votes (
                 epoch INTEGER NOT NULL,
                 proposal_digest TEXT NOT NULL,
@@ -86,6 +94,29 @@ class FederationVoteJournal:
             self._ensure_open()
             self._db.execute("BEGIN IMMEDIATE")
             try:
+                membership = self._db.execute(
+                    "SELECT membership_digest FROM federation_epoch_memberships WHERE epoch=?",
+                    (epoch,),
+                ).fetchone()
+                if membership is None:
+                    legacy = self._db.execute(
+                        "SELECT 1 FROM federation_votes WHERE epoch=? LIMIT 1", (epoch,),
+                    ).fetchone()
+                    if legacy is not None:
+                        raise RuntimeError("persisted_federation_membership_unbound")
+                    self._db.execute(
+                        "INSERT INTO federation_epoch_memberships (epoch, membership_digest) VALUES (?, ?)",
+                        (epoch, quorum.membership_digest),
+                    )
+                elif (
+                    type(membership) is not tuple or len(membership) != 1
+                    or type(membership[0]) is not str
+                    or len(membership[0]) != 64
+                    or any(ch not in "0123456789abcdef" for ch in membership[0])
+                ):
+                    raise RuntimeError("persisted_federation_membership_malformed")
+                elif membership[0] != quorum.membership_digest:
+                    raise PermissionError("federation_membership_changed_within_epoch")
                 for vote in votes:
                     row = self._db.execute(
                         "SELECT approved, signature FROM federation_votes "
