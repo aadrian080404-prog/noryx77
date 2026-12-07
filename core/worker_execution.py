@@ -309,8 +309,16 @@ class CanonicalWorkerAdapter:
             agent_identity = getattr(agent, "identity", None)
         except Exception:
             return WorkerStepExecution(None, VerificationResult(False, "identity", "worker_agent_identity_unavailable"))
+        from .identity import AgentIdentity
+        if authenticated_principal is not None and (
+            type(authenticated_principal) is not AgentIdentity
+            or not authenticated_principal.is_well_formed()
+        ):
+            return WorkerStepExecution(
+                None,
+                VerificationResult(False, "identity", "worker_authenticated_principal_invalid"),
+            )
         if self.identity_registry is not None:
-            from .identity import AgentIdentity
 
             if (
                 type(agent_identity) is not AgentIdentity
@@ -378,11 +386,13 @@ class CanonicalWorkerAdapter:
                     action,
                     lambda: agent.run(task, interaction_context=interaction_context),
                     calls_used=calls_used, execution_id=execution_id,
+                    principal=authenticated_principal,
                 )
             else:
                 operation = lambda: self.action_gate.authorize_and_execute(
                     action, lambda: agent.run(task),
                     calls_used=calls_used, execution_id=execution_id,
+                    principal=authenticated_principal,
                 )
             if self.recovery is not None:
                 decision, result = self.recovery.run_if_normal(
