@@ -72,7 +72,12 @@ class SkillQualificationRegistry:
 
     @staticmethod
     def _valid_text(value: str, limit: int = 256) -> bool:
-        return type(value) is str and bool(value.strip()) and len(value.encode("utf-8")) <= limit
+        if type(value) is not str or not value.strip():
+            return False
+        try:
+            return len(value.encode("utf-8")) <= limit
+        except UnicodeEncodeError:
+            return False
 
     @staticmethod
     def _valid_digest(value: str) -> bool:
