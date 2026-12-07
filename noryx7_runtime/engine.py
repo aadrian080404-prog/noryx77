@@ -286,7 +286,10 @@ class RuntimeEngine:
                 output = self._dispatch(envelope, executor)
 
                 # Verification is performed before any commit.
-                verified = bool(verifier(envelope, output))
+                verification_result = verifier(envelope, output)
+                if type(verification_result) is not bool:
+                    raise TypeError("verification_result_must_be_boolean")
+                verified = verification_result
 
                 # Force JSON-compatible output at the attestation boundary.
                 output_digest = _digest(output)

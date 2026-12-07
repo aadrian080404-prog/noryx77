@@ -165,3 +165,16 @@ def test_attestation_rejects_non_hex_provenance_and_previous_links():
     signer = Ed25519AttestationSigner.generate()
     for changes in ({"previous_attestation_digest": "z" * 64}, {"provenance_digest": "z" * 64, "provenance_seal": b"s" * 32}):
         with pytest.raises(ValueError): signed_attestation(make_attestation(signer, **changes), signer)
+
+
+def test_truthy_non_boolean_signature_verifier_is_rejected():
+    signer = Ed25519AttestationSigner.generate()
+    signed = signed_attestation(make_attestation(signer), signer)
+
+    class TruthyVerifier:
+        def verify(self, attestation, signature):
+            return 1
+
+    assert verify_attestation(signed, TruthyVerifier()) is False
+    chain_verifier = AttestationChainVerifier(TruthyVerifier())
+    assert chain_verifier.verify_chain([signed]) is False

@@ -234,7 +234,7 @@ class AttestationChainVerifier:
             if not hmac.compare_digest(attestation.previous_attestation_digest, previous_digest):
                 return False
             try:
-                if not self.verifier.verify(attestation, attestation.signature):
+                if self.verifier.verify(attestation, attestation.signature) is not True:
                     return False
                 previous_digest = attestation_digest(attestation)
             except (TypeError, ValueError):
@@ -256,4 +256,4 @@ def verify_attestation(attestation, signer):
     _validate_attestation(attestation)
     if not callable(getattr(signer, "verify", None)):
         raise TypeError("signer must expose verify")
-    return bool(signer.verify(attestation, attestation.signature))
+    return signer.verify(attestation, attestation.signature) is True
