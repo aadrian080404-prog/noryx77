@@ -108,6 +108,8 @@ class EventGraph:
             raise TypeError("observation_required")
         if len(self._observations) >= self._max_events:
             raise OverflowError("event_graph_capacity")
+        if any(item.observation_id == observation.observation_id for item in self._observations):
+            raise ValueError("duplicate_observation_id")
         if type(related_to) not in (tuple, list):
             raise TypeError("related_node_sequence_required")
         related = tuple(dict.fromkeys(_text(node, MAX_ID) for node in related_to))
