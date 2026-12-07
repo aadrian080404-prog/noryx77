@@ -90,14 +90,30 @@ class EncryptedRecordStore:
 
     @staticmethod
     def _envelope(row) -> EncryptedEnvelope:
-        return EncryptedEnvelope(
-            key_id=row[0],
-            nonce=bytes(row[1]),
-            ciphertext=bytes(row[2]),
-            aad=bytes(row[3]),
-            version=row[4],
-            algorithm=row[5],
-        )
+        try:
+            if type(row) is not tuple or len(row) != 6:
+                raise ValueError
+            key_id, nonce, ciphertext, aad, version, algorithm = row
+            if (
+                type(key_id) is not str
+                or not key_id.strip()
+                or len(key_id.encode("utf-8")) > EncryptedRecordStore.MAX_KEY_ID_BYTES
+                or type(nonce) is not bytes
+                or type(ciphertext) is not bytes
+                or type(aad) is not bytes
+                or type(version) is not int
+                or type(algorithm) is not str
+            ):
+                raise ValueError
+            envelope = EncryptedEnvelope(
+                key_id=key_id, nonce=nonce, ciphertext=ciphertext,
+                aad=aad, version=version, algorithm=algorithm,
+            )
+            if not envelope.is_well_formed():
+                raise ValueError
+            return envelope
+        except (TypeError, ValueError, UnicodeError):
+            raise RuntimeError("persisted_encrypted_record_malformed") from None
 
     def put(self, record_id: str, plaintext: bytes, *, key_id: str) -> None:
         self._ensure_open()
