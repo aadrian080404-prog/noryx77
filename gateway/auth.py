@@ -64,6 +64,7 @@ class SessionAuthority:
 
         payload = {
             "client_id": client_id,
+            "identity_kind": "untrusted_client_label",
             "exp": int(time.time()) + self._ttl,
             "nonce": secrets.token_urlsafe(18),
         }
@@ -98,12 +99,15 @@ class SessionAuthority:
         if not isinstance(payload, dict):
             raise SessionError("session_token_malformed")
 
-        if set(payload) != {"client_id", "exp", "nonce"}:
+        if set(payload) != {"client_id", "identity_kind", "exp", "nonce"}:
             raise SessionError("session_token_malformed")
 
         exp = payload.get("exp")
         client_id = payload.get("client_id")
         nonce = payload.get("nonce")
+        identity_kind = payload.get("identity_kind")
+        if type(identity_kind) is not str or identity_kind != "untrusted_client_label":
+            raise SessionError("session_token_malformed")
         if type(exp) is not int:
             raise SessionError("session_token_malformed")
         if type(client_id) is not str or not client_id.strip():
