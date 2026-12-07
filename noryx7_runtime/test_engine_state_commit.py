@@ -89,3 +89,27 @@ def test_truthy_non_boolean_result_verification_never_commits():
     assert dispatched == ["a"]
     assert journal.snapshot() == ()
     assert journal.reservation("non-boolean-verification", "a") is not None
+
+
+def test_external_commit_failure_rolls_back_success_shaped_journal_entry_and_keeps_fence():
+    signer = Ed25519AttestationSigner.generate()
+    verifier = Ed25519AttestationVerifier.from_public_key_bytes(signer.public_key_bytes)
+    journal = StateJournal(verifier=verifier, runtime_id="runtime-test")
+    engine = RuntimeEngine(
+        runtime_id="runtime-test", state_journal=journal, attestation_signer=signer,
+    )
+    dispatched = []
+    result = engine.execute(
+        Intent("run", "user"),
+        [PlanStep("a", "tool.call", "target", {})],
+        executor=lambda action: dispatched.append(action.step_id) or {"ok": True},
+        verifier=lambda action, output: output["ok"],
+        committer=lambda *args: (_ for _ in ()).throw(RuntimeError("commit outcome unavailable")),
+        execution_id="external-commit-failed",
+    )
+
+    assert result.status is ExecutionStatus.FAILED
+    assert result.error == "RuntimeError"
+    assert dispatched == ["a"]
+    assert journal.snapshot() == ()
+    assert journal.reservation("external-commit-failed", "a") is not None

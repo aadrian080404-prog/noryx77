@@ -379,9 +379,11 @@ class RuntimeEngine:
             # ----------------------------
             # Commit boundary
             # ----------------------------
+            journal_appended = False
             try:
                 if self._state_journal is not None:
                     self._state_journal.append(attestation)
+                    journal_appended = True
 
                 if committer is not None:
                     committer(
@@ -391,17 +393,20 @@ class RuntimeEngine:
                     )
 
             except Exception as exc:
-                # The journal append consumes the reservation. If the
-                # external commit boundary fails afterwards, restore the
-                # exact pre-dispatch reservation so the execution step
-                # remains permanently blocked from re-dispatch.
+                # A failed external commit must not leave a success-shaped
+                # journal entry. Roll back only this exact last append; the
+                # rollback restores the original reservation, keeping the
+                # possibly-dispatched action fenced against duplicate effects.
                 if self._state_journal is not None and reservation is not None:
                     try:
-                        self._state_journal.restore_reservation(reservation)
+                        if journal_appended:
+                            self._state_journal.rollback_last(attestation)
+                        else:
+                            self._state_journal.restore_reservation(reservation)
                     except Exception as restore_exc:
-                        # Losing the reservation after journal consumption would
-                        # reopen the execution step for duplicate dispatch. Fail closed.
-                        raise RuntimeError("reservation_restore_failed") from restore_exc
+                        # If the journal cannot be reconciled, fail closed:
+                        # never report success or release the dispatch fence.
+                        raise RuntimeError("journal_rollback_failed") from restore_exc
                 return self._result(
                     lifecycle,
                     ExecutionStatus.FAILED,
