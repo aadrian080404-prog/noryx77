@@ -8,7 +8,6 @@ boundary and the backing store retains authenticated ciphertext only.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
 from math import isfinite
 from typing import Any
 
@@ -18,6 +17,7 @@ from .secure_storage import EncryptedRecordStore, StoredCiphertext
 
 
 SCHEMA_VERSION = 1
+_MEMORY_KINDS = {"working", "local", "edge", "cloud", "long_term", "suspended"}
 
 
 def _unique_json_object(pairs):
@@ -28,6 +28,17 @@ def _unique_json_object(pairs):
             raise ValueError("duplicate_json_key")
         result[key] = value
     return result
+
+
+def _valid_utf8_identifier(value: object, *, allow_empty: bool = False) -> bool:
+    if type(value) is not str:
+        return False
+    if not allow_empty and not value.strip():
+        return False
+    try:
+        return len(value.encode("utf-8")) <= 256
+    except UnicodeEncodeError:
+        return False
 
 
 class EncryptedMemoryStore:
@@ -57,14 +68,11 @@ class EncryptedMemoryStore:
         if type(item) is not MemoryItem:
             raise ValueError("memory_item_required")
         if (
-            type(item.memory_id) is not str
-            or not item.memory_id.strip()
-            or len(item.memory_id.encode("utf-8")) > 256
+            not _valid_utf8_identifier(item.memory_id)
             or type(item.kind) is not str
-            or item.kind not in {"working", "local", "edge", "cloud", "long_term", "suspended"}
+            or item.kind not in _MEMORY_KINDS
             or type(item.source) is not str
-            or type(item.execution_id) is not str
-            or len(item.execution_id.encode("utf-8")) > 256
+            or not _valid_utf8_identifier(item.execution_id, allow_empty=True)
         ):
             raise ValueError("invalid_memory_metadata")
         if (
@@ -90,7 +98,7 @@ class EncryptedMemoryStore:
                 separators=(",", ":"),
                 allow_nan=False,
             ).encode("utf-8")
-        except (TypeError, ValueError) as exc:
+        except (TypeError, ValueError, UnicodeEncodeError) as exc:
             raise ValueError("memory_content_not_persistable") from exc
 
     @staticmethod
@@ -113,37 +121,17 @@ class EncryptedMemoryStore:
             raise ValueError("invalid_persisted_memory_schema")
 
         memory_id = payload["memory_id"]
-        try:
-            valid_memory_id = (
-                type(memory_id) is str
-                and bool(memory_id.strip())
-                and len(memory_id.encode("utf-8")) <= 256
-                and type(record_id) is str
-                and bool(record_id.strip())
-                and len(record_id.encode("utf-8")) <= 256
-            )
-        except UnicodeEncodeError as exc:
-            raise ValueError("invalid_persisted_memory") from exc
-        if not valid_memory_id:
+        if not _valid_utf8_identifier(memory_id) or not _valid_utf8_identifier(record_id):
             raise ValueError("invalid_persisted_memory")
         if memory_id != record_id:
             raise ValueError("memory_identity_mismatch")
 
         execution_id = payload.get("execution_id", "")
-        try:
-            valid_execution_id = (
-                type(execution_id) is str
-                and len(execution_id.encode("utf-8")) <= 256
-            )
-        except UnicodeEncodeError as exc:
-            raise ValueError("invalid_persisted_memory") from exc
-        if not valid_execution_id:
+        if not _valid_utf8_identifier(execution_id, allow_empty=True):
             raise ValueError("invalid_persisted_memory")
-        if (
-            type(payload.get("kind")) is not str
-            or payload["kind"] not in {"working", "local", "edge", "cloud", "long_term", "suspended"}
-            or type(payload.get("source")) is not str
-        ):
+        if type(payload.get("kind")) is not str or payload["kind"] not in _MEMORY_KINDS:
+            raise ValueError("invalid_persisted_memory")
+        if type(payload.get("source")) is not str:
             raise ValueError("invalid_persisted_memory")
         importance = payload["importance"]
         if (
@@ -165,10 +153,15 @@ class EncryptedMemoryStore:
         selected_key_id = self._default_key_id if key_id is None else key_id
         if type(selected_key_id) is not str or not selected_key_id.strip():
             raise ValueError("memory_key_id_required")
-        self._store.put(item.memory_id, self._serialize(item), key_id=selected_key_id)
+        serialized = self._serialize(item)
+        self._store.put(item.memory_id, serialized, key_id=selected_key_id)
 
     def list(self, kind: str | None = None, *, execution_id: str | None = None) -> tuple[MemoryItem, ...]:
         """Return decrypted records using the MemoryStore read contract."""
+        if kind is not None and (type(kind) is not str or kind not in _MEMORY_KINDS):
+            raise ValueError("invalid_memory_kind_filter")
+        if execution_id is not None and not _valid_utf8_identifier(execution_id):
+            raise ValueError("invalid_memory_execution_filter")
         items = []
         for record in self._store.snapshot_ciphertext():
             item = self.get(record.record_id, execution_id=execution_id)
@@ -177,18 +170,23 @@ class EncryptedMemoryStore:
         return tuple(items)
 
     def get(self, memory_id: str, *, execution_id: str | None = None) -> MemoryItem | None:
+        if not _valid_utf8_identifier(memory_id):
+            raise ValueError("invalid_memory_id")
+        if execution_id is not None and not _valid_utf8_identifier(execution_id):
+            raise ValueError("invalid_memory_execution_id")
         plaintext = self._store.get(memory_id)
         if plaintext is None:
             return None
         item = self._deserialize(memory_id, plaintext)
-        if execution_id is not None:
-            if not isinstance(execution_id, str) or not execution_id.strip() or len(execution_id.encode("utf-8")) > 256:
-                return None
-            if not item.execution_id or item.execution_id != execution_id:
-                return None
+        if execution_id is not None and (
+            not item.execution_id or item.execution_id != execution_id
+        ):
+            return None
         return item
 
     def delete(self, memory_id: str) -> bool:
+        if not _valid_utf8_identifier(memory_id):
+            raise ValueError("invalid_memory_id")
         return self._store.delete(memory_id)
 
     def __len__(self) -> int:
