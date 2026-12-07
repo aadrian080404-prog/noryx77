@@ -1255,3 +1255,17 @@ This pass traced the actual `Hypersynth.run()` allocation/execution path against
 - Repaired the FINCH test module structure so the pre-existing hostile-input and derived-record tests are actually collected by pytest; added regressions for iterator inputs, derived observations, malformed batches, and no-partial-mutation behavior.
 - These are input-integrity and deterministic-state improvements only. FINCH forecasts remain heuristic severity aggregates, explicitly uncalibrated and not probabilities; trusted holdout provenance and statistical calibration remain open.
 - CI for the new W07 commits is pending on the resulting exact branch head.
+
+
+## 40. W07 — duplicate observation identity rejection (2026-12-07)
+
+- `EventGraph.add()` now rejects an observation whose `observation_id` is already present in the graph, before changing observations or edges. This prevents the graph snapshot from silently collapsing duplicate event identities into one node while retaining multiple event records.
+- Added a regression test asserting the explicit rejection reason and proving that both the observations and graph snapshot remain unchanged after the rejected insertion.
+- This is a local graph-integrity invariant; it does not establish trusted event provenance, distributed deduplication, calibrated forecasting or independent semantic verification.
+
+### Exact-head verification note — 2026-12-07
+
+- On prior HEAD `5d2bcc2af961a02f3514d2c2094588b2c17012c2`, NORYX7 Tests and Core Verification passed; JARVIS Polyglot, Runner Smoke and Source Secrecy passed.
+- Foundation Verification failed only in the Android Browser Gradle dependency-resolution step. The log shows repeated HTTP 429 Too Many Requests responses from Maven Central for Kotlin/ASM/JDOM and related dependencies; Python compilation and the complete pytest suite had succeeded in that job. This is classified as an external dependency-resolution failure, not as a successful Android build.
+- GitHub accepted a rerun of the failed Foundation job. The rerun must finish successfully before Foundation is marked verified.
+- The duplicate-observation code and regression test were added after that run. Their verification must be read from CI on the resulting exact HEAD; no previous test count is carried forward.
