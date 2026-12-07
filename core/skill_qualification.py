@@ -115,6 +115,18 @@ class SkillQualificationRegistry:
     def _validate_audit_chain(self) -> None:
         if self._db is None:
             return
+
+        # Rebuild the durable snapshot on every guarded operation. This keeps
+        # long-lived registry instances coherent with transitions committed by
+        # other processes and prevents appending onto an unverified event tail.
+        persisted = {}
+        for row in self._db.execute(
+            "SELECT agent_id, skill_name, version, status, evidence_digest, actor_id, revision "
+            "FROM skill_qualifications"
+        ):
+            record = self._record_from_row(row)
+            persisted[(record.agent_id, record.skill_name, record.version)] = record
+
         previous_digest = ""
         latest = {}
         for row in self._db.execute(
@@ -145,13 +157,13 @@ class SkillQualificationRegistry:
                 raise RuntimeError("skill_qualification_audit_chain_invalid")
             previous_digest = recorded_digest
             latest[(agent_id, skill_name, version)] = (revision, status, evidence_digest, actor_id)
-        for key, record in self._records.items():
-            if latest.get(key) != (
-                record.revision, record.status, record.evidence_digest, record.actor_id
-            ):
-                raise RuntimeError("skill_qualification_audit_state_mismatch")
-        if set(latest) != set(self._records):
+        expected = {
+            key: (record.revision, record.status, record.evidence_digest, record.actor_id)
+            for key, record in persisted.items()
+        }
+        if latest != expected:
             raise RuntimeError("skill_qualification_audit_state_mismatch")
+        self._records = persisted
 
     @classmethod
     def _record_from_row(cls, row) -> SkillQualification:
@@ -201,12 +213,17 @@ class SkillQualificationRegistry:
         key = (agent_id, skill_name, version)
         with self._lock:
             self._ensure_open()
+            if self._db is not None:
+                self._validate_audit_chain()
             if key in self._records:
                 raise ValueError("skill_qualification_already_exists")
             record = SkillQualification(agent_id, skill_name, version, "proposed", "", proposer_id, 1)
             if self._db is not None:
                 self._db.execute("BEGIN IMMEDIATE")
                 try:
+                    self._validate_audit_chain()
+                    if key in self._records:
+                        raise ValueError("skill_qualification_already_exists")
                     self._db.execute(
                         "INSERT INTO skill_qualifications VALUES (?, ?, ?, ?, ?, ?, ?)",
                         (record.agent_id, record.skill_name, record.version, record.status,
@@ -263,6 +280,8 @@ class SkillQualificationRegistry:
         key = (agent_id, skill_name, version)
         with self._lock:
             self._ensure_open()
+            if self._db is not None:
+                self._validate_audit_chain()
             current = self._records.get(key)
             if current is None:
                 raise KeyError("skill_qualification_not_found")
@@ -288,6 +307,7 @@ class SkillQualificationRegistry:
             if self._db is not None:
                 self._db.execute("BEGIN IMMEDIATE")
                 try:
+                    self._validate_audit_chain()
                     cursor = self._db.execute(
                         "UPDATE skill_qualifications SET status=?, evidence_digest=?, actor_id=?, revision=? "
                         "WHERE agent_id=? AND skill_name=? AND version=? AND status=? AND revision=?",
@@ -311,6 +331,7 @@ class SkillQualificationRegistry:
             self._ensure_open()
             key = (agent_id, skill_name, version)
             if self._db is not None:
+                self._validate_audit_chain()
                 row = self._db.execute(
                     "SELECT agent_id, skill_name, version, status, evidence_digest, actor_id, revision "
                     "FROM skill_qualifications WHERE agent_id=? AND skill_name=? AND version=?",
