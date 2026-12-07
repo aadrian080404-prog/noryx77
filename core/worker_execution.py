@@ -339,6 +339,14 @@ class CanonicalWorkerAdapter:
                 or principal_id != authenticated_principal.agent_id
             ):
                 return WorkerStepExecution(None, VerificationResult(False, "identity", "worker_authenticated_principal_binding_mismatch"))
+            # A caller-supplied epoch is only a claim. Strict mode requires the
+            # live recovery authority that can fence dispatch and state changes.
+            if self.recovery is None:
+                return WorkerStepExecution(None, VerificationResult(False, "recovery", "worker_recovery_authority_required"))
+            try:
+                self.recovery.require_normal(expected_epoch=execution_envelope.recovery_epoch)
+            except Exception:
+                return WorkerStepExecution(None, VerificationResult(False, "recovery", "worker_recovery_authority_unavailable"))
             def validate_envelope_bindings():
                 current_bindings = dict(envelope_bindings)
                 if self.recovery is not None:

@@ -899,6 +899,7 @@ def test_canonical_worker_envelope_mode_validates_all_authorities_before_and_aft
     from core.tools import CapabilityMetadata
     from core.universal_intelligence import SpecialistRoute
     from core.worker_execution import CanonicalWorkerAdapter
+    from core.recovery import RecoveryController
 
     task, action = runtime_pair()
     context = ContextSnapshot("root-task-1", {"objective": "find evidence"}, ("root-task-1",), 1)
@@ -908,8 +909,10 @@ def test_canonical_worker_envelope_mode_validates_all_authorities_before_and_aft
     identity_registry = IdentityRegistry()
     identity_registry.register(worker_identity)
     qualification_registry, qualification = make_approved_qualification_registry()
+    recovery = RecoveryController()
     item = envelope(
         uif_route_id=route.route_id,
+        recovery_epoch=recovery.epoch,
         interaction_context_digest=context_snapshot_digest(context),
         action_spec_digest=action_spec_digest(action),
     )
@@ -920,7 +923,7 @@ def test_canonical_worker_envelope_mode_validates_all_authorities_before_and_aft
         "specialist_route": route,
         "qualification_snapshot": qualification,
         "qualification_registry": qualification_registry,
-        "recovery_epoch": 3,
+        "recovery_epoch": recovery.epoch,
     }
 
     class Gate:
@@ -934,7 +937,7 @@ def test_canonical_worker_envelope_mode_validates_all_authorities_before_and_aft
         def run(self, task):
             return AgentResult(self.agent_id, task.task_id, "completed", "ok", VerificationResult(True, "agent_result", "ok"), task.execution_id)
 
-    result = CanonicalWorkerAdapter(Gate(), identity_registry=identity_registry).execute(
+    result = CanonicalWorkerAdapter(Gate(), identity_registry=identity_registry, recovery=recovery).execute(
         Agent(), task, action, calls_used=0, execution_id="exec-1",
         authenticated_principal=principal, execution_envelope=item,
         envelope_bindings=bindings,
@@ -950,6 +953,7 @@ def test_canonical_worker_envelope_mode_rejects_qualification_change_after_dispa
     from core.tools import CapabilityMetadata
     from core.universal_intelligence import SpecialistRoute
     from core.worker_execution import CanonicalWorkerAdapter
+    from core.recovery import RecoveryController
 
     task, action = runtime_pair()
     context = ContextSnapshot("root-task-1", {"objective": "find evidence"}, ("root-task-1",), 1)
@@ -959,8 +963,10 @@ def test_canonical_worker_envelope_mode_rejects_qualification_change_after_dispa
     identity_registry = IdentityRegistry()
     identity_registry.register(worker_identity)
     qualification_registry, qualification = make_approved_qualification_registry()
+    recovery = RecoveryController()
     item = envelope(
         uif_route_id=route.route_id,
+        recovery_epoch=recovery.epoch,
         interaction_context_digest=context_snapshot_digest(context),
         action_spec_digest=action_spec_digest(action),
     )
@@ -971,7 +977,7 @@ def test_canonical_worker_envelope_mode_rejects_qualification_change_after_dispa
         "specialist_route": route,
         "qualification_snapshot": qualification,
         "qualification_registry": qualification_registry,
-        "recovery_epoch": 3,
+        "recovery_epoch": recovery.epoch,
     }
 
     class Gate:
@@ -989,7 +995,7 @@ def test_canonical_worker_envelope_mode_rejects_qualification_change_after_dispa
         def run(self, task):
             return AgentResult(self.agent_id, task.task_id, "completed", "ok", VerificationResult(True, "agent_result", "ok"), task.execution_id)
 
-    result = CanonicalWorkerAdapter(Gate(), identity_registry=identity_registry).execute(
+    result = CanonicalWorkerAdapter(Gate(), identity_registry=identity_registry, recovery=recovery).execute(
         Agent(), task, action, calls_used=0, execution_id="exec-1",
         authenticated_principal=principal, execution_envelope=item,
         envelope_bindings=bindings,
@@ -997,3 +1003,32 @@ def test_canonical_worker_envelope_mode_rejects_qualification_change_after_dispa
     assert result.result is None
     assert not result.verification.valid
     assert result.verification.reason == "worker_qualification_changed"
+
+def test_strict_worker_envelope_requires_live_recovery_authority_before_dispatch():
+    from core.identity import AgentIdentity
+    from core.worker_execution import CanonicalWorkerAdapter
+
+    calls = []
+
+    class Gate:
+        def authorize_and_execute(self, action, callback, **kwargs):
+            calls.append("gate")
+            return type("Decision", (), {"allowed": True, "verification": VerificationResult(True, "action_gate", "ok")})(), callback()
+
+    class Agent:
+        agent_id = "agent-1"
+        def run(self, task):
+            calls.append("agent")
+            return AgentResult(self.agent_id, task.task_id, "completed", "ok", VerificationResult(True, "agent_result", "ok"), task.execution_id)
+
+    task, action = runtime_pair()
+    principal = AgentIdentity("principal-1", b"\\x09" * 32)
+    result = CanonicalWorkerAdapter(Gate()).execute(
+        Agent(), task, action, calls_used=0, execution_id="exec-1",
+        authenticated_principal=principal, execution_envelope=envelope(),
+        envelope_bindings={"principal_id": principal.agent_id},
+    )
+    assert result.result is None
+    assert result.verification.reason == "worker_recovery_authority_required"
+    assert calls == []
+
