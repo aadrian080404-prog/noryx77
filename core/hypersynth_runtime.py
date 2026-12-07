@@ -19,11 +19,12 @@ from .tools import ToolExecutor
 from .frontier_capabilities import install_frontier_capabilities
 from .operational_fabric import OperationalAgentFabric
 from .skill_qualification import SkillQualificationRegistry
+from .universal_intelligence import UniversalIntelligenceFabric
 
 
 class HypersynthRuntime:
     """Fail-closed facade owning HYPERSYNTH safety dependencies and context."""
-    def __init__(self, verifier=None, router=None, planner=None, audit=None, limits=None, memory=None, clock=None, recovery=None, qualification_registry=None, require_worker_envelope=False, principal_registry=None, provider_executor=None):
+    def __init__(self, verifier=None, router=None, planner=None, audit=None, limits=None, memory=None, clock=None, recovery=None, qualification_registry=None, require_worker_envelope=False, principal_registry=None, provider_executor=None, independent_verifier=None):
         self.audit = audit or AuditLog()
         self.verifier = verifier or VerificationEngine()
         self.router = router or ResourceRouter()
@@ -67,6 +68,7 @@ class HypersynthRuntime:
             operational_fabric=self.operational_fabric,
             require_worker_envelope=self.require_worker_envelope,
             principal_registry=self.principal_registry,
+            universal_intelligence=UniversalIntelligenceFabric(independent_verifier=independent_verifier),
         )
 
     def _execute_agent_collaboration(self, target, parameters):

@@ -177,5 +177,22 @@ class RuntimeBoundaryTests(unittest.TestCase):
                 ledger.close()
 
 
+    def test_top_level_runtime_injects_independent_verifier_into_uif(self):
+        def independent_verifier(task, assessments):
+            return VerificationResult(
+                True, "independent_semantic_verification", "external_test_verifier",
+            )
+
+        runtime = NORYXRuntime(independent_verifier=independent_verifier)
+        self.assertIs(
+            runtime.hypersynth.kernel.universal_intelligence.independent_verifier,
+            independent_verifier,
+        )
+        self.assertIs(
+            runtime.hypersynth.kernel.subtask_uif_router.fabric.independent_verifier,
+            independent_verifier,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
