@@ -521,10 +521,12 @@ class PrincipalProofAuthority:
                             (challenge_id,),
                         )
                     self._db.execute("COMMIT")
-                    challenge = self._challenge_from_row(row) if row is not None else None
                 except Exception:
                     self._db.execute("ROLLBACK")
                     raise
+                # Parsing happens after the committed deletion: malformed
+                # persisted rows remain consumed and cannot be replayed.
+                challenge = self._challenge_from_row(row) if row is not None else None
         if challenge is None:
             raise PermissionError("principal_challenge_unknown_or_replayed")
         expected_statement = self._statement(
