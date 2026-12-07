@@ -30,6 +30,17 @@ class MachineInspiredTests(unittest.TestCase):
         self.assertEqual(result[0].calibration_status, "uncalibrated")
         self.assertEqual(result[0].score_semantics, "heuristic_severity_mean_not_probability")
 
+    def test_extremely_large_integer_inputs_fail_closed_without_overflow(self):
+        huge = 10 ** 1000
+        with self.assertRaisesRegex(ValueError, "invalid_timestamp"):
+            Observation("huge-time", huge, "test", "system", "signal", 0.1)
+        with self.assertRaisesRegex(ValueError, "invalid_severity"):
+            Observation("huge-severity", 1.0, "test", "system", "signal", huge)
+        with self.assertRaisesRegex(ValueError, "invalid_anomaly_baseline"):
+            MachineInspiredAnalyzer(anomaly_baseline=huge)
+        with self.assertRaisesRegex(ValueError, "invalid_horizon"):
+            MachineInspiredAnalyzer().forecast((self.obs(),), horizon=huge)
+
     def test_graph_digest_is_deterministic(self):
         graph = EventGraph(max_events=4)
         graph.add(self.obs("o1"), related_to=("device", "network"))
