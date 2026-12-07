@@ -149,7 +149,7 @@ def test_federation_requires_exact_nonnegative_integer_epochs(epoch):
         )
 
 
-@pytest.mark.parametrize("node_id", ["bad\\ud800", "x" * 257])
+@pytest.mark.parametrize("node_id", ["bad" + chr(0xD800), "x" * 257])
 def test_federation_rejects_invalid_or_oversized_utf8_node_identity(node_id):
     with pytest.raises(ValueError, match="invalid_node_id"):
         NodeVote(node_id, 7, DIGEST, True, b"sig")
