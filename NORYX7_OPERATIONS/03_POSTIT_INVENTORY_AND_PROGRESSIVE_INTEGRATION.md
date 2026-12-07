@@ -1291,3 +1291,23 @@ This pass traced the actual `Hypersynth.run()` allocation/execution path against
 - Test commit: `245d31a5f3a71d3b71df496a01948ef4410476b4`.
 - This is a local persisted-record schema boundary. It does not authenticate memory provenance, add external key custody, or provide cross-store atomic commit.
 - CI for the new code/test head is running; no result from an earlier head is carried forward.
+
+
+## 43. W03 — strict read-side memory identifiers (2026-12-07)
+
+- `EncryptedMemoryStore.get()` and `delete()` now validate exact built-in UTF-8 identifiers before calling the storage layer; empty, oversized, malformed-Unicode, and string-subclass identifiers fail closed.
+- `list()` validates kind and execution-scope filters instead of silently accepting malformed filter values. Read-side execution IDs use the same bounded identifier contract.
+- Serialization normalizes malformed Unicode/content encoding failures to `memory_content_not_persistable` and validates metadata before persistence.
+- Regression tests cover hostile string subclasses, invalid Unicode, empty/oversized IDs, and invalid filters.
+- Code commit: `d0296e76741f9333289fee6abb19e045f4d21dfd`.
+- Test commit: `3f7d39403e81fc7569806d79953a55203f430227`.
+- This hardens the local memory API boundary; it does not solve key custody, provenance authentication, or cross-store transactions.
+
+## 44. W07 — FINCH finite-number overflow handling (2026-12-07)
+
+- Added a shared exact-type finite-number predicate that treats integer-to-float overflow as invalid input rather than leaking `OverflowError` from numeric validation.
+- Applied it to observation timestamps/severity, anomaly baseline, and forecast horizon. Ordinary finite `int`/`float` values remain supported; booleans and numeric subclasses remain rejected.
+- Added adversarial tests using extremely large integers across all four input boundaries.
+- Code commit: `be42ff3636de2f98299fc00a4496ff855fb945f1`.
+- Test commit: `ce11f9018e4bd4e610cf02ded6dffccd96378776`.
+- This is input validation, not calibrated forecasting or an independently sourced holdout guarantee.
