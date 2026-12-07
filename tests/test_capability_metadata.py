@@ -108,7 +108,7 @@ def test_side_effecting_capability_uses_durable_provider_executor(tmp_path):
     assert record.logical_target == "merchant:42"
     assert record.provider == "payment-provider"
     assert record.attempt_count == 1
-    assert calls == [{"payload": {"amount": 125}, "operation_id": "stable-charge-1"}]
+    assert calls == [{"payload": {"amount": 125}, "operation_id": operation_id}]
 
     replay_output, replay_check = tools.execute(action, execution_id="execution-1", principal=identity)
     assert replay_output is None
