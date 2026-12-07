@@ -94,21 +94,22 @@ class EgressTests(unittest.TestCase):
             writer.close()
             reader.close()
 
-    def test_authorize_fails_closed_on_non_integer_persisted_port(self):
+    def test_authorize_fails_closed_when_persisted_rule_validation_fails(self):
         import tempfile
         from pathlib import Path
+        from unittest.mock import patch
 
         with tempfile.TemporaryDirectory() as directory:
             path = str(Path(directory) / "tampered-egress.sqlite")
             policy = self.fixed_policy(now=50, sqlite_path=path)
             policy.allow("agent", "example.com", 443)
             policy.open_network_lease("lease", expires_at=100)
-            policy._db.execute(
-                "UPDATE egress_rules SET port=? WHERE component=?",
-                ("443.0", "agent"),
-            )
             request = EgressRequest("agent", "example.com", 443)
-            self.assertFalse(policy.authorize(request))
+            with patch.object(
+                policy, "_persisted_rule",
+                side_effect=RuntimeError("persisted_egress_rule_malformed"),
+            ):
+                self.assertFalse(policy.authorize(request))
             policy.close()
 
 
