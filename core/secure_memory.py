@@ -20,6 +20,16 @@ from .secure_storage import EncryptedRecordStore, StoredCiphertext
 SCHEMA_VERSION = 1
 
 
+def _unique_json_object(pairs):
+    """Reject duplicate JSON object keys at every nesting level."""
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate_json_key")
+        result[key] = value
+    return result
+
+
 class EncryptedMemoryStore:
     """Persist JSON-compatible MemoryItems through the encrypted record store."""
 
@@ -88,6 +98,7 @@ class EncryptedMemoryStore:
         try:
             payload: Any = json.loads(
                 plaintext.decode("utf-8"),
+                object_pairs_hook=_unique_json_object,
                 parse_constant=lambda _value: (_ for _ in ()).throw(ValueError("non_finite_json_number")),
             )
         except (UnicodeDecodeError, ValueError) as exc:
