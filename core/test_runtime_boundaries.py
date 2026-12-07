@@ -158,5 +158,24 @@ class RuntimeBoundaryTests(unittest.TestCase):
         self.assertEqual(result["status"], "rejected"); self.assertEqual(result["verification"].reason, "input_limit_exceeded")
 
 
+    def test_top_level_runtime_injects_provider_executor_into_canonical_tool_path(self):
+        import os
+        import tempfile
+        from .provider_operation_ledger import ProviderOperationLedger
+        from .provider_resilience import ResilientProviderExecutor
+
+        with tempfile.TemporaryDirectory() as directory:
+            ledger = ProviderOperationLedger(os.path.join(directory, "provider.sqlite"))
+            executor = ResilientProviderExecutor(operation_ledger=ledger)
+            runtime = NORYXRuntime(provider_executor=executor)
+            try:
+                self.assertIs(runtime.hypersynth.tool_executor.provider_executor, executor)
+                self.assertIs(runtime.tool_executor, runtime.hypersynth.tool_executor)
+                self.assertIs(runtime.hypersynth.kernel.tool_executor, runtime.hypersynth.tool_executor)
+            finally:
+                runtime.close()
+                ledger.close()
+
+
 if __name__ == "__main__":
     unittest.main()

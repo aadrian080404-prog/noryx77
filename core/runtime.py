@@ -49,6 +49,7 @@ class NORYXRuntime:
         model_fabric=None,
         user_understanding: UserUnderstandingEngine | None = None,
         qualification_registry: SkillQualificationRegistry | None = None,
+        provider_executor=None,
     ):
         self.limits = limits or RuntimeLimits()
         if type(state_journal_require_encryption) is not bool:
@@ -122,6 +123,7 @@ class NORYXRuntime:
             memory=self.memory,
             recovery=self.recovery,
             qualification_registry=self.qualification_registry,
+            provider_executor=provider_executor,
         )
         self.capability_registry = self.hypersynth.tool_executor.capabilities
         self.tool_executor = self.hypersynth.tool_executor
