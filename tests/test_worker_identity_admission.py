@@ -26,9 +26,11 @@ def _pair():
 class _Gate:
     def __init__(self):
         self.calls = 0
+        self.received_principal = None
 
-    def authorize_and_execute(self, action, callback, *, calls_used, execution_id):
+    def authorize_and_execute(self, action, callback, *, calls_used, execution_id, principal=None):
         self.calls += 1
+        self.received_principal = principal
         result = callback()
         return SimpleNamespace(
             allowed=True,
@@ -113,7 +115,7 @@ def test_tool_executor_receives_authenticated_principal_not_agent_identity():
     registry.register(identity)
     gate = _Gate()
     tool_executor = _ToolExecutor()
-    authenticated_principal = object()
+    authenticated_principal, _ = AgentIdentityAuthority.generate("user-principal")
     task, action = _pair()
 
     result = CanonicalWorkerAdapter(
@@ -128,3 +130,46 @@ def test_tool_executor_receives_authenticated_principal_not_agent_identity():
     assert result.verification.valid
     assert tool_executor.received_principal is authenticated_principal
     assert tool_executor.received_principal is not identity
+
+
+
+def test_direct_worker_path_passes_authenticated_principal_to_action_gate():
+    agent_identity, _ = AgentIdentityAuthority.generate("agent-1")
+    principal, _ = AgentIdentityAuthority.generate("user-principal")
+    registry = IdentityRegistry()
+    registry.register(agent_identity)
+    gate = _Gate()
+    task, action = _pair()
+
+    result = CanonicalWorkerAdapter(
+        gate, identity_registry=registry,
+    ).execute(
+        _Agent(agent_identity), task, action,
+        calls_used=0, execution_id="exec-1",
+        authenticated_principal=principal,
+    )
+
+    assert result.result is not None
+    assert result.verification.valid
+    assert gate.received_principal is principal
+    assert gate.received_principal is not agent_identity
+
+
+def test_canonical_worker_rejects_non_identity_authenticated_principal():
+    identity, _ = AgentIdentityAuthority.generate("agent-1")
+    registry = IdentityRegistry()
+    registry.register(identity)
+    gate = _Gate()
+    task, action = _pair()
+
+    result = CanonicalWorkerAdapter(
+        gate, identity_registry=registry,
+    ).execute(
+        _Agent(identity), task, action,
+        calls_used=0, execution_id="exec-1",
+        authenticated_principal=object(),
+    )
+
+    assert result.result is None
+    assert result.verification.reason == "worker_authenticated_principal_invalid"
+    assert gate.calls == 0
