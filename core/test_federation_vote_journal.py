@@ -92,3 +92,16 @@ def test_vote_journal_rejects_malformed_persisted_evidence(tmp_path, column, val
         journal.votes(epoch=12, proposal_digest=DIGEST)
     journal.close()
 
+
+
+def test_vote_journal_rejects_malformed_duplicate_before_comparison(tmp_path):
+    journal = FederationVoteJournal(str(tmp_path / "duplicate-tamper.sqlite"))
+    quorum = make_quorum()
+    vote = make_vote("node-a")
+    journal.submit(quorum, (vote,), proposal_digest=DIGEST, epoch=12)
+    journal._db.execute(
+        "UPDATE federation_votes SET approved=2 WHERE node_id=?", ("node-a",),
+    )
+    with pytest.raises(RuntimeError, match="persisted_federation_vote_malformed"):
+        journal.submit(quorum, (vote,), proposal_digest=DIGEST, epoch=12)
+    journal.close()
