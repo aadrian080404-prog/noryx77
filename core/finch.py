@@ -20,6 +20,15 @@ MAX_EVENTS = 4096
 MAX_NEIGHBORS = 32
 
 
+def _finite_number(value: object) -> bool:
+    if type(value) not in (int, float):
+        return False
+    try:
+        return math.isfinite(value)
+    except (OverflowError, TypeError, ValueError):
+        return False
+
+
 def _text(value: str, limit: int = MAX_TEXT) -> str:
     if type(value) is not str or not value.strip():
         raise ValueError("invalid_text")
@@ -42,9 +51,9 @@ class Observation:
         _text(self.source, MAX_ID)
         _text(self.subject, MAX_ID)
         _text(self.signal)
-        if type(self.timestamp) not in (int, float) or not math.isfinite(self.timestamp):
+        if not _finite_number(self.timestamp):
             raise ValueError("invalid_timestamp")
-        if type(self.severity) not in (int, float) or not math.isfinite(self.severity) or not 0.0 <= self.severity <= 1.0:
+        if not _finite_number(self.severity) or not 0.0 <= self.severity <= 1.0:
             raise ValueError("invalid_severity")
 
 
@@ -134,7 +143,7 @@ class MachineInspiredAnalyzer:
     """Defensive event-fusion engine: relevance -> anomaly -> bounded forecast."""
 
     def __init__(self, *, anomaly_baseline: float = 0.5):
-        if type(anomaly_baseline) not in (int, float) or not math.isfinite(anomaly_baseline) or not 0.0 <= anomaly_baseline <= 1.0:
+        if not _finite_number(anomaly_baseline) or not 0.0 <= anomaly_baseline <= 1.0:
             raise ValueError("invalid_anomaly_baseline")
         self._baseline = float(anomaly_baseline)
 
@@ -170,7 +179,7 @@ class MachineInspiredAnalyzer:
         return tuple(sorted(result, key=lambda x: (-x.score, x.observation_id)))
 
     def forecast(self, observations: Sequence[Observation], *, horizon: float = 3600.0, limit: int = 8) -> tuple[Forecast, ...]:
-        if type(horizon) not in (int, float) or not math.isfinite(horizon) or horizon <= 0:
+        if not _finite_number(horizon) or horizon <= 0:
             raise ValueError("invalid_horizon")
         if type(limit) is not int or not 1 <= limit <= 8:
             raise ValueError("invalid_forecast_limit")
