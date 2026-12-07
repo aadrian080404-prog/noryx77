@@ -413,3 +413,14 @@ def test_challenge_expiry_is_checked_after_key_authority_lock(tmp_path, monkeypa
     authority.close()
     registry.close()
 
+
+
+def test_principal_key_registry_rejects_unencodable_utf8_identity():
+    _, registry, authority = setup_authority()
+    record = PrincipalKeyRecord(
+        "bad" + chr(0xD800), "key-2", 1, b"x" * 32, "authority",
+    )
+    with pytest.raises(ValueError, match="invalid_principal_key_record"):
+        registry.register(record)
+    authority.close()
+    registry.close()
