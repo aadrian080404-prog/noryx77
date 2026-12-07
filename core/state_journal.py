@@ -49,6 +49,8 @@ class StateJournal:
             raise ValueError("invalid_state_journal_encryption_policy")
         if require_encryption and (cipher is None or key_id is None):
             raise ValueError("state_journal_encryption_required")
+        if key_lifecycle is not None and cipher is None:
+            raise ValueError("key_lifecycle_requires_encrypted_state_journal")
         if (cipher is None) != (key_id is None):
             raise ValueError("state_journal_cipher_and_key_id_required_together")
         if cipher is not None and not isinstance(cipher, AuthenticatedCipher):

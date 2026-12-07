@@ -131,7 +131,7 @@ class ToolExecutor:
         # directly. They must pass through the durable provider ledger and use
         # the caller's stable action identity. The outer ActionGate remains the
         # sole authorization boundary.
-        if metadata.effect_class != "pure":
+        if metadata.effect_class in {"idempotent", "non_idempotent"}:
             if self.provider_executor is None or self.provider_executor.operation_ledger is None:
                 return None, VerificationResult(
                     False, "tool_policy", "provider_operation_ledger_required",
