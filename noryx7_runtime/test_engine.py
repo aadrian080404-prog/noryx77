@@ -166,3 +166,36 @@ def test_runtime_identity_rebinding_blocks_dispatch_and_commit():
     assert result.status is ExecutionStatus.FAILED
     assert result.error == "PermissionError"
     assert dispatched == [] and committed == []
+
+
+def test_runtime_identity_id_mismatch_is_rejected_at_construction():
+    runtime_identity = _bound_runtime_identity()
+    with pytest.raises(ValueError, match="runtime_identity_id_mismatch"):
+        RuntimeEngine(runtime_identity=runtime_identity, runtime_id="different-runtime")
+
+
+def test_runtime_identity_closed_after_dispatch_blocks_commit_and_keeps_reservation():
+    runtime_identity = _bound_runtime_identity()
+    signer = Ed25519AttestationSigner.generate()
+    journal = StateJournal(require_signatures=True, verifier=signer)
+    dispatched = []
+    committed = []
+    engine = RuntimeEngine(
+        attestation_signer=signer, runtime_identity=runtime_identity,
+        state_journal=journal,
+    )
+    def close_during_verification(envelope, output):
+        runtime_identity.close()
+        return True
+    result = engine.execute(
+        Intent("run", "user"), [step("a")],
+        executor=lambda action: dispatched.append(action) or "ok",
+        verifier=close_during_verification,
+        committer=lambda *args: committed.append(args),
+        execution_id="closed-runtime-execution",
+    )
+    assert result.status is ExecutionStatus.FAILED
+    assert result.error == "RuntimeError"
+    assert len(dispatched) == 1 and committed == []
+    assert journal.reservation("closed-runtime-execution", "a") is not None
+    assert journal.snapshot() == ()

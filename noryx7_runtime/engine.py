@@ -47,6 +47,7 @@ class RuntimeEngine:
         if identity_registry is not None and not isinstance(identity_registry, IdentityRegistry): raise TypeError("identity_registry must be an IdentityRegistry")
         if runtime_identity is not None and not isinstance(runtime_identity, RuntimeIdentity): raise TypeError("runtime_identity must be a RuntimeIdentity")
         if runtime_identity is not None and not runtime_identity.is_bound(): raise PermissionError("runtime_attestation_required")
+        if runtime_identity is not None and runtime_id is not None and runtime_identity.runtime_id != runtime_id: raise ValueError("runtime_identity_id_mismatch")
         if state_journal is not None and not isinstance(state_journal, StateJournal): raise TypeError("state_journal must be a StateJournal")
         if runtime_id is not None and (not isinstance(runtime_id, str) or not runtime_id): raise ValueError("runtime_id must be a non-empty string")
         if multi_auth_authority is not None and not isinstance(multi_auth_authority, SignedApprovalAuthority): raise TypeError("multi_auth_authority must be a SignedApprovalAuthority")
