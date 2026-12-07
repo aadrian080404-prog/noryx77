@@ -21,6 +21,7 @@ def test_session_issues_and_verifies_only_a_client_label():
     token = sessions.issue("bootstrap-secret", "browser-1")
     claims = sessions.verify(token)
     assert claims["client_id"] == "browser-1"
+    assert claims["identity_kind"] == "untrusted_client_label"
     assert type(claims["exp"]) is int
     assert type(claims["nonce"]) is str
     assert "principal_id" not in claims
@@ -82,11 +83,27 @@ def test_verify_rejects_noncanonical_or_unexpected_session_claims(payload):
         sessions.verify(token)
 
 
+
+@pytest.mark.parametrize("identity_kind", ["authenticated_principal", "principal", "", None, 7])
+def test_verify_rejects_identity_kind_escalation(identity_kind):
+    sessions = authority()
+    token = signed_payload(
+        sessions,
+        {
+            "client_id": "browser-1",
+            "identity_kind": identity_kind,
+            "exp": int(time.time()) + 300,
+            "nonce": "n",
+        },
+    )
+    with pytest.raises(SessionError, match="session_token_malformed"):
+        sessions.verify(token)
+
 def test_verify_rejects_expired_exact_integer_claim():
     sessions = authority()
     token = signed_payload(
         sessions,
-        {"client_id": "browser-1", "exp": int(time.time()) - 1, "nonce": "n"},
+        {"client_id": "browser-1", "identity_kind": "untrusted_client_label", "exp": int(time.time()) - 1, "nonce": "n"},
     )
     with pytest.raises(SessionError, match="session_token_expired"):
         sessions.verify(token)
