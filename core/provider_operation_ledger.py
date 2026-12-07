@@ -235,6 +235,13 @@ class ProviderOperationLedger:
                 ).fetchone()
                 if row is None:
                     raise KeyError("provider_operation_not_found")
+                if (
+                    type(row) is not tuple or len(row) != 2
+                    or type(row[0]) is not str or row[0] not in self._STATES
+                    or type(row[1]) is not str
+                    or (row[1] and not row[1].strip())
+                ):
+                    raise RuntimeError("persisted_provider_operation_malformed")
                 if row[0] not in expected:
                     raise RuntimeError("provider_operation_state_conflict")
                 if expected_provider is not None and row[1] != expected_provider:
