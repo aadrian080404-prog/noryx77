@@ -93,7 +93,13 @@ class FederationVoteJournal:
                         (epoch, proposal_digest, vote.node_id),
                     ).fetchone()
                     if row is not None:
-                        if bool(row[0]) != vote.approved or bytes(row[1]) != vote.signature:
+                        if (
+                            type(row) is not tuple or len(row) != 2
+                            or type(row[0]) is not int or row[0] not in (0, 1)
+                            or type(row[1]) is not bytes or not row[1]
+                        ):
+                            raise RuntimeError("persisted_federation_vote_malformed")
+                        if (row[0] == 1) != vote.approved or row[1] != vote.signature:
                             raise PermissionError("conflicting_persisted_node_vote")
                         continue
                     self._db.execute(
