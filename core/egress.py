@@ -268,15 +268,18 @@ class EgressPolicy:
             ).fetchone()
             if persisted is None:
                 return False
+            if type(persisted) is not tuple or len(persisted) != 6:
+                return False
+            # Preserve the explicit corruption signal for a malformed lease;
+            # callers may need to distinguish corrupted policy state from a
+            # normal deny decision.
+            _, expires_at = self._persisted_lease(persisted[:2])
+            if now >= expires_at:
+                return False
             try:
-                if type(persisted) is not tuple or len(persisted) != 6:
-                    return False
-                _, expires_at = self._persisted_lease(persisted[:2])
-                if now >= expires_at:
-                    return False
                 return self._persisted_rule(persisted[2:]) == rule
             except RuntimeError:
-                # Malformed durable policy evidence must never authorize egress.
+                # A malformed durable rule must never authorize network access.
                 return False
 
     def rules(self) -> tuple[tuple[str, str, int, str], ...]:

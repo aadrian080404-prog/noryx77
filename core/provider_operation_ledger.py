@@ -274,6 +274,10 @@ class ProviderOperationLedger:
                     values.append(provider)
                 if increment_attempt:
                     assignments.append("attempt_count=attempt_count+1")
+                    # A confirmed no-effect reconciliation may be retried,
+                    # but its previous receipt must not be misrepresented as
+                    # evidence for the newly dispatched attempt.
+                    assignments.extend(["receipt_digest=''", "reconciler_id=''"])
                 if receipt_digest is not None:
                     assignments.append("receipt_digest=?")
                     values.append(receipt_digest)
