@@ -1311,3 +1311,49 @@ This pass traced the actual `Hypersynth.run()` allocation/execution path against
 - Code commit: `be42ff3636de2f98299fc00a4496ff855fb945f1`.
 - Test commit: `ce11f9018e4bd4e610cf02ded6dffccd96378776`.
 - This is input validation, not calibrated forecasting or an independently sourced holdout guarantee.
+
+
+## 45. Cross-workstream checkpoint — authenticated principal into canonical worker (2026-12-07)
+
+### Exact-head verification
+- Code HEAD verified: `84633ecdede9dcc4c4ee3f6e2be0c7e94a105ba4`.
+- NORYX7 Tests: **1205 passed, 30 subtests passed**.
+- NORYX7 Core Verification: **1205 passed, 30 subtests passed**.
+- JARVIS Polyglot Verification (Python/Rust/Go): success.
+- Runner Smoke: success.
+- Source Secrecy: success.
+- Foundation Verification: success, including Python compilation, complete pytest suite and NORYX Browser verification.
+- All six workflows on this exact HEAD completed with conclusion `success`. Test counts are from the exact-head NORYX7 Tests log; no result is inferred from an earlier commit.
+
+### Implemented and observed on this HEAD
+- W02/W04: `CanonicalWorkerAdapter.execute()` validates the optional authenticated principal as a well-formed `AgentIdentity`, and the HYPERSYNTH call site forwards `authenticated_principal` to the adapter.
+- W02/W04: when a principal is present, the adapter passes it into the ActionGate authorization call; the ToolExecutor capability path also receives the principal. When absent, the ActionGate call preserves the legacy argument contract.
+- W01/W04/W10: the operational fabric selects the specialist and supplies the qualification snapshot used again at result admission. The optional qualification registry remains an explicit authority; no qualification is fabricated when it is absent.
+- W02: the canonical path still performs plan-step execution sequentially. Recovery checks, supervisor admission, identity re-checks and result identity validation remain in the canonical path.
+
+### Verified integration gap — WorkerExecutionEnvelope
+- `WorkerExecutionEnvelope` and both partial and complete runtime-binding validators exist, but source inspection confirms the canonical HYPERSYNTH execution loop does not construct an envelope or call either validator.
+- The complete validator requires concrete context snapshot, capability metadata, trusted agent identity plus registry, recovery epoch, UIF specialist route, and a qualification snapshot plus registry. The current call site has not yet assembled and bound all of those values into one immutable per-step contract.
+- Therefore the envelope is not yet an enforced canonical dispatch boundary. It must not be described as integrated merely because its data type and validators exist.
+- Next W02 gate: resolve every field from its authoritative runtime owner, bind task/action/context/route/capability/identity/qualification/recovery evidence to the same step, validate immediately before dispatch, and revalidate mutable authority at result admission. Missing or stale evidence must reject before any side effect. Add positive, missing-field, mismatched-digest, changed-qualification, revoked-identity and stale-recovery-epoch tests before enabling the path.
+
+### Concurrent status across W01–W12
+- W01: principal proof/challenge and authenticated-principal propagation have local components; end-to-end enrollment/session authority and signed external principal lifecycle are not established.
+- W02: canonical worker adapter and recovery guards are active; full immutable envelope enforcement and a canonical bounded-concurrency scheduler remain open.
+- W03: encrypted persistent memory and durable StateJournal protections exist; cross-store atomic commit and external key authority remain open.
+- W04: bounded coordinator/recovery admission primitives exist; canonical HYPERSYNTH remains sequential and no distributed worker leases are claimed.
+- W05: durable provider-operation ledger and safe replay/failover rules exist as optional components; universal entrypoint wiring and provider-specific status reconciliation remain open.
+- W06: result identity, structural checks and supervisor re-verification exist; independent semantic verification and externally verifiable proofs remain open.
+- W07: FINCH input integrity and holdout-separation checks exist; trusted independent real-world holdout data and calibrated forecasting remain open.
+- W08: application-level policy and expiring leases exist; OS/network-layer firewalling, DNS/IP pinning, redirect/socket enforcement and physical radio control remain open.
+- W09: encrypted storage and key-ID binding exist; external KMS/HSM custody, rotation, revocation and recovery remain open.
+- W10: version-bound specialist qualification and dispatch/result gates exist; signed independent reviewer authority and federated qualification governance remain open.
+- W11: fixed-epoch quorum checks and durable vote journaling exist; distributed consensus, membership reconfiguration and replicated state remain open.
+- W12: stable operation identity and conservative indeterminate-effect handling exist; provider-signed receipts, settlement, double-entry reconciliation and financial finality remain open.
+
+### Repository protection
+- PR #213 remains open, draft and unmerged.
+- `main` remains `7d900bc75843ea968aa5886d251dbfac83a5d93c`.
+- `architecture-freeze-2026-09-06` remains `0eb4994d951327625e1fe0590f44b54d90f7dd22`.
+- This section records verified code topology and explicit remaining gates; it does not claim production readiness, distributed atomicity, distributed consensus, or 90–1000-agent scale.
+
