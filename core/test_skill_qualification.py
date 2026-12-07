@@ -1,4 +1,5 @@
 import pytest
+import sqlite3
 
 from core.skill_qualification import SkillQualificationRegistry
 
@@ -151,3 +152,35 @@ def test_skill_qualification_rejects_unencodable_utf8_identity():
     with pytest.raises(ValueError, match="invalid_skill_qualification_identity"):
         registry.propose("bad" + chr(0xD800), "research", "1", proposer_id="owner")
     assert registry.get("agent-1", "research", "1") is None
+
+
+@pytest.mark.parametrize(
+    ("column", "value"),
+    [("status", "unknown"), ("revision", 0), ("evidence_digest", "bad-digest")],
+)
+def test_sqlite_registry_rejects_malformed_persisted_qualification(tmp_path, column, value):
+    path = str(tmp_path / "malformed-qualification.sqlite")
+    registry = SkillQualificationRegistry(sqlite_path=path)
+    registry.propose("agent-1", "research", "1", proposer_id="owner")
+    registry.close()
+    with sqlite3.connect(path) as db:
+        db.execute(
+            f"UPDATE skill_qualifications SET {column}=? WHERE agent_id=?",
+            (value, "agent-1"),
+        )
+    with pytest.raises(RuntimeError, match="persisted_skill_qualification_malformed"):
+        SkillQualificationRegistry(sqlite_path=path)
+
+
+def test_sqlite_registry_revalidates_qualification_on_live_read(tmp_path):
+    path = str(tmp_path / "live-malformed-qualification.sqlite")
+    registry = SkillQualificationRegistry(sqlite_path=path)
+    registry.propose("agent-1", "research", "1", proposer_id="owner")
+    with sqlite3.connect(path) as db:
+        db.execute(
+            "UPDATE skill_qualifications SET revision=? WHERE agent_id=?",
+            (-1, "agent-1"),
+        )
+    with pytest.raises(RuntimeError, match="persisted_skill_qualification_malformed"):
+        registry.get("agent-1", "research", "1")
+    registry.close()
