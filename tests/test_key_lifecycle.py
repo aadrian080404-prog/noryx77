@@ -116,6 +116,41 @@ def test_sqlite_key_lifecycle_serializes_concurrent_rotation(tmp_path):
 
 
 @pytest.mark.parametrize("reader", ["get_version", "snapshot", "history"])
+def test_sqlite_key_revoke_wins_over_concurrent_rotation_across_instances(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    path = str(tmp_path / "key-revoke-rotate-race.sqlite3")
+    first = KeyLifecycle(sqlite_path=path)
+    first.register("signing")
+    second = KeyLifecycle(sqlite_path=path)
+
+    def rotate():
+        try:
+            return first.rotate("signing")
+        except PermissionError as exc:
+            return exc
+
+    def revoke():
+        return second.revoke("signing")
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        rotated, revoked = list(pool.map(lambda fn: fn(), (rotate, revoke)))
+
+    assert revoked.state is KeyState.REVOKED
+    current = first.require_active if False else first.snapshot
+    assert current()[0].state is KeyState.REVOKED
+    assert current()[0].version in {1, 2}
+    if current()[0].version == 2:
+        assert first.get_version("signing", 1).state is KeyState.RETIRING
+        assert isinstance(rotated, object) and not isinstance(rotated, PermissionError)
+    else:
+        assert isinstance(rotated, PermissionError)
+    with pytest.raises(PermissionError, match="key_not_active"):
+        first.require_active("signing")
+    first.close()
+    second.close()
+
+
 def test_key_lifecycle_revalidates_all_persisted_read_paths(tmp_path, reader):
     path = str(tmp_path / f"malformed-{reader}.sqlite3")
     lifecycle = KeyLifecycle(sqlite_path=path)

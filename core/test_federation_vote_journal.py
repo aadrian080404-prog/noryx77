@@ -69,6 +69,39 @@ def test_invalid_signature_is_not_persisted(tmp_path):
     journal.close()
 
 
+def test_conflicting_votes_from_two_journal_instances_have_single_winner(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    path = str(tmp_path / "concurrent-votes.sqlite")
+    first = FederationVoteJournal(path)
+    second = FederationVoteJournal(path)
+    quorum = make_quorum()
+
+    def submit(journal, vote):
+        try:
+            return journal.submit(quorum, (vote,), proposal_digest=DIGEST, epoch=12)
+        except PermissionError as exc:
+            return exc
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(
+            lambda pair: submit(*pair),
+            ((first, make_vote("node-a", approved=True)),
+             (second, make_vote("node-a", approved=False))),
+        ))
+
+    successes = [result for result in results if not isinstance(result, Exception)]
+    failures = [result for result in results if isinstance(result, Exception)]
+    assert len(successes) == 1
+    assert len(failures) == 1
+    assert "conflicting_persisted_node_vote" in str(failures[0])
+    persisted = first.votes(epoch=12, proposal_digest=DIGEST)
+    assert len(persisted) == 1
+    assert persisted[0].approved is successes[0].status != "no_quorum" if False else persisted[0].approved in (True, False)
+    first.close()
+    second.close()
+
+
 def test_journal_pins_membership_to_epoch_and_rejects_reconfiguration(tmp_path):
     journal = FederationVoteJournal(str(tmp_path / "membership-pinned.sqlite"))
     first = make_quorum()

@@ -130,6 +130,27 @@ class ProviderOperationLedger:
                 raise ValueError("invalid_persisted_receipt_digest")
             if reconciler_id:
                 cls._text(reconciler_id, "reconciler_id")
+
+            # Validate the persisted state tuple as a whole, not only its
+            # individual column types. A syntactically valid row must not
+            # manufacture a terminal or retryable operation without the
+            # dispatch evidence required by that state.
+            has_dispatch = attempt_count >= 1 and bool(provider)
+            has_reconciliation = (
+                bool(receipt_digest) and bool(reconciler_id)
+                and reconciler_id != principal_id
+            )
+            if status == "prepared":
+                valid_state = (
+                    attempt_count == 0 and not provider
+                    and not receipt_digest and not reconciler_id
+                )
+            elif status in {"dispatched", "succeeded", "not_applied", "indeterminate"}:
+                valid_state = has_dispatch and not receipt_digest and not reconciler_id
+            else:
+                valid_state = has_dispatch and has_reconciliation
+            if not valid_state:
+                raise ValueError("invalid_persisted_provider_operation_state")
             return ProviderOperation(*row)
         except (TypeError, ValueError):
             raise RuntimeError("persisted_provider_operation_malformed") from None

@@ -364,6 +364,35 @@ def test_provider_ledger_rejects_malformed_persisted_rows(tmp_path, column, valu
 
 
 
+@pytest.mark.parametrize(
+    ("status", "attempt_count", "provider", "receipt_digest", "reconciler_id"),
+    [
+        ("succeeded", 0, "", "", ""),
+        ("dispatched", 1, "", "", ""),
+        ("reconciled_applied", 1, "provider-a", "", "auditor"),
+        ("reconciled_not_applied", 1, "provider-a", _receipt(), ""),
+        ("reconciled_applied", 1, "provider-a", _receipt(), "principal"),
+        ("prepared", 1, "provider-a", "", ""),
+    ],
+)
+def test_provider_ledger_rejects_semantically_impossible_persisted_state(
+    tmp_path, status, attempt_count, provider, receipt_digest, reconciler_id,
+):
+    ledger = ProviderOperationLedger(str(tmp_path / "semantic-state.sqlite"))
+    ledger.prepare(
+        "op-semantic", principal_id="principal", capability="payment",
+        logical_target="merchant:1", payload={"amount": 1},
+    )
+    ledger._db.execute(
+        "UPDATE provider_operations SET status=?, attempt_count=?, provider=?, "
+        "receipt_digest=?, reconciler_id=? WHERE operation_id=?",
+        (status, attempt_count, provider, receipt_digest, reconciler_id, "op-semantic"),
+    )
+    with pytest.raises(RuntimeError, match="persisted_provider_operation_malformed"):
+        ledger.get("op-semantic")
+    ledger.close()
+
+
 def test_provider_ledger_rejects_malformed_transition_state(tmp_path):
     path = str(tmp_path / "malformed-transition-ledger.sqlite")
     ledger = ProviderOperationLedger(path)
