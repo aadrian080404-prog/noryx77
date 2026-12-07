@@ -292,6 +292,7 @@ class CanonicalWorkerAdapter:
         self, agent, task: TaskSpec, action: ActionSpec, *,
         calls_used: int, execution_id: str, recovery_epoch=None,
         interaction_context=None, session_client_id: str | None = None,
+        authenticated_principal=None,
     ) -> WorkerStepExecution:
         if type(task) is not TaskSpec or not task.is_well_formed():
             return WorkerStepExecution(None, VerificationResult(False, "execution", "worker_task_invalid"))
@@ -341,7 +342,7 @@ class CanonicalWorkerAdapter:
             if capability:
                 operation = lambda: self.tool_executor.execute(
                     action, calls_used=calls_used, execution_id=execution_id,
-                    principal=agent_identity,
+                    principal=authenticated_principal,
                 )
                 if self.recovery is not None:
                     capability_output, capability_check = self.recovery.run_if_normal(
