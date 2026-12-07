@@ -169,3 +169,28 @@ def test_vote_journal_rejects_malformed_duplicate_before_comparison(tmp_path):
     with pytest.raises(RuntimeError, match="persisted_federation_vote_malformed"):
         journal.submit(quorum, (vote,), proposal_digest=DIGEST, epoch=12)
     journal.close()
+
+
+def test_corrupt_existing_vote_rolls_back_new_submission(tmp_path):
+    journal = FederationVoteJournal(str(tmp_path / "corrupt-existing-vote.sqlite"))
+    quorum = make_quorum()
+    journal.submit(
+        quorum, (make_vote("node-a"),),
+        proposal_digest=DIGEST, epoch=12,
+    )
+    journal._db.execute(
+        "UPDATE federation_votes SET approved=2 WHERE node_id=?", ("node-a",)
+    )
+
+    with pytest.raises(RuntimeError, match="persisted_federation_vote_malformed"):
+        journal.submit(
+            quorum, (make_vote("node-b"),),
+            proposal_digest=DIGEST, epoch=12,
+        )
+
+    rows = journal._db.execute(
+        "SELECT node_id FROM federation_votes WHERE epoch=? AND proposal_digest=? ORDER BY node_id",
+        (12, DIGEST),
+    ).fetchall()
+    assert rows == [("node-a",)]
+    journal.close()

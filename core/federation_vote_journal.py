@@ -138,15 +138,21 @@ class FederationVoteJournal:
                         "(epoch, proposal_digest, node_id, approved, signature) VALUES (?, ?, ?, ?, ?)",
                         (epoch, proposal_digest, vote.node_id, int(vote.approved), vote.signature),
                     )
+                # Validate the complete durable set before committing the new
+                # evidence. If an existing row is corrupt or its signature is
+                # no longer trusted, this submission must leave no partial write.
+                persisted = self._load(epoch, proposal_digest)
+                result = quorum.evaluate(
+                    persisted, proposal_digest=proposal_digest, epoch=epoch
+                )
                 self._db.execute("COMMIT")
             except Exception:
                 self._db.execute("ROLLBACK")
                 raise
-            persisted = self._load(epoch, proposal_digest)
 
-        # Revalidate the complete durable set on every evaluation. A bad or
-        # revoked signature verifier therefore fails closed after restart too.
-        return quorum.evaluate(persisted, proposal_digest=proposal_digest, epoch=epoch)
+        # The result is derived from the exact durable snapshot validated
+        # inside the same write transaction.
+        return result
 
     def votes(self, *, epoch: int, proposal_digest: str) -> tuple[NodeVote, ...]:
         with self._lock:
