@@ -908,6 +908,8 @@ def test_canonical_worker_envelope_mode_validates_all_authorities_before_and_aft
     principal = AgentIdentity("principal-1", b"\x06" * 32)
     identity_registry = IdentityRegistry()
     identity_registry.register(worker_identity)
+    principal_registry = IdentityRegistry()
+    principal_registry.register(principal)
     qualification_registry, qualification = make_approved_qualification_registry()
     recovery = RecoveryController()
     item = envelope(
@@ -918,6 +920,7 @@ def test_canonical_worker_envelope_mode_validates_all_authorities_before_and_aft
     )
     bindings = {
         "principal_id": principal.agent_id,
+        "principal_registry": principal_registry,
         "context_snapshot": context,
         "capability_metadata": CapabilityMetadata("search", "1.0.0", "pure", "normal"),
         "specialist_route": route,
@@ -962,6 +965,8 @@ def test_canonical_worker_envelope_mode_rejects_qualification_change_after_dispa
     principal = AgentIdentity("principal-1", b"\x08" * 32)
     identity_registry = IdentityRegistry()
     identity_registry.register(worker_identity)
+    principal_registry = IdentityRegistry()
+    principal_registry.register(principal)
     qualification_registry, qualification = make_approved_qualification_registry()
     recovery = RecoveryController()
     item = envelope(
@@ -972,6 +977,7 @@ def test_canonical_worker_envelope_mode_rejects_qualification_change_after_dispa
     )
     bindings = {
         "principal_id": principal.agent_id,
+        "principal_registry": principal_registry,
         "context_snapshot": context,
         "capability_metadata": CapabilityMetadata("search", "1.0.0", "pure", "normal"),
         "specialist_route": route,
@@ -1026,7 +1032,7 @@ def test_strict_worker_envelope_requires_live_recovery_authority_before_dispatch
     result = CanonicalWorkerAdapter(Gate()).execute(
         Agent(), task, action, calls_used=0, execution_id="exec-1",
         authenticated_principal=principal, execution_envelope=envelope(),
-        envelope_bindings={"principal_id": principal.agent_id},
+        envelope_bindings={"principal_id": principal.agent_id, "principal_registry": principal_registry},
     )
     assert result.result is None
     assert result.verification.reason == "worker_recovery_authority_required"

@@ -332,6 +332,7 @@ class CanonicalWorkerAdapter:
             if type(execution_envelope) is not WorkerExecutionEnvelope or type(envelope_bindings) is not dict:
                 return WorkerStepExecution(None, VerificationResult(False, "execution", "worker_envelope_binding_required"))
             principal_id = envelope_bindings.get("principal_id")
+            principal_registry = envelope_bindings.get("principal_registry")
             if (
                 authenticated_principal is None
                 or type(authenticated_principal) is not AgentIdentity
@@ -339,6 +340,12 @@ class CanonicalWorkerAdapter:
                 or principal_id != authenticated_principal.agent_id
             ):
                 return WorkerStepExecution(None, VerificationResult(False, "identity", "worker_authenticated_principal_binding_mismatch"))
+            from .identity import IdentityRegistry
+            if (
+                type(principal_registry) is not IdentityRegistry
+                or not principal_registry.is_trusted(authenticated_principal)
+            ):
+                return WorkerStepExecution(None, VerificationResult(False, "identity", "worker_authenticated_principal_not_trusted"))
             # A caller-supplied epoch is only a claim. Strict mode requires the
             # live recovery authority that can fence dispatch and state changes.
             if self.recovery is None:
@@ -349,6 +356,12 @@ class CanonicalWorkerAdapter:
                 return WorkerStepExecution(None, VerificationResult(False, "recovery", "worker_recovery_authority_unavailable"))
             def validate_envelope_bindings():
                 current_bindings = dict(envelope_bindings)
+                current_principal_registry = current_bindings.get("principal_registry")
+                if (
+                    type(current_principal_registry) is not IdentityRegistry
+                    or not current_principal_registry.is_trusted(authenticated_principal)
+                ):
+                    raise ValueError("worker_authenticated_principal_revoked")
                 if self.recovery is not None:
                     current_epoch = self.recovery.epoch
                     if current_epoch != execution_envelope.recovery_epoch:
