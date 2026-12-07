@@ -114,5 +114,15 @@ class MachineInspiredTests(unittest.TestCase):
         self.assertEqual(graph.snapshot().edges, ())
 
 
+    def test_graph_rejects_duplicate_observation_identity_without_mutation(self):
+        graph = EventGraph(max_events=3)
+        graph.add(self.obs("same-id"), related_to=("existing-node",))
+        before = graph.snapshot()
+        with self.assertRaises(ValueError, msg="duplicate_observation_id"):
+            graph.add(self.obs("same-id"), related_to=("new-node",))
+        self.assertEqual(graph.observations(), (self.obs("same-id"),))
+        self.assertEqual(graph.snapshot(), before)
+
+
 if __name__ == "__main__":
     unittest.main()
