@@ -1,4 +1,6 @@
 import unittest
+import sqlite3
+import tempfile
 
 from core.crypto import AuthenticatedCipher, InMemoryKeyProvider, KEY_SIZE
 from core.secure_storage import EncryptedRecordStore
@@ -30,6 +32,27 @@ class EncryptedRecordStoreTests(unittest.TestCase):
         self.assertIsNone(self.store.get(""))
         with self.assertRaises(ValueError):
             self.store.put("", b"x", key_id="k1")
+
+
+    def test_sqlite_rejects_malformed_persisted_envelope_without_coercion(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = f"{directory}/encrypted-records.sqlite3"
+            provider = InMemoryKeyProvider({"k1": b"K" * KEY_SIZE})
+            store = EncryptedRecordStore(
+                AuthenticatedCipher(provider), namespace="memory",
+                max_records=2, sqlite_path=path,
+            )
+            store.put("item-1", b"secret", key_id="k1")
+            with sqlite3.connect(path) as db:
+                db.execute(
+                    "UPDATE encrypted_records SET nonce=? WHERE record_id=?",
+                    ("not-binary-nonce", "item-1"),
+                )
+            with self.assertRaisesRegex(RuntimeError, "persisted_encrypted_record_malformed"):
+                store.get("item-1")
+            with self.assertRaisesRegex(RuntimeError, "persisted_encrypted_record_malformed"):
+                store.snapshot_ciphertext()
+            store.close()
 
     def test_capacity_is_enforced(self):
         self.store.put("one", b"1", key_id="k1")
