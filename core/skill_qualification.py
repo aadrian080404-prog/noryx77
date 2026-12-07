@@ -164,18 +164,6 @@ class SkillQualificationRegistry:
             raise PermissionError("invalid_skill_qualification_transition")
         if new_status == "tested" and tests_passed is not True:
             raise PermissionError("passing_test_evidence_required")
-        if new_status == "approved":
-            if actor_id == agent_id or self._authorize_approver is None:
-                raise PermissionError("independent_approver_required")
-            try:
-                authorized = self._authorize_approver(
-                    actor_id, agent_id, skill_name, evidence_digest
-                )
-            except Exception:
-                authorized = False
-            if authorized is not True:
-                raise PermissionError("skill_approval_not_authorized")
-
         key = (agent_id, skill_name, version)
         with self._lock:
             self._ensure_open()
@@ -184,6 +172,19 @@ class SkillQualificationRegistry:
                 raise KeyError("skill_qualification_not_found")
             if current.status != expected_status:
                 raise RuntimeError("skill_qualification_state_conflict")
+            # Do not consult the approver for a stale or nonexistent transition.
+            # Approval remains an additional gate, never a dispatch capability.
+            if new_status == "approved":
+                if actor_id == agent_id or self._authorize_approver is None:
+                    raise PermissionError("independent_approver_required")
+                try:
+                    authorized = self._authorize_approver(
+                        actor_id, agent_id, skill_name, evidence_digest
+                    )
+                except Exception:
+                    authorized = False
+                if authorized is not True:
+                    raise PermissionError("skill_approval_not_authorized")
             updated = SkillQualification(
                 agent_id, skill_name, version, new_status,
                 evidence_digest, actor_id, current.revision + 1,

@@ -205,3 +205,17 @@ def test_sqlite_registry_revalidates_qualification_on_live_read(tmp_path):
     with pytest.raises(RuntimeError, match="persisted_skill_qualification_malformed"):
         registry.get("agent-1", "research", "1")
     registry.close()
+
+
+def test_stale_approval_does_not_invoke_approver():
+    calls = []
+    registry = SkillQualificationRegistry(
+        authorize_approver=lambda actor, agent, skill, digest: calls.append(actor) or True
+    )
+    qualify(registry)
+    with pytest.raises(RuntimeError, match="state_conflict"):
+        registry.transition(
+            "agent-1", "research", "1", expected_status="proposed",
+            new_status="approved", actor_id="reviewer", evidence_digest=DIGEST_A,
+        )
+    assert calls == []
