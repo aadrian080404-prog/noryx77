@@ -451,3 +451,48 @@ def test_durable_key_registry_rejects_malformed_persisted_rows(tmp_path, column,
 
     with pytest.raises(RuntimeError, match="persisted_principal_key_malformed"):
         PrincipalKeyRegistry(sqlite_path=str(path))
+
+
+@pytest.mark.parametrize(
+    ("column", "value"),
+    [
+        ("statement", "not-binary"),
+        ("key_version", -1),
+        ("body_sha256", "not-a-digest"),
+    ],
+)
+def test_sqlite_challenge_rejects_malformed_persisted_rows(
+    tmp_path, monkeypatch, column, value,
+):
+    monkeypatch.setattr("gateway.principal_proof.time.time", lambda: 1000)
+    path = str(tmp_path / "principal-challenge-malformed.sqlite3")
+    private = Ed25519PrivateKey.generate()
+    public = private.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    registry = PrincipalKeyRegistry(sqlite_path=path)
+    registry.register(PrincipalKeyRecord(
+        "principal:alice", "device-key-1", 1, public, "admin-enrollment-1",
+    ))
+    authority = PrincipalProofAuthority(
+        registry, audience="noryx7-gateway", sqlite_path=path,
+    )
+    challenge = issue(authority)
+    authority._db.execute(
+        f"UPDATE principal_challenges SET {column}=? WHERE challenge_id=?",
+        (value, challenge.challenge_id),
+    )
+    monkeypatch.setattr("gateway.principal_proof.time.time", lambda: 1001)
+
+    with pytest.raises(RuntimeError, match="persisted_principal_challenge_malformed"):
+        authority.verify_and_consume(
+            challenge_id=challenge.challenge_id,
+            signature=private.sign(challenge.statement),
+        )
+    with pytest.raises(PermissionError, match="unknown_or_replayed"):
+        authority.verify_and_consume(
+            challenge_id=challenge.challenge_id,
+            signature=private.sign(challenge.statement),
+        )
+    authority.close()
+    registry.close()
