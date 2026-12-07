@@ -72,7 +72,7 @@ class CapabilityRegistry:
 class ToolExecutor:
     """Tool boundary: capability lookup -> canonical ActionGate -> execution -> verification."""
 
-    def __init__(self, policy_or_gate, verifier, *, provider_executor=None):
+    def __init__(self, policy_or_gate, verifier, *, provider_executor=None, require_explicit_effect_class=False):
         if type(policy_or_gate) is object:
             raise ValueError("canonical_gate_or_policy_required")
         if isinstance(policy_or_gate, ActionGate):
@@ -91,8 +91,11 @@ class ToolExecutor:
         # prove that forged verification results are rejected during runtime.
         if provider_executor is not None and type(provider_executor) is not ResilientProviderExecutor:
             raise TypeError("invalid_resilient_provider_executor")
+        if type(require_explicit_effect_class) is not bool:
+            raise TypeError("invalid_explicit_effect_class_policy")
         self.verifier = verifier
         self.provider_executor = provider_executor
+        self.require_explicit_effect_class = require_explicit_effect_class
         self.capabilities = CapabilityRegistry()
 
     def execute(
@@ -120,6 +123,11 @@ class ToolExecutor:
                 False,
                 "tool_policy",
                 "unknown_capability",
+            )
+
+        if self.require_explicit_effect_class and metadata.effect_class == "unknown":
+            return None, VerificationResult(
+                False, "tool_policy", "explicit_capability_effect_class_required",
             )
 
         effective_execution_id = (

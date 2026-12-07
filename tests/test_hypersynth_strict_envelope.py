@@ -58,3 +58,17 @@ def test_runtime_can_bind_durable_provider_executor_without_creating_second_path
     assert runtime.tool_executor.provider_executor is provider_executor
     assert runtime.kernel.tool_executor is runtime.tool_executor
     ledger.close()
+
+
+
+def test_strict_runtime_enables_explicit_capability_effect_class_gate():
+    worker_registry = IdentityRegistry()
+    principal_registry = IdentityRegistry()
+    runtime = HypersynthRuntime(
+        router=ResourceRouter(identity_registry=worker_registry),
+        qualification_registry=SkillQualificationRegistry(),
+        principal_registry=principal_registry,
+        require_worker_envelope=True,
+    )
+
+    assert runtime.tool_executor.require_explicit_effect_class is True

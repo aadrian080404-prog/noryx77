@@ -322,6 +322,8 @@ class Hypersynth:
                     )
                     if capability_metadata is None:
                         raise ValueError("worker_capability_metadata_required")
+                    if capability_metadata.effect_class == "unknown":
+                        raise ValueError("worker_capability_effect_class_required")
                     # Non-pure effects require a durable provider executor.
                     # ToolExecutor owns the ledger transaction; this check makes
                     # the same requirement explicit before strict-envelope dispatch.

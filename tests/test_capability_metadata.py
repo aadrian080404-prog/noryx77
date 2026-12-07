@@ -155,3 +155,43 @@ def test_side_effecting_capability_fails_closed_without_ledger():
     assert output is None
     assert check.reason == "provider_operation_ledger_required"
     assert called == []
+
+
+
+def test_strict_tool_executor_rejects_unknown_effect_class_before_handler_dispatch():
+    from core.actions import ActionGate
+    from core.contracts import ActionSpec, VerificationResult
+    from core.limits import RuntimeLimits
+    from core.security import SecurityBoundary
+    from core.tools import ToolExecutor
+
+    class AllowPolicy:
+        def evaluate(self, action):
+            return {"allowed": True, "reason": "test_authorized"}
+        def allows(self, action):
+            return True
+
+    class Verifier:
+        def verify_output(self, output, *, stage):
+            return VerificationResult(True, stage, "verified")
+
+    policy = AllowPolicy()
+    verifier = Verifier()
+    gate = ActionGate(policy, SecurityBoundary(policy, verifier), RuntimeLimits())
+    tools = ToolExecutor(gate, verifier, require_explicit_effect_class=True)
+    called = []
+    tools.capabilities.register(
+        "legacy", lambda *_: called.append(True) or "executed",
+    )
+
+    output, check = tools.execute(
+        ActionSpec(
+            action_id="strict-unknown-1", action_type="legacy",
+            target="local", parameters={}, execution_id="strict-execution-1",
+        ),
+        execution_id="strict-execution-1",
+    )
+
+    assert output is None
+    assert check.reason == "explicit_capability_effect_class_required"
+    assert called == []
