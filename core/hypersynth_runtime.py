@@ -96,6 +96,7 @@ class HypersynthRuntime:
         interaction_context: InteractionContext | None = None,
         preferred_agent=None,
         session_client_id: str | None = None,
+        authenticated_principal=None,
     ):
         task_id = getattr(task, "task_id", None)
         constraints = getattr(task, "constraints", {})
@@ -103,6 +104,15 @@ class HypersynthRuntime:
             isinstance(constraints, dict)
             and constraints.get("_noryx7_origin") == "noryx-browser"
         )
+        if authenticated_principal is not None:
+            from .identity import AgentIdentity
+            if (
+                type(authenticated_principal) is not AgentIdentity
+                or not authenticated_principal.is_well_formed()
+            ):
+                check = VerificationResult(False, "identity", "authenticated_principal_invalid")
+                self.audit.record("hypersynth_rejected", task_id=task_id, phase="identity", reason=check.reason)
+                return {"status": "rejected", "phase": "identity", "verification": check, "audit": self.audit.snapshot()}
         if session_client_id is not None and (
             type(session_client_id) is not str
             or not session_client_id.strip()
@@ -169,17 +179,25 @@ class HypersynthRuntime:
                 "interaction_context" in kernel_parameters
                 or any(parameter.kind is inspect.Parameter.VAR_KEYWORD for parameter in kernel_parameters.values())
             )
+            accepts_kwargs = any(
+                parameter.kind is inspect.Parameter.VAR_KEYWORD
+                for parameter in kernel_parameters.values()
+            )
+            kernel_accepts_session_client = (
+                "session_client_id" in kernel_parameters or accepts_kwargs
+            )
             kernel_accepts_principal = (
-                "session_client_id" in kernel_parameters
-                or any(parameter.kind is inspect.Parameter.VAR_KEYWORD for parameter in kernel_parameters.values())
+                "authenticated_principal" in kernel_parameters or accepts_kwargs
             )
             kernel_kwargs = {"deadline_check": deadline_exceeded}
             if preferred_agent is not None:
                 kernel_kwargs["preferred_agent"] = preferred_agent
             if kernel_accepts_context:
                 kernel_kwargs["interaction_context"] = interaction_context
-            if kernel_accepts_principal:
+            if kernel_accepts_session_client:
                 kernel_kwargs["session_client_id"] = session_client_id
+            if kernel_accepts_principal and authenticated_principal is not None:
+                kernel_kwargs["authenticated_principal"] = authenticated_principal
             result = self.kernel.run(task, **kernel_kwargs)
             if not isinstance(result, dict):
                 check = VerificationResult(False, "runtime", "malformed_kernel_result")
