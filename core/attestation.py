@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import hashlib
+import hmac
 import sqlite3
 import time
 from threading import RLock
@@ -163,7 +164,7 @@ class RuntimeIdentity:
         with self._lock:
             self._ensure_open()
             current = self.binding_digest()
-            if not __import__('hmac').compare_digest(current, expected_digest):
+            if not hmac.compare_digest(current, expected_digest):
                 raise PermissionError("runtime_identity_binding_changed")
             return callback()
 
