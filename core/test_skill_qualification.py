@@ -212,10 +212,16 @@ def test_stale_approval_does_not_invoke_approver():
     registry = SkillQualificationRegistry(
         authorize_approver=lambda actor, agent, skill, digest: calls.append(actor) or True
     )
-    qualify(registry)
+    registry.propose("agent-1", "research", "1", proposer_id="owner")
+    registry.transition(
+        "agent-1", "research", "1", expected_status="proposed",
+        new_status="sandboxed", actor_id="sandbox", evidence_digest=DIGEST_A,
+    )
+    # "tested" -> "approved" is a valid transition shape, but the persisted
+    # state is still sandboxed: this exercises the stale-state guard itself.
     with pytest.raises(RuntimeError, match="state_conflict"):
         registry.transition(
-            "agent-1", "research", "1", expected_status="proposed",
+            "agent-1", "research", "1", expected_status="tested",
             new_status="approved", actor_id="reviewer", evidence_digest=DIGEST_A,
         )
     assert calls == []
