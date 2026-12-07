@@ -376,7 +376,7 @@ class NORYXRuntime:
         if getattr(task, "execution_id", None) != execution_id:
             task = replace(task, execution_id=execution_id)
 
-        recovery_state, _ = self.recovery.snapshot()
+        recovery_state, recovery_epoch = self.recovery.snapshot()
         if recovery_state.value != "normal":
             self.audit.record(
                 "recovery_execution_denied",
@@ -487,7 +487,7 @@ class NORYXRuntime:
                     return self._rejection(envelope, task_id, runtime_verification.reason or "runtime_verification_failed", self.audit, verification=runtime_verification, execution_id=execution_id)
                 try:
                     self._principal_binding(agent_id)
-                    self.recovery.require_normal()
+                    self.recovery.require_normal(expected_epoch=recovery_epoch)
                 except (PermissionError, LookupError) as exc:
                     return self._rejection(envelope, task_id, "uncommitted_result_authority_or_recovery_denied", self.audit, error=type(exc).__name__, execution_id=execution_id)
                 self.audit.record("execution_completed_without_state_commit", task_id=task_id, execution_id=execution_id, commit_reason=result.get("commit_block_reason"))
@@ -694,12 +694,17 @@ class NORYXRuntime:
                         verification_stage="runtime_result",
                     )
 
-                # Hold the trust-registry lock over the bounded state commit:
-                # revocation/key replacement cannot race between identity
-                # validation and durable commitment. No provider or agent code
-                # executes inside this critical section.
-                commit = registry.with_trusted_identity(
-                    agent_id, commit_under_trusted_identity,
+                def commit_with_trusted_identity():
+                    return registry.with_trusted_identity(
+                        agent_id, commit_under_trusted_identity,
+                    )
+
+                # Recovery epoch and identity are both fenced across the bounded
+                # durable commit. A recovery transition cannot land between
+                # successful output verification and state commitment.
+                commit = self.recovery.run_if_normal(
+                    commit_with_trusted_identity,
+                    expected_epoch=recovery_epoch,
                 )
             except Exception as exc:
                 return self._rejection(

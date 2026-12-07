@@ -199,6 +199,10 @@ class FINCHScoreCalibrator:
     def evaluate(self, holdout: Sequence[CalibrationSample]) -> CalibrationEvaluation:
         if not self._bands:
             raise RuntimeError("calibrator_not_fitted")
+        if self._evaluation is not None:
+            # One fit gets one sealed holdout decision. Repeated evaluation
+            # would let callers cherry-pick a favourable validation set.
+            raise RuntimeError("calibration_holdout_already_consumed")
         data = self._validate_samples(holdout, self.min_holdout_samples)
         if self._training_evidence_ids.intersection(item.evidence_id for item in data):
             raise ValueError("holdout_training_evidence_overlap")

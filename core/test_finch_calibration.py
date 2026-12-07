@@ -76,6 +76,21 @@ def test_finch_calibration_rejects_training_evidence_reused_as_holdout():
         calibrator.evaluate(tuple(leaked_holdout))
 
 
+def test_finch_calibration_holdout_is_single_use_to_prevent_cherry_picking():
+    calibrator = FINCHScoreCalibrator(min_training_samples=20, min_holdout_samples=10)
+    calibrator.fit(training_samples())
+    failed = tuple(
+        [CalibrationSample(0.1, True, f"first-low-{i}") for i in range(5)]
+        + [CalibrationSample(0.9, False, f"first-high-{i}") for i in range(5)]
+    )
+    result = calibrator.evaluate(failed)
+    assert result.status == "not_validated"
+    with pytest.raises(RuntimeError, match="calibration_holdout_already_consumed"):
+        calibrator.evaluate(holdout_samples())
+    assert calibrator.status == "not_validated"
+    assert calibrator.evaluation == result
+
+
 def test_finch_calibration_cannot_validate_without_holdout_improvement():
     calibrator = FINCHScoreCalibrator(min_training_samples=20, min_holdout_samples=10)
     calibrator.fit(training_samples())

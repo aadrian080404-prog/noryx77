@@ -101,6 +101,36 @@ class RuntimeEncryptedMemoryTests(unittest.TestCase):
         self.assertEqual(observed["uncertainty"], 1.0)
         runtime.close()
 
+    def test_recovery_transition_between_verification_and_commit_blocks_commit(self):
+        from .contracts import TaskSpec, VerificationResult
+
+        runtime = NORYXRuntime(
+            independent_verifier=lambda _task, _assessments: VerificationResult(
+                True, "independent_semantic_verification", "test_external_verifier",
+            )
+        )
+        canonical_run = runtime.hypersynth.run
+
+        def run_then_trigger_recovery(*args, **kwargs):
+            result = canonical_run(*args, **kwargs)
+            runtime.recovery.incident()
+            return result
+
+        runtime.hypersynth.run = run_then_trigger_recovery
+        result = runtime.run_hypersynth(
+            TaskSpec(
+                task_id="recovery-race-before-commit",
+                task_type="compute",
+                objective="test objective",
+                input="input",
+            )
+        )
+        self.assertEqual(result["status"], "rejected", result)
+        self.assertEqual(result["reason"], "state_commit_failed")
+        self.assertIsNone(runtime.state.get(result["execution_id"]))
+        self.assertEqual(len(runtime.memory.list(execution_id=result["execution_id"])), 0)
+        runtime.close()
+
     def test_runtime_does_not_commit_when_independent_verifier_rejects(self):
         from .contracts import TaskSpec, VerificationResult
 
