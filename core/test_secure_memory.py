@@ -114,6 +114,20 @@ class EncryptedMemoryStoreTests(unittest.TestCase):
                 b'{"schema_version":1,"memory_id":"memory-id","content":{"n":NaN},"kind":"working","source":"","importance":0.0,"execution_id":""}',
             )
 
+    def test_duplicate_json_keys_are_rejected_at_every_nesting_level(self):
+        duplicate_root = (
+            b'{"schema_version":1,"schema_version":1,"memory_id":"memory-id",'
+            b'"content":{},"kind":"working","source":"","importance":0.0,"execution_id":""}'
+        )
+        duplicate_nested = (
+            b'{"schema_version":1,"memory_id":"memory-id","content":{"x":1,"x":2},'
+            b'"kind":"working","source":"","importance":0.0,"execution_id":""}'
+        )
+        for payload in (duplicate_root, duplicate_nested):
+            with self.subTest(payload=payload):
+                with self.assertRaisesRegex(ValueError, "invalid_persisted_memory"):
+                    EncryptedMemoryStore._deserialize("memory-id", payload)
+
     def test_capacity_is_enforced(self):
         self.store.put(MemoryItem("m1", 1), key_id="memory-key")
         self.store.put(MemoryItem("m2", 2), key_id="memory-key")
