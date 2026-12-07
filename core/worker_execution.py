@@ -292,7 +292,7 @@ class CanonicalWorkerAdapter:
         self, agent, task: TaskSpec, action: ActionSpec, *,
         calls_used: int, execution_id: str, recovery_epoch=None,
         interaction_context=None, session_client_id: str | None = None,
-        authenticated_principal=None,
+        authenticated_principal=None, execution_envelope=None, envelope_bindings=None,
     ) -> WorkerStepExecution:
         if type(task) is not TaskSpec or not task.is_well_formed():
             return WorkerStepExecution(None, VerificationResult(False, "execution", "worker_task_invalid"))
@@ -326,6 +326,42 @@ class CanonicalWorkerAdapter:
                 or not self.identity_registry.is_trusted(agent_identity)
             ):
                 return WorkerStepExecution(None, VerificationResult(False, "identity", "worker_agent_identity_not_trusted"))
+        # Strict envelope mode is opt-in for callers that can supply every
+        # runtime authority. Incomplete evidence is rejected before dispatch.
+        if execution_envelope is not None or envelope_bindings is not None:
+            if type(execution_envelope) is not WorkerExecutionEnvelope or type(envelope_bindings) is not dict:
+                return WorkerStepExecution(None, VerificationResult(False, "execution", "worker_envelope_binding_required"))
+            principal_id = envelope_bindings.get("principal_id")
+            if (
+                authenticated_principal is None
+                or type(authenticated_principal) is not AgentIdentity
+                or not authenticated_principal.is_well_formed()
+                or principal_id != authenticated_principal.agent_id
+            ):
+                return WorkerStepExecution(None, VerificationResult(False, "identity", "worker_authenticated_principal_binding_mismatch"))
+            def validate_envelope_bindings():
+                current_bindings = dict(envelope_bindings)
+                if self.recovery is not None:
+                    current_epoch = self.recovery.epoch
+                    if current_epoch != execution_envelope.recovery_epoch:
+                        raise ValueError("worker_recovery_epoch_mismatch")
+                    current_bindings["recovery_epoch"] = current_epoch
+                execution_envelope.validate_complete_runtime_bindings(
+                    task, action, principal_id=principal_id,
+                    context_snapshot=current_bindings.get("context_snapshot"),
+                    capability_metadata=current_bindings.get("capability_metadata"),
+                    identity=agent_identity, identity_registry=self.identity_registry,
+                    recovery_epoch=current_bindings.get("recovery_epoch"),
+                    specialist_route=current_bindings.get("specialist_route"),
+                    qualification_snapshot=current_bindings.get("qualification_snapshot"),
+                    qualification_registry=current_bindings.get("qualification_registry"),
+                )
+            try:
+                validate_envelope_bindings()
+            except Exception as exc:
+                reason = str(exc).strip() or "worker_envelope_validation_failed"
+                return WorkerStepExecution(None, VerificationResult(False, "execution", reason))
+
         constraints = task.constraints
         browser_origin = (
             type(constraints) is dict
@@ -378,6 +414,8 @@ class CanonicalWorkerAdapter:
                     return WorkerStepExecution(None, result_check)
                 if not self._identity_is_current(agent_id, agent_identity):
                     return WorkerStepExecution(None, VerificationResult(False, "identity", "worker_agent_identity_revoked"))
+                if execution_envelope is not None:
+                    validate_envelope_bindings()
                 return WorkerStepExecution(result, VerificationResult(True, "execution", "worker_step_executed"))
 
             run_parameters = inspect.signature(agent.run).parameters
@@ -422,6 +460,8 @@ class CanonicalWorkerAdapter:
                 return WorkerStepExecution(None, result_check)
             if not self._identity_is_current(agent_id, agent_identity):
                 return WorkerStepExecution(None, VerificationResult(False, "identity", "worker_agent_identity_revoked"))
+            if execution_envelope is not None:
+                validate_envelope_bindings()
             return WorkerStepExecution(result, VerificationResult(True, "execution", "worker_step_executed"))
 
         except PermissionError as exc:
