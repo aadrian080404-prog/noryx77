@@ -199,3 +199,47 @@ def test_runtime_identity_closed_after_dispatch_blocks_commit_and_keeps_reservat
     assert len(dispatched) == 1 and committed == []
     assert journal.reservation("closed-runtime-execution", "a") is not None
     assert journal.snapshot() == ()
+
+
+def test_runtime_identity_rebinding_during_verification_fences_commit_and_preserves_reservation():
+    runtime_identity = _bound_runtime_identity("before-verification")
+    signer = Ed25519AttestationSigner.generate()
+    journal = StateJournal(require_signatures=True, verifier=signer)
+    verifier_started = threading.Event()
+    release_verifier = threading.Event()
+    dispatched = []
+    committed = []
+    engine = RuntimeEngine(
+        attestation_signer=signer, runtime_identity=runtime_identity,
+        state_journal=journal,
+    )
+
+    def blocked_verifier(envelope, output):
+        verifier_started.set()
+        assert release_verifier.wait(2)
+        return True
+
+    results = []
+    worker = threading.Thread(target=lambda: results.append(engine.execute(
+        Intent("run", "user"), [step("a")],
+        executor=lambda action: dispatched.append(action) or "ok",
+        verifier=blocked_verifier,
+        committer=lambda *args: committed.append(args),
+        execution_id="rebound-during-verification",
+    )))
+    worker.start()
+    assert verifier_started.wait(2)
+    runtime_identity.bind(RuntimeAttestation(
+        "hardware-runtime-2", hashlib.sha256(b"replacement-measurement").hexdigest(),
+        90, 110, "after-verification",
+    ))
+    release_verifier.set()
+    worker.join(2)
+
+    assert not worker.is_alive()
+    assert len(results) == 1
+    assert results[0].status is ExecutionStatus.FAILED
+    assert results[0].error == "PermissionError"
+    assert len(dispatched) == 1 and committed == []
+    assert journal.reservation("rebound-during-verification", "a") is not None
+    assert journal.snapshot() == ()
