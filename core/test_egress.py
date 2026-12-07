@@ -94,6 +94,24 @@ class EgressTests(unittest.TestCase):
             writer.close()
             reader.close()
 
+    def test_authorize_fails_closed_on_non_integer_persisted_port(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "tampered-egress.sqlite")
+            policy = self.fixed_policy(now=50, sqlite_path=path)
+            policy.allow("agent", "example.com", 443)
+            policy.open_network_lease("lease", expires_at=100)
+            policy._db.execute(
+                "UPDATE egress_rules SET port=? WHERE component=?",
+                (443.0, "agent"),
+            )
+            request = EgressRequest("agent", "example.com", 443)
+            self.assertFalse(policy.authorize(request))
+            policy.close()
+
+
     def test_sqlite_policy_rejects_memory_database(self):
         with self.assertRaises(ValueError):
             EgressPolicy(sqlite_path=":memory:")

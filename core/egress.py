@@ -263,10 +263,18 @@ class EgressPolicy:
             _, expires_at = self._persisted_lease(lease)
             if now >= expires_at:
                 return False
-            return self._db.execute(
-                "SELECT 1 FROM egress_rules WHERE component=? AND host=? AND port=? AND protocol=?",
+            persisted = self._db.execute(
+                "SELECT component, host, port, protocol FROM egress_rules "
+                "WHERE component=? AND host=? AND port=? AND protocol=?",
                 rule,
-            ).fetchone() is not None
+            ).fetchone()
+            if persisted is None:
+                return False
+            try:
+                return self._persisted_rule(persisted) == rule
+            except RuntimeError:
+                # A malformed durable rule must never authorize network access.
+                return False
 
     def rules(self) -> tuple[tuple[str, str, int, str], ...]:
         with self._lock:

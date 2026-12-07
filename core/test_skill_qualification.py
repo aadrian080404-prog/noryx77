@@ -92,6 +92,27 @@ def test_optimistic_state_conflict_prevents_stale_transition():
                             evidence_digest=DIGEST_B)
 
 
+def test_two_registry_instances_reject_stale_cross_instance_transition(tmp_path):
+    path = str(tmp_path / "qualification-race.sqlite")
+    first = SkillQualificationRegistry(sqlite_path=path)
+    second = SkillQualificationRegistry(sqlite_path=path)
+    first.propose("agent-1", "research", "1", proposer_id="owner")
+    assert second.get("agent-1", "research", "1") is not None
+
+    first.transition(
+        "agent-1", "research", "1", expected_status="proposed",
+        new_status="sandboxed", actor_id="sandbox", evidence_digest=DIGEST_A,
+    )
+    with pytest.raises(RuntimeError, match="skill_qualification_persistent_state_conflict"):
+        second.transition(
+            "agent-1", "research", "1", expected_status="proposed",
+            new_status="revoked", actor_id="security", evidence_digest=DIGEST_B,
+        )
+    assert second.get("agent-1", "research", "1").status == "sandboxed"
+    first.close()
+    second.close()
+
+
 def test_sqlite_registry_recovers_qualification_and_revision(tmp_path):
     path = str(tmp_path / "qualifications.sqlite")
     first = SkillQualificationRegistry(
