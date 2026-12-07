@@ -99,7 +99,7 @@ def test_independent_verifier_must_explicitly_clear_high_uncertainty():
     assert observed["uncertainty"] == 0.95
     assert result.verification.valid
     assert result.commit_eligible
-    assert "high_uncertainty=True" in result.verification.evidence
+    assert result.metadata["high_uncertainty"] is True
 
 
 def test_fabric_rejects_untrusted_or_wrong_stage_verifier_result():

@@ -194,7 +194,12 @@ class UniversalIntelligenceFabric:
             else:
                 verification = VerificationResult(False, "universal_intelligence", "independent_semantic_verification_failed", (f"evidence_coverage={coverage:.3f}", f"budget={budget}", f"risk_high={high_risk}", f"high_uncertainty={high_uncertainty}"))
         eligible = bool(verification.valid and not high_risk)
-        metadata = {"budget": budget, "domains": tuple(domains), "calibration_status": "independent_verified" if verification.valid else "uncalibrated"}
+        metadata = {
+            "budget": budget,
+            "domains": tuple(domains),
+            "calibration_status": "independent_verified" if verification.valid else "uncalibrated",
+            "high_uncertainty": high_uncertainty,
+        }
         return FabricResult(task.task_id, assessments, coverage, contradiction, eligible, verification, metadata)
 
     @staticmethod
