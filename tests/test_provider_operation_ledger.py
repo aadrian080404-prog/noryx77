@@ -1,6 +1,7 @@
 import hashlib
 
 import pytest
+import sqlite3
 
 from core.provider_operation_ledger import ProviderOperationLedger
 from core.provider_resilience import (
@@ -311,3 +312,20 @@ def test_provider_ledger_rejects_malformed_persisted_rows(tmp_path, column, valu
         ledger.get("op-tampered")
     ledger.close()
 
+
+
+def test_provider_ledger_rejects_malformed_transition_state(tmp_path):
+    path = str(tmp_path / "malformed-transition-ledger.sqlite")
+    ledger = ProviderOperationLedger(path)
+    ledger.prepare(
+        "operation-1", principal_id="principal-1", capability="payment",
+        logical_target="provider://merchant", payload={"amount": 10},
+    )
+    with sqlite3.connect(path) as db:
+        db.execute(
+            "UPDATE provider_operations SET status=? WHERE operation_id=?",
+            ("unknown-state", "operation-1"),
+        )
+    with pytest.raises(RuntimeError, match="persisted_provider_operation_malformed"):
+        ledger.begin_attempt("operation-1", "provider-a")
+    ledger.close()
