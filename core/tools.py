@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+import hashlib
 
 from .actions import ActionGate
 from .contracts import ActionSpec, VerificationResult
@@ -148,12 +149,18 @@ class ToolExecutor:
                 return None, VerificationResult(
                     False, "tool_identity", "stable_provider_operation_id_required",
                 )
+            operation_id = hashlib.sha256(
+                b"noryx7/provider-operation/v1\x00"
+                + effective_execution_id.encode("utf-8")
+                + b"\x00"
+                + action.action_id.encode("utf-8")
+            ).hexdigest()
             dispatch = lambda: self.provider_executor.execute(
                 capability_name, parameters,
                 principal_id=principal.agent_id,
                 logical_target=action.target,
                 authorize=lambda *_: True,
-                operation_id=action.action_id,
+                operation_id=operation_id,
             ).output
         else:
             dispatch = lambda: handler(action.target, dict(action.parameters))

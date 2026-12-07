@@ -97,7 +97,11 @@ def test_side_effecting_capability_uses_durable_provider_executor(tmp_path):
     output, check = tools.execute(action, execution_id="execution-1", principal=identity)
     assert check.valid is True
     assert output == {"receipt": "accepted"}
-    record = ledger.get("stable-charge-1")
+    import hashlib
+    operation_id = hashlib.sha256(
+        b"noryx7/provider-operation/v1\x00execution-1\x00stable-charge-1"
+    ).hexdigest()
+    record = ledger.get(operation_id)
     assert record.status == "succeeded"
     assert record.principal_id == identity.agent_id
     assert record.capability == "charge"
@@ -109,7 +113,7 @@ def test_side_effecting_capability_uses_durable_provider_executor(tmp_path):
     replay_output, replay_check = tools.execute(action, execution_id="execution-1", principal=identity)
     assert replay_output is None
     assert replay_check.valid is False
-    assert ledger.get("stable-charge-1").attempt_count == 1
+    assert ledger.get(operation_id).attempt_count == 1
     assert len(calls) == 1
     ledger.close()
 
