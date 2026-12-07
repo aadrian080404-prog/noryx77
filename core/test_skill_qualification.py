@@ -103,7 +103,7 @@ def test_two_registry_instances_reject_stale_cross_instance_transition(tmp_path)
         "agent-1", "research", "1", expected_status="proposed",
         new_status="sandboxed", actor_id="sandbox", evidence_digest=DIGEST_A,
     )
-    with pytest.raises(RuntimeError, match="skill_qualification_persistent_state_conflict"):
+    with pytest.raises(RuntimeError, match="skill_qualification_state_conflict"):
         second.transition(
             "agent-1", "research", "1", expected_status="proposed",
             new_status="revoked", actor_id="security", evidence_digest=DIGEST_B,
