@@ -23,7 +23,7 @@ from .skill_qualification import SkillQualificationRegistry
 
 class HypersynthRuntime:
     """Fail-closed facade owning HYPERSYNTH safety dependencies and context."""
-    def __init__(self, verifier=None, router=None, planner=None, audit=None, limits=None, memory=None, clock=None, recovery=None, qualification_registry=None):
+    def __init__(self, verifier=None, router=None, planner=None, audit=None, limits=None, memory=None, clock=None, recovery=None, qualification_registry=None, require_worker_envelope=False, principal_registry=None):
         self.audit = audit or AuditLog()
         self.verifier = verifier or VerificationEngine()
         self.router = router or ResourceRouter()
@@ -35,6 +35,20 @@ class HypersynthRuntime:
         self.operational_fabric = OperationalAgentFabric(self.router, self.verifier, audit=self.audit, qualification_registry=qualification_registry) if qualification_registry is not None else None
         if not isinstance(self.recovery, RecoveryController): raise TypeError("invalid_recovery_controller")
         self.identity_registry = getattr(self.router, "identity_registry", None)
+        from .identity import IdentityRegistry
+        if type(require_worker_envelope) is not bool:
+            raise TypeError("invalid_worker_envelope_policy")
+        if principal_registry is not None and type(principal_registry) is not IdentityRegistry:
+            raise TypeError("invalid_worker_principal_registry")
+        if require_worker_envelope and (
+            principal_registry is None
+            or self.identity_registry is None
+            or self.operational_fabric is None
+            or self.operational_fabric.qualification_registry is None
+        ):
+            raise ValueError("worker_strict_authorities_required")
+        self.require_worker_envelope = require_worker_envelope
+        self.principal_registry = principal_registry
         self.security = SecurityBoundary(self.policy, self.verifier, self.recovery)
         self.action_gate = ActionGate(self.policy, self.security, self.limits)
         self.tool_executor = ToolExecutor(self.action_gate, self.verifier)
@@ -47,6 +61,8 @@ class HypersynthRuntime:
             memory=self.memory, audit=self.audit, max_steps=self.limits.max_actions_per_task,
             recovery=self.recovery, tool_executor=self.tool_executor,
             operational_fabric=self.operational_fabric,
+            require_worker_envelope=self.require_worker_envelope,
+            principal_registry=self.principal_registry,
         )
 
     def _execute_agent_collaboration(self, target, parameters):

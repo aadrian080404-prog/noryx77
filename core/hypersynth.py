@@ -20,7 +20,7 @@ from .recovery import RecoveryController
 from .subtask_uif import SubtaskUIFRouter
 from .subtask_verification import verify_subtasks
 from .universal_intelligence import DomainAssessment, Evidence, UniversalIntelligenceFabric
-from .worker_execution import CanonicalWorkerAdapter
+from .worker_execution import CanonicalWorkerAdapter, WorkerExecutionEnvelope
 
 
 @dataclass(frozen=True)
@@ -36,7 +36,7 @@ class Hypersynth:
     """Bounded cognitive kernel with one immutable execution identity per run."""
     PHASES = ("perception", "context", "planning", "hypothesis", "simulation", "allocation", "execution", "verification", "metacognition")
 
-    def __init__(self, verifier, router, *, planner=None, decomposer=None, context_manager=None, action_gate=None, supervisor=None, memory=None, audit=None, max_steps=8, max_agents=2, hypothesis_engine=None, simulator=None, cross_checker=None, metacognition=None, recovery=None, tool_executor=None, universal_intelligence=None, subtask_uif_router=None, operational_fabric=None):
+    def __init__(self, verifier, router, *, planner=None, decomposer=None, context_manager=None, action_gate=None, supervisor=None, memory=None, audit=None, max_steps=8, max_agents=2, hypothesis_engine=None, simulator=None, cross_checker=None, metacognition=None, recovery=None, tool_executor=None, universal_intelligence=None, subtask_uif_router=None, operational_fabric=None, require_worker_envelope=False, principal_registry=None):
         if isinstance(max_steps, bool) or not isinstance(max_steps, int) or max_steps < 1: raise ValueError("max_steps must be a positive integer")
         if isinstance(max_agents, bool) or not isinstance(max_agents, int) or max_agents < 1: raise ValueError("max_agents must be a positive integer")
         self.verifier, self.router, self.max_steps, self.max_agents = verifier, router, max_steps, max_agents
@@ -54,6 +54,15 @@ class Hypersynth:
         self.supervisor = supervisor or AgentSupervisor(router, verifier, audit=self.audit)
         if operational_fabric is not None and not isinstance(operational_fabric, OperationalAgentFabric): raise TypeError("invalid_operational_agent_fabric")
         self.operational_fabric = operational_fabric
+        if type(require_worker_envelope) is not bool:
+            raise TypeError("invalid_worker_envelope_policy")
+        from .identity import IdentityRegistry
+        if principal_registry is not None and type(principal_registry) is not IdentityRegistry:
+            raise TypeError("invalid_worker_principal_registry")
+        if require_worker_envelope and principal_registry is None:
+            raise ValueError("worker_principal_registry_required")
+        self.require_worker_envelope = require_worker_envelope
+        self.principal_registry = principal_registry
         self.memory = memory
         self.hypothesis_engine = hypothesis_engine or HypothesisEngine()
         self.simulator = simulator or InternalSimulator()
@@ -277,6 +286,78 @@ class Hypersynth:
             timeout = self._deadline_rejection(routed_task, "execution", deadline_check)
             if timeout: return dict(timeout, results=tuple(results))
             action = ActionSpec("act:" + child.task_id, step.action_type, target=step.objective, parameters={"input": routed_task.input, "constraints": dict(child.constraints), "task_id": child.task_id, "task_type": child.task_type, "verification_requirements": tuple(child.verification_requirements), "risk_class": child.risk_class, "execution_id": routed_task.execution_id}, risk_class=step.risk_class, execution_id=routed_task.execution_id)
+            envelope = None
+            envelope_bindings = None
+            if self.require_worker_envelope:
+                try:
+                    from .evidence_digest import action_spec_digest, context_snapshot_digest
+                    from .identity import AgentIdentity
+                    from .universal_intelligence import SpecialistRoute
+                    if (
+                        type(authenticated_principal) is not AgentIdentity
+                        or not authenticated_principal.is_well_formed()
+                        or not self.principal_registry.is_trusted(authenticated_principal)
+                    ):
+                        raise PermissionError("worker_authenticated_principal_not_trusted")
+                    if (
+                        fabric is None
+                        or fabric.qualification_registry is None
+                        or qualification_snapshot is None
+                        or self.recovery is None
+                        or recovery_epoch is None
+                    ):
+                        raise ValueError("worker_strict_authorities_incomplete")
+                    worker_identity = getattr(agent, "identity", None)
+                    identity_registry = getattr(self.router, "identity_registry", None)
+                    if (
+                        type(worker_identity) is not AgentIdentity
+                        or type(identity_registry) is not type(self.principal_registry)
+                        or not identity_registry.is_trusted(worker_identity)
+                    ):
+                        raise PermissionError("worker_agent_identity_not_trusted")
+                    capability_metadata = (
+                        self.tool_executor.capabilities.metadata(action.action_type)
+                        if self.tool_executor is not None else None
+                    )
+                    if capability_metadata is None:
+                        raise ValueError("worker_capability_metadata_required")
+                    # Non-pure effects require an operation-ledger transaction.
+                    # Until that transaction is wired into ToolExecutor, strict
+                    # envelope dispatch admits only explicitly pure capabilities.
+                    if capability_metadata.effect_class != "pure":
+                        raise ValueError("worker_provider_operation_ledger_required")
+                    if type(route.route) is not SpecialistRoute:
+                        raise ValueError("worker_uif_route_required")
+                    envelope = WorkerExecutionEnvelope(
+                        task_id=routed_task.task_id,
+                        execution_id=routed_task.execution_id,
+                        step_id=child.task_id,
+                        principal_id=authenticated_principal.agent_id,
+                        agent_id=agent.agent_id,
+                        required_skill=child.task_type,
+                        skill_version=qualification_snapshot.version,
+                        qualification_revision=str(qualification_snapshot.revision),
+                        qualification_evidence_digest=qualification_snapshot.evidence_digest,
+                        recovery_epoch=recovery_epoch,
+                        uif_route_id=route.route.route_id,
+                        interaction_context_digest=context_snapshot_digest(context),
+                        action_spec_digest=action_spec_digest(action),
+                        capability_id=capability_metadata.name,
+                        capability_version=capability_metadata.version,
+                        effect_class=capability_metadata.effect_class,
+                    )
+                    envelope_bindings = {
+                        "principal_id": authenticated_principal.agent_id,
+                        "context_snapshot": context,
+                        "capability_metadata": capability_metadata,
+                        "recovery_epoch": recovery_epoch,
+                        "specialist_route": route.route,
+                        "qualification_snapshot": qualification_snapshot,
+                        "qualification_registry": fabric.qualification_registry,
+                    }
+                except Exception as exc:
+                    reason = str(exc).strip() or "worker_envelope_construction_failed"
+                    return self._reject("execution", routed_task, VerificationResult(False, "execution", reason), results=tuple(results))
             execution = self.worker_adapter.execute(
                 agent, child, action,
                 calls_used=index,
@@ -285,6 +366,8 @@ class Hypersynth:
                 interaction_context=interaction_context,
                 session_client_id=session_client_id,
                 authenticated_principal=authenticated_principal,
+                execution_envelope=envelope,
+                envelope_bindings=envelope_bindings,
             )
             result = execution.result
             if not execution.verification.valid:
