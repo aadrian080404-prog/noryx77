@@ -1279,3 +1279,15 @@ This pass traced the actual `Hypersynth.run()` allocation/execution path against
 - Code commit: `c88901e45ca4290f4462bd022f79ebd961e7369d`.
 - Test commit: `f24c475de75002a0e606b98e3338c1c6b6b38d67`.
 - CI must be evaluated on the resulting exact branch HEAD; previous green runs do not verify these commits.
+
+
+## 42. W03 — enforce the encrypted-memory root schema (2026-12-07)
+
+- `EncryptedMemoryStore._deserialize()` now accepts only the exact schema-v1 root field set. Unknown root fields and missing required fields fail closed instead of being silently ignored.
+- `memory_id` and the storage record ID must both be non-empty UTF-8 strings bounded to 256 bytes and must match exactly. Invalid Unicode encoding and oversized identifiers are rejected.
+- Preserved the schema-v1 compatibility case where older records omit `execution_id`; the field defaults to the empty execution scope. Newly serialized records continue to include it.
+- Added regression coverage for unknown root fields, missing `content`, oversized IDs, and the legacy no-`execution_id` record, alongside the duplicate-key tests in section 41.
+- Code commit: `717982f704e322de906153c3f3e420999f96be90`.
+- Test commit: `245d31a5f3a71d3b71df496a01948ef4410476b4`.
+- This is a local persisted-record schema boundary. It does not authenticate memory provenance, add external key custody, or provide cross-store atomic commit.
+- CI for the new code/test head is running; no result from an earlier head is carried forward.
