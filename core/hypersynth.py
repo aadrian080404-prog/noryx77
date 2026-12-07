@@ -94,6 +94,7 @@ class Hypersynth:
     def run(
         self, task: TaskSpec, *, deadline_check=None, preferred_agent=None,
         interaction_context=None, session_client_id: str | None = None,
+        authenticated_principal=None,
     ):
         task = self._bind_execution(task)
         constraints = getattr(task, "constraints", {})
@@ -283,6 +284,7 @@ class Hypersynth:
                 recovery_epoch=recovery_epoch,
                 interaction_context=interaction_context,
                 session_client_id=session_client_id,
+                authenticated_principal=authenticated_principal,
             )
             result = execution.result
             if not execution.verification.valid:
