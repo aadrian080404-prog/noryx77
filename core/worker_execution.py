@@ -58,7 +58,11 @@ class WorkerExecutionEnvelope:
             value = getattr(self, field_name)
             if type(value) is not str or not value.strip():
                 raise ValueError(f"{field_name}_required")
-            if len(value.encode("utf-8")) > self.MAX_TEXT_BYTES:
+            try:
+                encoded_length = len(value.encode("utf-8"))
+            except UnicodeEncodeError:
+                raise ValueError(f"{field_name}_invalid_unicode") from None
+            if encoded_length > self.MAX_TEXT_BYTES:
                 raise ValueError(f"{field_name}_too_long")
 
         for field_name in (
@@ -81,12 +85,20 @@ class WorkerExecutionEnvelope:
             operation_id = self.provider_operation_id
             if type(operation_id) is not str or not operation_id.strip():
                 raise ValueError("provider_operation_id_required_for_effect")
-            if len(operation_id.encode("utf-8")) > self.MAX_TEXT_BYTES:
+            try:
+                encoded_length = len(operation_id.encode("utf-8"))
+            except UnicodeEncodeError:
+                raise ValueError("provider_operation_id_invalid_unicode") from None
+            if encoded_length > self.MAX_TEXT_BYTES:
                 raise ValueError("provider_operation_id_too_long")
         elif self.provider_operation_id is not None:
             if type(self.provider_operation_id) is not str or not self.provider_operation_id.strip():
                 raise ValueError("invalid_provider_operation_id")
-            if len(self.provider_operation_id.encode("utf-8")) > self.MAX_TEXT_BYTES:
+            try:
+                encoded_length = len(self.provider_operation_id.encode("utf-8"))
+            except UnicodeEncodeError:
+                raise ValueError("provider_operation_id_invalid_unicode") from None
+            if encoded_length > self.MAX_TEXT_BYTES:
                 raise ValueError("provider_operation_id_too_long")
 
     def validate_runtime_bindings(
