@@ -120,7 +120,6 @@ def test_key_lifecycle_revalidates_all_persisted_read_paths(tmp_path, reader):
     path = str(tmp_path / f"malformed-{reader}.sqlite3")
     lifecycle = KeyLifecycle(sqlite_path=path)
     lifecycle.register("storage")
-    lifecycle.close()
 
     with sqlite3.connect(path) as db:
         db.execute(
@@ -128,15 +127,14 @@ def test_key_lifecycle_revalidates_all_persisted_read_paths(tmp_path, reader):
             ("unexpected", "storage", 1),
         )
 
-    reopened = KeyLifecycle(sqlite_path=path)
     with pytest.raises(RuntimeError, match="persisted_key_lifecycle_malformed"):
         if reader == "get_version":
-            reopened.get_version("storage", 1)
+            lifecycle.get_version("storage", 1)
         elif reader == "snapshot":
-            reopened.snapshot()
+            lifecycle.snapshot()
         else:
-            reopened.history()
-    reopened.close()
+            lifecycle.history()
+    lifecycle.close()
 
 
 
