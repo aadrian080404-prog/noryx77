@@ -153,3 +153,17 @@ def test_key_lifecycle_rejects_corrupted_persisted_records(tmp_path, corruption)
     with pytest.raises(RuntimeError, match="persisted_key_lifecycle_malformed"):
         KeyLifecycle(sqlite_path=path)
 
+
+
+def test_key_lifecycle_revalidates_current_row_before_rotation(tmp_path):
+    path = str(tmp_path / "live-corruption.sqlite3")
+    lifecycle = KeyLifecycle(sqlite_path=path)
+    lifecycle.register("storage")
+    with sqlite3.connect(path) as db:
+        db.execute(
+            "UPDATE key_lifecycle_records SET state=? WHERE key_id=? AND version=?",
+            ("unexpected", "storage", 1),
+        )
+    with pytest.raises(RuntimeError, match="persisted_key_lifecycle_malformed"):
+        lifecycle.rotate("storage")
+    lifecycle.close()
