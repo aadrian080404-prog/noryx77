@@ -457,6 +457,44 @@ class PrincipalProofAuthority:
         for challenge_id in expired:
             self._pending.pop(challenge_id, None)
 
+    @staticmethod
+    def _challenge_from_row(row) -> PrincipalChallenge:
+        """Validate a consumed SQLite challenge row before using its claims."""
+        try:
+            if type(row) is not tuple or len(row) != 13:
+                raise ValueError
+            (
+                challenge_id, nonce, principal_id, key_id, key_version,
+                session_client_id, audience, method, target, body_sha256,
+                issued_at, expires_at, statement,
+            ) = row
+            for value, field in (
+                (challenge_id, "challenge_id"), (nonce, "nonce"),
+                (principal_id, "principal_id"), (key_id, "key_id"),
+                (audience, "audience"), (method, "method"), (target, "target"),
+            ):
+                _text(value, field)
+            if session_client_id is not None:
+                _text(session_client_id, "session_client_id")
+            if (
+                type(key_version) is not int or key_version <= 0
+                or type(body_sha256) is not str
+                or len(body_sha256) != 64
+                or any(char not in "0123456789abcdef" for char in body_sha256)
+                or type(issued_at) is not int
+                or type(expires_at) is not int
+                or expires_at <= issued_at
+                or type(statement) is not bytes
+                or not method.isascii() or method.upper() != method or not method.isalpha()
+                or not target.startswith("/") or target.startswith("//")
+                or "#" in target
+                or any(ord(char) <= 32 or ord(char) == 127 for char in target)
+            ):
+                raise ValueError
+            return PrincipalChallenge(*row)
+        except (TypeError, ValueError, UnicodeError):
+            raise RuntimeError("persisted_principal_challenge_malformed") from None
+
     def verify_and_consume(
         self, *, challenge_id: str, signature: bytes,
     ) -> AuthenticatedPrincipal:
@@ -483,7 +521,7 @@ class PrincipalProofAuthority:
                             (challenge_id,),
                         )
                     self._db.execute("COMMIT")
-                    challenge = PrincipalChallenge(*row) if row is not None else None
+                    challenge = self._challenge_from_row(row) if row is not None else None
                 except Exception:
                     self._db.execute("ROLLBACK")
                     raise
