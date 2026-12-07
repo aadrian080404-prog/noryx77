@@ -278,10 +278,15 @@ class CanonicalWorkerAdapter:
     their existing authorities at their existing boundaries.
     """
 
-    def __init__(self, action_gate, *, tool_executor=None, recovery=None):
+    def __init__(self, action_gate, *, tool_executor=None, recovery=None, identity_registry=None):
+        from .identity import IdentityRegistry
+
+        if identity_registry is not None and type(identity_registry) is not IdentityRegistry:
+            raise ValueError("invalid_worker_identity_registry")
         self.action_gate = action_gate
         self.tool_executor = tool_executor
         self.recovery = recovery
+        self.identity_registry = identity_registry
 
     def execute(
         self, agent, task: TaskSpec, action: ActionSpec, *,
@@ -299,6 +304,19 @@ class CanonicalWorkerAdapter:
         agent_id = getattr(agent, "agent_id", None)
         if type(agent_id) is not str or not agent_id.strip():
             return WorkerStepExecution(None, VerificationResult(False, "execution", "worker_agent_identity_required"))
+        try:
+            agent_identity = getattr(agent, "identity", None)
+        except Exception:
+            return WorkerStepExecution(None, VerificationResult(False, "identity", "worker_agent_identity_unavailable"))
+        if self.identity_registry is not None:
+            from .identity import AgentIdentity
+
+            if (
+                type(agent_identity) is not AgentIdentity
+                or agent_identity.agent_id != agent_id
+                or not self.identity_registry.is_trusted(agent_identity)
+            ):
+                return WorkerStepExecution(None, VerificationResult(False, "identity", "worker_agent_identity_not_trusted"))
         constraints = task.constraints
         browser_origin = (
             type(constraints) is dict
@@ -323,7 +341,7 @@ class CanonicalWorkerAdapter:
             if capability:
                 operation = lambda: self.tool_executor.execute(
                     action, calls_used=calls_used, execution_id=execution_id,
-                    principal=getattr(agent, "identity", None),
+                    principal=agent_identity,
                 )
                 if self.recovery is not None:
                     capability_output, capability_check = self.recovery.run_if_normal(
@@ -335,16 +353,18 @@ class CanonicalWorkerAdapter:
                     check = capability_check if isinstance(capability_check, VerificationResult) and capability_check.is_well_formed() else VerificationResult(False, "execution", "invalid_capability_verification")
                     return WorkerStepExecution(None, check)
                 result = AgentResult(
-                    agent.agent_id, task.task_id, "completed", capability_output,
+                    agent_id, task.task_id, "completed", capability_output,
                     VerificationResult(True, "agent_result", "capability_result_verified"),
                     execution_id,
                 )
                 result_check = self._verify_result_identity(
-                    result, agent_id=agent.agent_id, task_id=task.task_id,
+                    result, agent_id=agent_id, task_id=task.task_id,
                     execution_id=execution_id,
                 )
                 if not result_check.valid:
                     return WorkerStepExecution(None, result_check)
+                if not self._identity_is_current(agent_id, agent_identity):
+                    return WorkerStepExecution(None, VerificationResult(False, "identity", "worker_agent_identity_revoked"))
                 return WorkerStepExecution(result, VerificationResult(True, "execution", "worker_step_executed"))
 
             run_parameters = inspect.signature(agent.run).parameters
@@ -380,11 +400,13 @@ class CanonicalWorkerAdapter:
             # Authorization is not result admission. Reject malformed or
             # misattributed worker output before the caller can aggregate it.
             result_check = self._verify_result_identity(
-                result, agent_id=agent.agent_id, task_id=task.task_id,
+                result, agent_id=agent_id, task_id=task.task_id,
                 execution_id=execution_id,
             )
             if not result_check.valid:
                 return WorkerStepExecution(None, result_check)
+            if not self._identity_is_current(agent_id, agent_identity):
+                return WorkerStepExecution(None, VerificationResult(False, "identity", "worker_agent_identity_revoked"))
             return WorkerStepExecution(result, VerificationResult(True, "execution", "worker_step_executed"))
 
         except PermissionError as exc:
@@ -392,6 +414,17 @@ class CanonicalWorkerAdapter:
             return WorkerStepExecution(None, VerificationResult(False, "execution", reason))
         except Exception:
             return WorkerStepExecution(None, VerificationResult(False, "execution", "agent_execution_failure"))
+
+    def _identity_is_current(self, agent_id, identity) -> bool:
+        if self.identity_registry is None:
+            return True
+        from .identity import AgentIdentity
+
+        return (
+            type(identity) is AgentIdentity
+            and identity.agent_id == agent_id
+            and self.identity_registry.is_trusted(identity)
+        )
 
     @staticmethod
     def _verify_result_identity(result, *, agent_id: str, task_id: str, execution_id: str) -> VerificationResult:
