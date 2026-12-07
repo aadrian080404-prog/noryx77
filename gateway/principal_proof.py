@@ -115,10 +115,39 @@ class PrincipalKeyRegistry:
                 "SELECT principal_id, key_id, key_version, public_key, authority_ref, revoked "
                 "FROM principal_keys"
             ):
-                record = PrincipalKeyRecord(row[0], row[1], row[2], bytes(row[3]), row[4])
-                self._records[(record.key_id, record.key_version)] = record
-                if row[5]:
-                    self._revoked.add((record.key_id, record.key_version))
+                record, revoked = self._record_from_row(row)
+                identity = (record.key_id, record.key_version)
+                if identity in self._records:
+                    raise RuntimeError("persisted_principal_key_malformed")
+                self._records[identity] = record
+                if revoked:
+                    self._revoked.add(identity)
+
+    @staticmethod
+    def _record_from_row(row) -> tuple[PrincipalKeyRecord, bool]:
+        """Hydrate a persisted trust anchor without coercion or truthiness."""
+        try:
+            if type(row) is not tuple or len(row) != 6:
+                raise ValueError
+            principal_id, key_id, key_version, public_key, authority_ref, revoked = row
+            if (
+                type(principal_id) is not str
+                or type(key_id) is not str
+                or type(key_version) is not int
+                or type(public_key) is not bytes
+                or type(authority_ref) is not str
+                or type(revoked) is not int
+                or revoked not in (0, 1)
+            ):
+                raise ValueError
+            record = PrincipalKeyRecord(
+                principal_id, key_id, key_version, public_key, authority_ref,
+            )
+            if not record.is_well_formed():
+                raise ValueError
+            return record, revoked == 1
+        except (TypeError, ValueError, UnicodeError):
+            raise RuntimeError("persisted_principal_key_malformed") from None
 
     @property
     def durable(self) -> bool:
