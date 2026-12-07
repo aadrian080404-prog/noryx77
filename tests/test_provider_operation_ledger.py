@@ -280,3 +280,14 @@ def test_finish_cannot_claim_a_different_provider_than_the_dispatched_attempt(tm
     assert completed.status == "succeeded"
     assert completed.provider == "provider-a"
     ledger.close()
+
+
+def test_provider_ledger_rejects_unencodable_utf8_identifiers(tmp_path):
+    ledger = ProviderOperationLedger(str(tmp_path / "invalid-unicode.sqlite"))
+    with pytest.raises(ValueError, match="invalid_operation_id"):
+        ledger.prepare(
+            "bad" + chr(0xD800), principal_id="principal", capability="payment",
+            logical_target="merchant:1", payload={"amount": 1},
+        )
+    assert ledger.get("bad") is None
+    ledger.close()
