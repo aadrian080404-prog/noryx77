@@ -1134,12 +1134,23 @@ class NORYXRuntime:
             # Fence the final state commit with the same recovery epoch that
             # admitted execution. A recovery transition after verification
             # must prevent a success-shaped durable commit.
-            commit = self.recovery.run_if_normal(
-                lambda: self.state.commit(
+            def commit_verified_state():
+                current_principal_id, current_key_fingerprint = self._principal_binding(
+                    agent.agent_id
+                )
+                if (
+                    current_principal_id != principal_id
+                    or current_key_fingerprint != principal_key_fingerprint
+                ):
+                    raise PermissionError("principal_binding_changed")
+                return self.state.commit(
                     state, execution_id=execution_id, task_id=task_id,
                     principal_id=principal_id, principal_key_fingerprint=principal_key_fingerprint,
                     verification_valid=True, verification_stage="runtime_result",
-                ),
+                )
+
+            commit = self.recovery.run_if_normal(
+                commit_verified_state,
                 expected_epoch=recovery_epoch,
             )
             envelope, _ = OrchestrationCoordinator.transition(envelope, OrchestrationStage.COMMITTED)
