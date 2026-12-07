@@ -216,7 +216,9 @@ class SkillQualificationRegistry:
                     self._db.execute("COMMIT")
                 except sqlite3.IntegrityError as exc:
                     self._db.execute("ROLLBACK")
-                    raise ValueError("skill_qualification_already_exists") from exc
+                    if "UNIQUE constraint failed" in str(exc) or "PRIMARY KEY" in str(exc):
+                        raise ValueError("skill_qualification_already_exists") from exc
+                    raise
                 except Exception:
                     self._db.execute("ROLLBACK")
                     raise
