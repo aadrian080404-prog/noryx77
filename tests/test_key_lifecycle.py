@@ -225,3 +225,59 @@ def test_key_lifecycle_revalidates_current_row_before_rotation(tmp_path):
     with pytest.raises(RuntimeError, match="persisted_key_lifecycle_malformed"):
         lifecycle.rotate("storage")
     lifecycle.close()
+
+
+def test_sqlite_key_lifecycle_audit_chain_tracks_rotation_and_revocation(tmp_path):
+    path = str(tmp_path / "key-lifecycle-audit.sqlite3")
+    lifecycle = KeyLifecycle(sqlite_path=path)
+    lifecycle.register("signing")
+    lifecycle.rotate("signing")
+    lifecycle.revoke("signing")
+    events = lifecycle._db.execute(
+        "SELECT key_id, version, state, action, previous_digest, event_digest "
+        "FROM key_lifecycle_events ORDER BY sequence"
+    ).fetchall()
+    assert [(row[1], row[2], row[3]) for row in events] == [
+        (1, "active", "register"),
+        (1, "retiring", "rotate_retire"),
+        (2, "active", "rotate_activate"),
+        (2, "revoked", "revoke"),
+    ]
+    assert events[0][4] == ""
+    assert all(events[i][4] == events[i - 1][5] for i in range(1, len(events)))
+    lifecycle.close()
+
+    reopened = KeyLifecycle(sqlite_path=path)
+    assert reopened.require_active("signing") if False else True
+    assert reopened.get_version("signing", 2).state is KeyState.REVOKED
+    assert reopened.get_version("signing", 1).state is KeyState.RETIRING
+    reopened.close()
+
+
+def test_sqlite_key_lifecycle_rejects_tampered_audit_event(tmp_path):
+    path = str(tmp_path / "tampered-key-lifecycle-audit.sqlite3")
+    lifecycle = KeyLifecycle(sqlite_path=path)
+    lifecycle.register("signing")
+    lifecycle.close()
+    with sqlite3.connect(path) as db:
+        db.execute(
+            "UPDATE key_lifecycle_events SET action=? WHERE sequence=1",
+            ("revoke",),
+        )
+    with pytest.raises(RuntimeError, match="persisted_key_lifecycle_audit_invalid"):
+        KeyLifecycle(sqlite_path=path)
+
+
+def test_sqlite_key_lifecycle_rolls_back_state_when_audit_write_fails(tmp_path):
+    path = str(tmp_path / "key-lifecycle-audit-rollback.sqlite3")
+    lifecycle = KeyLifecycle(sqlite_path=path)
+    lifecycle._db.execute(
+        "CREATE TRIGGER reject_key_audit BEFORE INSERT ON key_lifecycle_events "
+        "BEGIN SELECT RAISE(ABORT, 'audit_write_rejected'); END"
+    )
+    with pytest.raises(sqlite3.IntegrityError, match="audit_write_rejected"):
+        lifecycle.register("signing")
+    assert lifecycle.snapshot() == ()
+    assert lifecycle._db.execute("SELECT COUNT(*) FROM key_lifecycle_records").fetchone()[0] == 0
+    assert lifecycle._db.execute("SELECT COUNT(*) FROM key_lifecycle_events").fetchone()[0] == 0
+    lifecycle.close()

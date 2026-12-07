@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
+import hashlib
+import json
 import sqlite3
 from threading import RLock
 
@@ -60,6 +62,12 @@ class KeyLifecycle:
                 "CREATE TABLE IF NOT EXISTS key_lifecycle_current ("
                 "key_id TEXT PRIMARY KEY, current_version INTEGER NOT NULL)"
             )
+            self._db.execute(
+                "CREATE TABLE IF NOT EXISTS key_lifecycle_events ("
+                "sequence INTEGER PRIMARY KEY AUTOINCREMENT, key_id TEXT NOT NULL, "
+                "version INTEGER NOT NULL, state TEXT NOT NULL, action TEXT NOT NULL, "
+                "previous_digest TEXT NOT NULL, event_digest TEXT NOT NULL)"
+            )
             orphan = self._db.execute(
                 "SELECT 1 FROM key_lifecycle_current c LEFT JOIN key_lifecycle_records r "
                 "ON r.key_id=c.key_id AND r.version=c.current_version "
@@ -78,6 +86,64 @@ class KeyLifecycle:
             ):
                 record = self._record_from_row(row)
                 self._records[record.key_id] = record
+            if self._db.execute("SELECT 1 FROM key_lifecycle_events LIMIT 1").fetchone() is None:
+                # A legacy snapshot anchors present metadata; it is not a reconstruction
+                # of transitions that occurred before the audit ledger existed.
+                for record in sorted(self._history.values(), key=lambda item: (item.key_id, item.version)):
+                    self._append_audit_event(record, "legacy_snapshot")
+            self._validate_audit_chain()
+
+    @staticmethod
+    def _audit_digest(payload: dict[str, object]) -> str:
+        encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        return hashlib.sha256(encoded.encode("utf-8", errors="strict")).hexdigest()
+
+    def _append_audit_event(self, record: KeyRecord, action: str) -> None:
+        if self._db is None:
+            return
+        previous = self._db.execute(
+            "SELECT event_digest FROM key_lifecycle_events ORDER BY sequence DESC LIMIT 1"
+        ).fetchone()
+        previous_digest = previous[0] if previous else ""
+        payload = {
+            "key_id": record.key_id, "version": record.version,
+            "state": record.state.value, "action": action,
+            "previous_digest": previous_digest,
+        }
+        digest = self._audit_digest(payload)
+        self._db.execute(
+            "INSERT INTO key_lifecycle_events "
+            "(key_id, version, state, action, previous_digest, event_digest) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (record.key_id, record.version, record.state.value, action, previous_digest, digest),
+        )
+
+    def _validate_audit_chain(self) -> None:
+        if self._db is None:
+            return
+        previous_digest = ""
+        latest = {}
+        for row in self._db.execute(
+            "SELECT key_id, version, state, action, previous_digest, event_digest "
+            "FROM key_lifecycle_events ORDER BY sequence"
+        ):
+            key_id, version, state, action, recorded_previous, recorded_digest = row
+            payload = {
+                "key_id": key_id, "version": version, "state": state,
+                "action": action, "previous_digest": recorded_previous,
+            }
+            if (
+                type(recorded_previous) is not str or recorded_previous != previous_digest
+                or type(recorded_digest) is not str
+                or recorded_digest != self._audit_digest(payload)
+                or action not in {"legacy_snapshot", "register", "rotate_retire", "rotate_activate", "retire", "revoke"}
+            ):
+                raise RuntimeError("persisted_key_lifecycle_audit_invalid")
+            record = self._record_from_row((key_id, version, state))
+            previous_digest = recorded_digest
+            latest[(record.key_id, record.version)] = record
+        if latest != self._history:
+            raise RuntimeError("persisted_key_lifecycle_audit_state_mismatch")
 
     def _ensure_open(self) -> None:
         if self._closed:
@@ -150,6 +216,7 @@ class KeyLifecycle:
                 self._db.execute(
                     "INSERT INTO key_lifecycle_current VALUES (?,?)", (key_id, version),
                 )
+                self._append_audit_event(record, "register")
                 self._db.execute("COMMIT")
             except BaseException:
                 self._db.execute("ROLLBACK")
@@ -199,6 +266,8 @@ class KeyLifecycle:
                     "UPDATE key_lifecycle_current SET current_version=? WHERE key_id=?",
                     (record.version, key_id),
                 )
+                self._append_audit_event(retiring, "rotate_retire")
+                self._append_audit_event(record, "rotate_activate")
                 self._db.execute("COMMIT")
             except BaseException:
                 self._db.execute("ROLLBACK")
@@ -234,6 +303,7 @@ class KeyLifecycle:
                     "UPDATE key_lifecycle_records SET state=? WHERE key_id=? AND version=?",
                     (record.state.value, key_id, current.version),
                 )
+                self._append_audit_event(record, "retire")
                 self._db.execute("COMMIT")
             except BaseException:
                 self._db.execute("ROLLBACK")
@@ -264,6 +334,7 @@ class KeyLifecycle:
                     "UPDATE key_lifecycle_records SET state=? WHERE key_id=? AND version=?",
                     (record.state.value, key_id, current.version),
                 )
+                self._append_audit_event(record, "revoke")
                 self._db.execute("COMMIT")
             except BaseException:
                 self._db.execute("ROLLBACK")
