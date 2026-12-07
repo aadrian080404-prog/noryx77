@@ -128,6 +128,35 @@ class EncryptedMemoryStoreTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "invalid_persisted_memory"):
                     EncryptedMemoryStore._deserialize("memory-id", payload)
 
+    def test_persisted_memory_requires_exact_root_schema(self):
+        valid = (
+            b'{"schema_version":1,"memory_id":"memory-id","content":{},'
+            b'"kind":"working","source":"","importance":0.0,"execution_id":""}'
+        )
+        unknown_field = valid[:-1] + b',"unexpected":true}'
+        missing_content = (
+            b'{"schema_version":1,"memory_id":"memory-id",'
+            b'"kind":"working","source":"","importance":0.0,"execution_id":""}'
+        )
+        oversized_id = (
+            b'{"schema_version":1,"memory_id":"' + (b"x" * 257)
+            + b'","content":{},"kind":"working","source":"","importance":0.0,"execution_id":""}'
+        )
+        for payload in (unknown_field, missing_content, oversized_id):
+            with self.subTest(payload=payload):
+                with self.assertRaisesRegex(ValueError, "invalid_persisted_memory"):
+                    EncryptedMemoryStore._deserialize("memory-id", payload)
+
+        # Schema v1 records predating execution_id remain readable.
+        legacy = (
+            b'{"schema_version":1,"memory_id":"memory-id","content":{},'
+            b'"kind":"working","source":"","importance":0.0}'
+        )
+        self.assertEqual(
+            EncryptedMemoryStore._deserialize("memory-id", legacy).execution_id,
+            "",
+        )
+
     def test_capacity_is_enforced(self):
         self.store.put(MemoryItem("m1", 1), key_id="memory-key")
         self.store.put(MemoryItem("m2", 2), key_id="memory-key")
