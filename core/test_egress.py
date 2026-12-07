@@ -105,7 +105,7 @@ class EgressTests(unittest.TestCase):
             policy.open_network_lease("lease", expires_at=100)
             policy._db.execute(
                 "UPDATE egress_rules SET port=? WHERE component=?",
-                (443.0, "agent"),
+                ("443.0", "agent"),
             )
             request = EgressRequest("agent", "example.com", 443)
             self.assertFalse(policy.authorize(request))
