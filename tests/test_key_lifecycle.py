@@ -280,3 +280,30 @@ def test_sqlite_key_lifecycle_rolls_back_state_when_audit_write_fails(tmp_path):
     assert lifecycle._db.execute("SELECT COUNT(*) FROM key_lifecycle_records").fetchone()[0] == 0
     assert lifecycle._db.execute("SELECT COUNT(*) FROM key_lifecycle_events").fetchone()[0] == 0
     lifecycle.close()
+
+def test_key_lifecycle_detects_live_audit_tampering_before_read_or_mutation(tmp_path):
+    path = str(tmp_path / "live-key-audit-tamper.sqlite3")
+    lifecycle = KeyLifecycle(sqlite_path=path)
+    lifecycle.register("signing")
+    with sqlite3.connect(path) as db:
+        db.execute(
+            "UPDATE key_lifecycle_events SET action=? WHERE sequence=1",
+            ("revoke",),
+        )
+    with pytest.raises(RuntimeError, match="persisted_key_lifecycle_audit_invalid"):
+        lifecycle.require_active("signing")
+    with pytest.raises(RuntimeError, match="persisted_key_lifecycle_audit_invalid"):
+        lifecycle.rotate("signing")
+    lifecycle.close()
+
+
+def test_key_lifecycle_refreshes_audit_snapshot_across_live_instances(tmp_path):
+    path = str(tmp_path / "key-lifecycle-live-instances.sqlite3")
+    first = KeyLifecycle(sqlite_path=path)
+    first.register("signing")
+    second = KeyLifecycle(sqlite_path=path)
+    rotated = second.rotate("signing")
+    assert first.require_active("signing") == rotated
+    assert [record.version for record in first.history()] == [1, 2]
+    first.close()
+    second.close()

@@ -121,6 +121,29 @@ class KeyLifecycle:
     def _validate_audit_chain(self) -> None:
         if self._db is None:
             return
+
+        # Refresh the complete durable snapshot before comparing it with the
+        # append-only event stream. A long-lived instance must not trust stale
+        # in-memory history after another process updates the same SQLite file.
+        persisted_history = {}
+        for row in self._db.execute(
+            "SELECT key_id, version, state FROM key_lifecycle_records"
+        ):
+            record = self._record_from_row(row)
+            persisted_history[(record.key_id, record.version)] = record
+        persisted_current = {}
+        for row in self._db.execute(
+            "SELECT r.key_id, r.version, r.state FROM key_lifecycle_current c "
+            "JOIN key_lifecycle_records r ON r.key_id=c.key_id AND r.version=c.current_version"
+        ):
+            record = self._record_from_row(row)
+            persisted_current[record.key_id] = record
+        current_count = self._db.execute(
+            "SELECT COUNT(*) FROM key_lifecycle_current"
+        ).fetchone()[0]
+        if type(current_count) is not int or len(persisted_current) != current_count:
+            raise RuntimeError("persisted_key_lifecycle_malformed")
+
         previous_digest = ""
         latest = {}
         for row in self._db.execute(
@@ -139,11 +162,19 @@ class KeyLifecycle:
                 or action not in {"legacy_snapshot", "register", "rotate_retire", "rotate_activate", "retire", "revoke"}
             ):
                 raise RuntimeError("persisted_key_lifecycle_audit_invalid")
+            if (
+                (action in {"register", "rotate_activate"} and state != "active")
+                or (action in {"rotate_retire", "retire"} and state != "retiring")
+                or (action == "revoke" and state != "revoked")
+            ):
+                raise RuntimeError("persisted_key_lifecycle_audit_invalid")
             record = self._record_from_row((key_id, version, state))
             previous_digest = recorded_digest
             latest[(record.key_id, record.version)] = record
-        if latest != self._history:
+        if latest != persisted_history:
             raise RuntimeError("persisted_key_lifecycle_audit_state_mismatch")
+        self._history = persisted_history
+        self._records = persisted_current
 
     def _ensure_open(self) -> None:
         if self._closed:
@@ -204,6 +235,7 @@ class KeyLifecycle:
                 return record
             self._db.execute("BEGIN IMMEDIATE")
             try:
+                self._validate_audit_chain()
                 if self._db.execute(
                     "SELECT 1 FROM key_lifecycle_current WHERE key_id=?", (key_id,),
                 ).fetchone():
@@ -245,6 +277,7 @@ class KeyLifecycle:
                 return record
             self._db.execute("BEGIN IMMEDIATE")
             try:
+                self._validate_audit_chain()
                 current = self._db_current(key_id)
                 if current is None:
                     raise KeyError("unknown_key_id")
@@ -347,6 +380,8 @@ class KeyLifecycle:
         self._validate_key_id(key_id)
         with self._lock:
             self._ensure_open()
+            if self._db is not None:
+                self._validate_audit_chain()
             record = self._records.get(key_id) if self._db is None else self._db_current(key_id)
             if record is None:
                 raise KeyError("unknown_key_id")
@@ -361,6 +396,8 @@ class KeyLifecycle:
             raise ValueError("invalid_key_version")
         with self._lock:
             self._ensure_open()
+            if self._db is not None:
+                self._validate_audit_chain()
             if self._db is None:
                 record = self._history.get((key_id, version))
             else:
@@ -380,6 +417,7 @@ class KeyLifecycle:
             self._ensure_open()
             if self._db is None:
                 return tuple(self._records[key] for key in sorted(self._records))
+            self._validate_audit_chain()
             rows = self._db.execute(
                 "SELECT r.key_id, r.version, r.state FROM key_lifecycle_current c "
                 "JOIN key_lifecycle_records r ON r.key_id=c.key_id AND r.version=c.current_version "
@@ -398,6 +436,7 @@ class KeyLifecycle:
                     self._history[key]
                     for key in sorted(self._history, key=lambda item: (item[0], item[1]))
                 )
+            self._validate_audit_chain()
             rows = self._db.execute(
                 "SELECT key_id, version, state FROM key_lifecycle_records ORDER BY key_id, version"
             ).fetchall()
