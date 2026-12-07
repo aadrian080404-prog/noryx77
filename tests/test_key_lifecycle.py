@@ -248,7 +248,6 @@ def test_sqlite_key_lifecycle_audit_chain_tracks_rotation_and_revocation(tmp_pat
     lifecycle.close()
 
     reopened = KeyLifecycle(sqlite_path=path)
-    assert reopened.require_active("signing") if False else True
     assert reopened.get_version("signing", 2).state is KeyState.REVOKED
     assert reopened.get_version("signing", 1).state is KeyState.RETIRING
     reopened.close()
