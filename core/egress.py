@@ -255,25 +255,28 @@ class EgressPolicy:
                 if lease_id is None or expires_at is None or now >= expires_at:
                     return False
                 return rule in self._rules
-            lease = self._db.execute(
-                "SELECT lease_id, expires_at FROM egress_network_lease WHERE singleton=1"
-            ).fetchone()
-            if lease is None:
-                return False
-            _, expires_at = self._persisted_lease(lease)
-            if now >= expires_at:
-                return False
+            # Read the lease and matching rule in one SQLite statement.
+            # Separate autocommit reads could combine a pre-revocation lease
+            # with a post-revocation rule (or vice versa), producing a decision
+            # that never existed as one durable policy snapshot.
             persisted = self._db.execute(
-                "SELECT component, host, port, protocol FROM egress_rules "
-                "WHERE component=? AND host=? AND port=? AND protocol=?",
+                "SELECT l.lease_id, l.expires_at, r.component, r.host, r.port, r.protocol "
+                "FROM egress_network_lease AS l "
+                "JOIN egress_rules AS r ON r.component=? AND r.host=? AND r.port=? AND r.protocol=? "
+                "WHERE l.singleton=1",
                 rule,
             ).fetchone()
             if persisted is None:
                 return False
             try:
-                return self._persisted_rule(persisted) == rule
+                if type(persisted) is not tuple or len(persisted) != 6:
+                    return False
+                _, expires_at = self._persisted_lease(persisted[:2])
+                if now >= expires_at:
+                    return False
+                return self._persisted_rule(persisted[2:]) == rule
             except RuntimeError:
-                # A malformed durable rule must never authorize network access.
+                # Malformed durable policy evidence must never authorize egress.
                 return False
 
     def rules(self) -> tuple[tuple[str, str, int, str], ...]:
