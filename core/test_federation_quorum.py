@@ -147,3 +147,15 @@ def test_federation_requires_exact_nonnegative_integer_epochs(epoch):
             epoch=epoch,
             verify_signature=lambda item: True,
         )
+
+
+@pytest.mark.parametrize("node_id", ["bad\\ud800", "x" * 257])
+def test_federation_rejects_invalid_or_oversized_utf8_node_identity(node_id):
+    with pytest.raises(ValueError, match="invalid_node_id"):
+        NodeVote(node_id, 7, DIGEST, True, b"sig")
+    with pytest.raises(ValueError, match="invalid_member_id"):
+        FederationQuorum(
+            (node_id, "node-b", "node-c"),
+            epoch=7,
+            verify_signature=lambda item: True,
+        )
