@@ -61,7 +61,10 @@ class Hypersynth:
         self.metacognition = metacognition or MetacognitionEngine()
         self.recovery = recovery
         self.tool_executor = tool_executor
-        self.worker_adapter = CanonicalWorkerAdapter(self.action_gate, tool_executor=tool_executor, recovery=recovery)
+        self.worker_adapter = CanonicalWorkerAdapter(
+            self.action_gate, tool_executor=tool_executor, recovery=recovery,
+            identity_registry=getattr(router, "identity_registry", None),
+        )
         self.universal_intelligence = universal_intelligence or UniversalIntelligenceFabric()
         if not isinstance(self.universal_intelligence, UniversalIntelligenceFabric): raise TypeError("invalid_universal_intelligence_fabric")
         self.subtask_uif_router = subtask_uif_router or SubtaskUIFRouter(self.universal_intelligence)
