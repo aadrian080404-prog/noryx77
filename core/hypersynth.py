@@ -290,6 +290,7 @@ class Hypersynth:
             envelope_bindings = None
             if self.require_worker_envelope:
                 try:
+                    from .context import ContextSnapshot
                     from .evidence_digest import action_spec_digest, context_snapshot_digest
                     from .identity import AgentIdentity
                     from .universal_intelligence import SpecialistRoute
@@ -328,6 +329,24 @@ class Hypersynth:
                         raise ValueError("worker_provider_operation_ledger_required")
                     if type(route.route) is not SpecialistRoute:
                         raise ValueError("worker_uif_route_required")
+                    worker_context_snapshot = ContextSnapshot(
+                        task_id=context.task_id,
+                        values={
+                            "execution_id": routed_task.execution_id,
+                            "input": routed_task.input,
+                            "objective": routed_task.objective,
+                            "constraints": dict(child.constraints),
+                            "step_id": child.task_id,
+                            "uif_route": {
+                                "route_id": route.route.route_id,
+                                "domain": route.route.domain,
+                                "strategy": route.route.strategy,
+                                "budget": route.route.budget,
+                            },
+                        },
+                        source_ids=context.source_ids,
+                        version=context.version,
+                    )
                     envelope = WorkerExecutionEnvelope(
                         task_id=routed_task.task_id,
                         execution_id=routed_task.execution_id,
@@ -340,7 +359,7 @@ class Hypersynth:
                         qualification_evidence_digest=qualification_snapshot.evidence_digest,
                         recovery_epoch=recovery_epoch,
                         uif_route_id=route.route.route_id,
-                        interaction_context_digest=context_snapshot_digest(context),
+                        interaction_context_digest=context_snapshot_digest(worker_context_snapshot),
                         action_spec_digest=action_spec_digest(action),
                         capability_id=capability_metadata.name,
                         capability_version=capability_metadata.version,
@@ -348,7 +367,7 @@ class Hypersynth:
                     )
                     envelope_bindings = {
                         "principal_id": authenticated_principal.agent_id,
-                        "context_snapshot": context,
+                        "context_snapshot": worker_context_snapshot,
                         "capability_metadata": capability_metadata,
                         "recovery_epoch": recovery_epoch,
                         "specialist_route": route.route,
