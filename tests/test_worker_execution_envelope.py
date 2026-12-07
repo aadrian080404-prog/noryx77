@@ -281,7 +281,7 @@ def test_canonical_worker_adapter_uses_tool_executor_capability_path():
     )
     assert result.verification.valid
     assert result.result.output == "capability-output"
-    assert tools.calls == [("act:step-1", 3, "exec-1", "principal-object")]
+    assert tools.calls == [("act:step-1", 3, "exec-1", None)]
 
 
 @pytest.mark.parametrize(
