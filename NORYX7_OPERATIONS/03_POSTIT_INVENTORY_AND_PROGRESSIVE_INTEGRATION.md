@@ -1357,3 +1357,46 @@ This pass traced the actual `Hypersynth.run()` allocation/execution path against
 - `architecture-freeze-2026-09-06` remains `0eb4994d951327625e1fe0590f44b54d90f7dd22`.
 - This section records verified code topology and explicit remaining gates; it does not claim production readiness, distributed atomicity, distributed consensus, or 90–1000-agent scale.
 
+
+
+## 46. Concurrent integration audit — authority ownership and dispatch gates (2026-12-07)
+
+### Exact checkpoint result
+- The documentation commit `0ddc7b22733f746a66a487c1f1e799bf59be7b7e` completed all eight checks successfully: Python, Rust, Go, secret scan, Runner Smoke, both test workflows, and Foundation Verification.
+- Foundation job `146849122418` completed every step successfully, including full pytest and NORYX Browser verification. The earlier in-progress status was only an observation taken before this job finished.
+- This audit is based on the source tree at that exact checkpoint. No production readiness or cross-node guarantee is inferred from CI success.
+
+### W02 — envelope contract audit
+- `WorkerExecutionEnvelope` is frozen and slot-backed. It binds task/execution/step, principal, agent, skill/version, qualification revision/evidence digest, recovery epoch, UIF route, context digest, action digest, capability/version/effect class and optional provider operation ID.
+- `validate_runtime_bindings()` validates supplied evidence and re-resolves qualification against its registry when that authority is supplied. Optional arguments intentionally make this useful for isolated component tests; that method alone is not a complete dispatch gate.
+- `validate_complete_runtime_bindings()` explicitly requires context snapshot, capability metadata, trusted agent identity and identity registry, recovery epoch, UIF specialist route, qualification snapshot and qualification registry, then invokes the binding checks.
+- The current `CanonicalWorkerAdapter.execute()` signature does not accept an envelope, and HYPERSYNTH does not invoke either envelope validator in its per-step dispatch loop. This is the verified integration gap.
+- Required next implementation: introduce a single per-step dispatch context from the actual runtime owners; resolve the capability metadata from the same registry used by ToolExecutor; use the actual ContextSnapshot, SpecialistRoute, authenticated principal, trusted agent identity, recovery epoch and qualification snapshot/registry; derive the stable provider operation ID from the provider ledger for non-pure effects; construct and validate the envelope before ActionGate/ToolExecutor side effects. At result admission, re-resolve mutable authorities and reject if identity, qualification revision, route, capability metadata or recovery epoch changed. Do not copy IDs/digests from untrusted task parameters.
+- Current HYPERSYNTH creates a structural `DomainAssessment` with confidence 0 and uncertainty 1, marks evidence provenance `structural_only_uncalibrated`, and returns `completed_uncommitted` when Universal Intelligence is not commit-eligible. Preserve this hold until an independent calibrated verifier supplies trusted provenance.
+
+### Cross-workstream audit — current authority owners and missing production boundaries
+- W01 / principal: principal-proof authority and authenticated-principal propagation exist. They do not yet constitute a complete enrollment governance and authenticated session lifecycle across every public execution endpoint.
+- W02 / worker dispatch: HYPERSYNTH → CanonicalWorkerAdapter → ActionGate/ToolExecutor is the canonical execution path. The envelope must be enforced inside this path, not by adding a second executor or bypassing the adapter.
+- W03 / state and memory: StateJournal uses SQLite transactions, WAL and FULL synchronous mode; encryption is opt-in unless `require_encryption=True`. A deployment must explicitly require authenticated encryption and supply a production key authority. SQLite atomicity does not make StateJournal, provider ledger and encrypted memory one cross-store transaction.
+- W04 / recovery and scheduling: recovery epoch checks fence current worker operations, but the inspected HYPERSYNTH loop still executes its assignment list sequentially. Bounded concurrency must wait for shared admission, cancellation, recovery fencing, deterministic aggregation and per-operation idempotency tests; do not increase agent count before these invariants hold.
+- W05 / provider ledger: the ledger is a distinct durable operation authority. Before side effects, dispatch must reserve or load the stable operation identity; after uncertain outcomes, it must reconcile with the provider rather than blindly replay. The existence of the ledger module is not proof every provider path uses it.
+- W06 / verification: worker result identity and stage are checked, and supervisor admission is separate from ActionGate authorization. A self-reported `agent_result` verification is not independent semantic truth, external attestation or financial settlement proof.
+- W07 / FINCH: input shape, duplicate observation identity and atomic local graph mutation have hardening. The calibration module implements a local fitting method, but independent trusted holdout provenance, leakage-resistant evaluation and ongoing calibration monitoring remain separate gates.
+- W08 / egress: EgressPolicy provides allow-list and lease validation with optional SQLite persistence. It is not an OS firewall and does not itself enforce DNS pinning, redirects, socket creation, subprocess egress or physical radio state.
+- W09 / keys: authenticated encryption and key IDs are present in storage paths. Production custody, KMS/HSM integration, key rotation/revocation, backup and recovery are external authority requirements, not supplied by an in-process key provider.
+- W10 / qualification: SkillQualificationRegistry supports revisioned durable records and independent approver callback checks. Its local record and callback do not yet constitute a signed, externally verifiable reviewer attestation or federated governance.
+- W11 / federation: FederationQuorum validates signatures supplied to it and evaluates a fixed membership epoch. It is a local evaluator, not distributed consensus, transport, replicated membership or conflict-free reconfiguration.
+- W12 / financial integrity: stable operation identity and conservative unknown-effect handling are necessary but insufficient for settlement. Provider-signed receipts, reconciliation, double-entry invariants, reversal handling and externally meaningful finality must be separately implemented and tested.
+
+### Ordered concurrent acceptance gates
+1. W01/W02/W10: establish authenticated principal → trusted agent → current qualification → immutable envelope binding; prove revocation and stale revision rejection before side effects.
+2. W03/W05/W12: establish stable operation reservation, durable state transition, provider uncertainty reconciliation and post-commit memory ordering; test crash/restart between every boundary.
+3. W04/W06: only then introduce bounded concurrency, with recovery fencing, independent result verification, cancellation and deterministic aggregation.
+4. W07/W08/W09: establish trusted calibration provenance, enforceable egress at the actual network boundary, and external key custody before claiming operational trust.
+5. W11: establish authenticated membership changes, durable replicated state and consensus/finality semantics before describing federation as distributed consensus.
+
+All five gates can be developed concurrently as isolated, testable workstreams, but integration must follow their authority dependencies. A green local test or documentation checkpoint must never be treated as a substitute for an unimplemented external authority.
+
+### Repository protection
+- Continue only on `integration/postit-inventory-2026-12-02` and PR #213.
+- Do not merge, force-push, modify `main`, or modify `architecture-freeze-2026-09-06`.
