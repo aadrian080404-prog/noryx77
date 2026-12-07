@@ -418,3 +418,45 @@ def test_state_journal_rejects_unknown_lifecycle_key_before_commit(tmp_path):
     assert journal.get("unknown-key-exec") is None
     journal.close()
     lifecycle.close()
+
+
+
+def test_two_state_journal_instances_serialize_concurrent_sequence_commits(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    path = str(tmp_path / "concurrent-state-journal.db")
+    first_journal = StateJournal(path)
+    second_journal = StateJournal(path)
+    first_store = StateStore(journal=first_journal)
+    second_store = StateStore(journal=second_journal)
+    barrier = Barrier(2, timeout=5)
+
+    def commit(store, execution_id):
+        barrier.wait()
+        try:
+            return store.commit(
+                make_state(), execution_id=execution_id, task_id=f"task-{execution_id}",
+                verification_valid=True, verification_stage="runtime_result",
+                principal_id=f"principal-{execution_id}",
+                principal_key_fingerprint="a" * 64,
+            )
+        except RuntimeError as exc:
+            return exc
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(
+            lambda pair: commit(*pair),
+            ((first_store, "concurrent-a"), (second_store, "concurrent-b")),
+        ))
+
+    committed = [item for item in results if not isinstance(item, Exception)]
+    rejected = [item for item in results if isinstance(item, Exception)]
+    assert len(committed) == 1
+    assert len(rejected) == 1
+    assert "state_journal_sequence_conflict" in str(rejected[0])
+    recovered = first_journal.recover()
+    assert len(recovered) == 1
+    assert next(iter(recovered.values())).sequence == 1
+    first_journal.close()
+    second_journal.close()

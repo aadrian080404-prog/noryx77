@@ -217,3 +217,33 @@ class AgentIdentityTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_revocation_waits_for_trusted_identity_critical_section(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+
+        identity, _ = AgentIdentityAuthority.generate("agent-fenced")
+        registry = IdentityRegistry()
+        registry.register(identity)
+        entered = Event()
+        release = Event()
+
+        def guarded_callback(trusted_identity):
+            self.assertEqual(trusted_identity, identity)
+            entered.set()
+            self.assertTrue(release.wait(5))
+            return "commit-complete"
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            commit = pool.submit(
+                registry.with_trusted_identity, "agent-fenced", guarded_callback
+            )
+            self.assertTrue(entered.wait(5))
+            revoke = pool.submit(registry.revoke, "agent-fenced")
+            self.assertFalse(revoke.done())
+            release.set()
+            self.assertEqual(commit.result(timeout=5), "commit-complete")
+            revoke.result(timeout=5)
+
+        self.assertFalse(registry.is_trusted(identity))
