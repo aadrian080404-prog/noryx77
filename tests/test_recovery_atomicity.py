@@ -89,8 +89,8 @@ def test_durable_recovery_controller_rejects_stale_epoch_from_second_instance(tm
     first = RecoveryController(sqlite_path=str(path))
     second = RecoveryController(sqlite_path=str(path))
     first.incident()
-    with pytest.raises(PermissionError, match="lockdown_requires_incident"):
-        second.lockdown()
+    with pytest.raises(PermissionError, match="incident_transition_denied"):
+        second.incident()
     assert second.snapshot() == (RecoveryState.INCIDENT, 1)
     first.close()
     second.close()
