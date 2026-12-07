@@ -252,9 +252,11 @@ class PrincipalKeyRegistry:
                 "SELECT principal_id,key_id,key_version,public_key,authority_ref,revoked "
                 "FROM principal_keys WHERE key_id=? AND key_version=?", identity,
             ).fetchone()
-            if row is None or row[5]:
+            if row is None:
                 raise PermissionError("principal_key_not_active")
-            record = PrincipalKeyRecord(row[0], row[1], row[2], bytes(row[3]), row[4])
+            record, revoked = self._record_from_row(row)
+            if revoked:
+                raise PermissionError("principal_key_not_active")
             self._records[identity] = record
             self._revoked.discard(identity)
             return record
@@ -280,9 +282,11 @@ class PrincipalKeyRegistry:
                     "SELECT principal_id,key_id,key_version,public_key,authority_ref,revoked "
                     "FROM principal_keys WHERE key_id=? AND key_version=?", identity,
                 ).fetchone()
-                if row is None or row[5]:
+                if row is None:
                     raise PermissionError("principal_key_not_active")
-                record = PrincipalKeyRecord(row[0], row[1], row[2], bytes(row[3]), row[4])
+                record, revoked = self._record_from_row(row)
+                if revoked:
+                    raise PermissionError("principal_key_not_active")
                 result = callback(record)
                 self._db.execute("COMMIT")
                 self._records[identity] = record
