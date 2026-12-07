@@ -74,7 +74,13 @@ class ProviderOperationLedger:
 
     @staticmethod
     def _text(value: str, field: str, limit: int = 256) -> str:
-        if type(value) is not str or not value.strip() or len(value.encode("utf-8")) > limit:
+        if type(value) is not str or not value.strip():
+            raise ValueError(f"invalid_{field}")
+        try:
+            encoded_length = len(value.encode("utf-8"))
+        except UnicodeEncodeError:
+            raise ValueError(f"invalid_{field}") from None
+        if encoded_length > limit:
             raise ValueError(f"invalid_{field}")
         return value
 
