@@ -1053,6 +1053,8 @@ def test_provider_operation_id_is_canonical_and_can_be_bound_to_effect_envelope(
     assert operation_id == expected
     item = envelope(effect_class="idempotent", provider_operation_id=operation_id)
     assert item.provider_operation_id == operation_id
+    task, action = runtime_pair()
+    item.validate_runtime_bindings(task, action, principal_id="principal-1")
 
 
 @pytest.mark.parametrize(
@@ -1068,3 +1070,17 @@ def test_provider_operation_id_rejects_invalid_identity(execution_id, action_id,
 
     with pytest.raises(ValueError, match=reason):
         provider_operation_id(execution_id, action_id)
+
+
+def test_worker_envelope_rejects_provider_operation_identity_drift():
+    task, action = runtime_pair()
+    item = envelope(effect_class="idempotent", provider_operation_id="wrong-operation")
+    with pytest.raises(ValueError, match="worker_provider_operation_identity_mismatch"):
+        item.validate_runtime_bindings(task, action, principal_id="principal-1")
+
+
+def test_pure_worker_envelope_rejects_unexpected_provider_operation_identity():
+    task, action = runtime_pair()
+    item = envelope(provider_operation_id="unexpected-operation")
+    with pytest.raises(ValueError, match="worker_provider_operation_identity_unexpected"):
+        item.validate_runtime_bindings(task, action, principal_id="principal-1")

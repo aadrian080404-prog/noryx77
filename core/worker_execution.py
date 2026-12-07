@@ -216,6 +216,14 @@ class WorkerExecutionEnvelope:
             raise ValueError("worker_action_task_binding_mismatch")
         if action_spec_digest(action) != self.action_spec_digest:
             raise ValueError("worker_action_digest_mismatch")
+        from .tools import provider_operation_id
+        if self.effect_class == "pure":
+            if self.provider_operation_id is not None:
+                raise ValueError("worker_provider_operation_identity_unexpected")
+        elif self.provider_operation_id != provider_operation_id(
+            self.execution_id, action.action_id,
+        ):
+            raise ValueError("worker_provider_operation_identity_mismatch")
 
 
 
