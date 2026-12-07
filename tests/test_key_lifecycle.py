@@ -122,7 +122,7 @@ def test_key_lifecycle_rejects_non_durable_or_closed_registry(tmp_path):
         lifecycle.snapshot()
 
 
-@pytest.mark.parametrize("key_id", ["bad\\ud800", "x" * 257])
+@pytest.mark.parametrize("key_id", ["bad" + chr(0xD800), "x" * 257])
 def test_key_lifecycle_rejects_invalid_or_oversized_utf8_identifiers(key_id):
     lifecycle = KeyLifecycle()
     with pytest.raises(ValueError, match="invalid_key_id"):
