@@ -85,6 +85,12 @@ class KeyLifecycle:
     def _validate_key_id(key_id: str) -> None:
         if type(key_id) is not str or not key_id.strip():
             raise ValueError("invalid_key_id")
+        try:
+            encoded_length = len(key_id.encode("utf-8"))
+        except UnicodeEncodeError:
+            raise ValueError("invalid_key_id") from None
+        if encoded_length > 256:
+            raise ValueError("invalid_key_id")
 
     def _db_current(self, key_id: str) -> KeyRecord | None:
         row = self._db.execute(
