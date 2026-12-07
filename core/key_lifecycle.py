@@ -60,20 +60,41 @@ class KeyLifecycle:
                 "CREATE TABLE IF NOT EXISTS key_lifecycle_current ("
                 "key_id TEXT PRIMARY KEY, current_version INTEGER NOT NULL)"
             )
+            orphan = self._db.execute(
+                "SELECT 1 FROM key_lifecycle_current c LEFT JOIN key_lifecycle_records r "
+                "ON r.key_id=c.key_id AND r.version=c.current_version "
+                "WHERE r.key_id IS NULL LIMIT 1"
+            ).fetchone()
+            if orphan is not None:
+                raise RuntimeError("persisted_key_lifecycle_malformed")
             for row in self._db.execute(
                 "SELECT key_id, version, state FROM key_lifecycle_records"
             ):
-                record = KeyRecord(row[0], row[1], KeyState(row[2]))
+                record = self._record_from_row(row)
                 self._history[(record.key_id, record.version)] = record
             for row in self._db.execute(
                 "SELECT r.key_id, r.version, r.state FROM key_lifecycle_current c "
                 "JOIN key_lifecycle_records r ON r.key_id=c.key_id AND r.version=c.current_version"
             ):
-                self._records[row[0]] = KeyRecord(row[0], row[1], KeyState(row[2]))
+                record = self._record_from_row(row)
+                self._records[record.key_id] = record
 
     def _ensure_open(self) -> None:
         if self._closed:
             raise RuntimeError("key_lifecycle_closed")
+
+    @classmethod
+    def _record_from_row(cls, row) -> KeyRecord:
+        if type(row) is not tuple or len(row) != 3:
+            raise RuntimeError("persisted_key_lifecycle_malformed")
+        key_id, version, state = row
+        try:
+            cls._validate_key_id(key_id)
+            if type(version) is not int or version < 1 or type(state) is not str:
+                raise ValueError("invalid_persisted_key_record")
+            return KeyRecord(key_id, version, KeyState(state))
+        except (TypeError, ValueError):
+            raise RuntimeError("persisted_key_lifecycle_malformed") from None
 
     def close(self) -> None:
         with self._lock:
