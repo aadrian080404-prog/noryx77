@@ -118,3 +118,55 @@ def test_runtime_identity_close_revokes_in_memory_binding_and_blocks_reads():
         identity.binding_digest()
     with pytest.raises(RuntimeError, match="runtime_identity_closed"):
         identity.bind(Attestation("runtime-b", measurement, 90, 110, "another-nonce"))
+
+
+@pytest.mark.parametrize("clock_value", [False, 100.0, "100"])
+def test_runtime_identity_rejects_non_integer_clock_without_consuming_nonce(clock_value):
+    class MutableClock:
+        value = clock_value
+
+        def __call__(self):
+            return self.value
+
+    clock = MutableClock()
+    identity = RuntimeIdentity(verifier=AcceptingVerifier(), clock=clock)
+    attestation = Attestation(
+        "runtime-a", hashlib.sha256(b"measurement").hexdigest(), 90, 110, "strict-clock-nonce"
+    )
+    with pytest.raises(PermissionError, match="attestation_clock_invalid"):
+        identity.bind(attestation)
+    clock.value = 100
+    identity.bind(attestation)
+    assert identity.is_bound()
+
+
+def test_runtime_identity_rejects_clock_exception_without_consuming_nonce():
+    class MutableClock:
+        fail = True
+
+        def __call__(self):
+            if self.fail:
+                raise OSError("clock unavailable")
+            return 100
+
+    clock = MutableClock()
+    identity = RuntimeIdentity(verifier=AcceptingVerifier(), clock=clock)
+    attestation = Attestation(
+        "runtime-a", hashlib.sha256(b"measurement").hexdigest(), 90, 110, "clock-error-nonce"
+    )
+    with pytest.raises(PermissionError, match="attestation_clock_invalid"):
+        identity.bind(attestation)
+    clock.fail = False
+    identity.bind(attestation)
+    assert identity.is_bound()
+
+
+@pytest.mark.parametrize("runtime_id", ["x" * 257, "bad" + chr(0xD800)])
+def test_runtime_identity_rejects_invalid_or_oversized_runtime_identifier(runtime_id):
+    identity = RuntimeIdentity(verifier=AcceptingVerifier(), clock=lambda: 100)
+    attestation = Attestation(
+        runtime_id, hashlib.sha256(b"measurement").hexdigest(), 90, 110, "runtime-id-validation"
+    )
+    with pytest.raises(ValueError, match="invalid_attestation_(identity|runtime_id)"):
+        identity.bind(attestation)
+    assert not identity.is_bound()

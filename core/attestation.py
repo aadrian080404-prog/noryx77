@@ -64,7 +64,14 @@ class RuntimeIdentity:
             raise TypeError("attestation_required")
         if not all(type(v) is str and v.strip() for v in (attestation.runtime_id, attestation.measurement, attestation.nonce)):
             raise ValueError("invalid_attestation_identity")
-        if len(attestation.nonce.encode("utf-8")) > 256:
+        try:
+            runtime_id_bytes = attestation.runtime_id.encode("utf-8", errors="strict")
+            nonce_bytes = attestation.nonce.encode("utf-8", errors="strict")
+        except UnicodeEncodeError:
+            raise ValueError("invalid_attestation_identity") from None
+        if len(runtime_id_bytes) > 256:
+            raise ValueError("invalid_attestation_runtime_id")
+        if len(nonce_bytes) > 256:
             raise ValueError("invalid_attestation_nonce")
         if len(attestation.measurement) != 64 or any(c not in "0123456789abcdef" for c in attestation.measurement):
             raise ValueError("invalid_measurement")
@@ -91,7 +98,12 @@ class RuntimeIdentity:
                     count = len(self._used_nonces)
                 if count >= self._max_used_nonces:
                     raise PermissionError("attestation_nonce_capacity_exhausted")
-                now = int(self._clock())
+                try:
+                    now = self._clock()
+                except Exception as exc:
+                    raise PermissionError("attestation_clock_invalid") from exc
+                if type(now) is not int or now < 0:
+                    raise PermissionError("attestation_clock_invalid")
                 if not attestation.issued_at <= now < attestation.expires_at:
                     raise PermissionError("attestation_expired_or_not_yet_valid")
                 try:
