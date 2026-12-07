@@ -1048,7 +1048,8 @@ def test_provider_operation_id_is_canonical_and_can_be_bound_to_effect_envelope(
 
     operation_id = provider_operation_id("exec-1", "act:step-1")
     expected = __import__("hashlib").sha256(
-        b"noryx7/provider-operation/v1\\x00exec-1\\x00act:step-1"
+        b"noryx7/provider-operation/v1" + bytes([0])
+        + b"exec-1" + bytes([0]) + b"act:step-1"
     ).hexdigest()
     assert operation_id == expected
     item = envelope(effect_class="idempotent", provider_operation_id=operation_id)
