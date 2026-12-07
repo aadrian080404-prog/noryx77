@@ -342,6 +342,10 @@ class CanonicalWorkerAdapter:
         ):
             return WorkerStepExecution(None, VerificationResult(False, "identity", "session_client_binding_mismatch"))
 
+        principal_kwargs = (
+            {"principal": authenticated_principal}
+            if authenticated_principal is not None else {}
+        )
         try:
             capability = (
                 self.tool_executor is not None
@@ -386,13 +390,13 @@ class CanonicalWorkerAdapter:
                     action,
                     lambda: agent.run(task, interaction_context=interaction_context),
                     calls_used=calls_used, execution_id=execution_id,
-                    principal=authenticated_principal,
+                    **principal_kwargs,
                 )
             else:
                 operation = lambda: self.action_gate.authorize_and_execute(
                     action, lambda: agent.run(task),
                     calls_used=calls_used, execution_id=execution_id,
-                    principal=authenticated_principal,
+                    **principal_kwargs,
                 )
             if self.recovery is not None:
                 decision, result = self.recovery.run_if_normal(
