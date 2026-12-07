@@ -137,10 +137,10 @@ def test_sqlite_key_revoke_wins_over_concurrent_rotation_across_instances(tmp_pa
         rotated, revoked = list(pool.map(lambda fn: fn(), (rotate, revoke)))
 
     assert revoked.state is KeyState.REVOKED
-    current = first.require_active if False else first.snapshot
-    assert current()[0].state is KeyState.REVOKED
-    assert current()[0].version in {1, 2}
-    if current()[0].version == 2:
+    current = first.snapshot()[0]
+    assert current.state is KeyState.REVOKED
+    assert current.version in {1, 2}
+    if current.version == 2:
         assert first.get_version("signing", 1).state is KeyState.RETIRING
         assert isinstance(rotated, object) and not isinstance(rotated, PermissionError)
     else:

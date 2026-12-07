@@ -97,7 +97,7 @@ def test_conflicting_votes_from_two_journal_instances_have_single_winner(tmp_pat
     assert "conflicting_persisted_node_vote" in str(failures[0])
     persisted = first.votes(epoch=12, proposal_digest=DIGEST)
     assert len(persisted) == 1
-    assert persisted[0].approved is successes[0].status != "no_quorum" if False else persisted[0].approved in (True, False)
+    assert persisted[0].approved is not isinstance(results[0], Exception)
     first.close()
     second.close()
 
