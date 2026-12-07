@@ -157,6 +157,30 @@ class EncryptedMemoryStoreTests(unittest.TestCase):
             "",
         )
 
+    def test_read_and_filter_identifiers_require_exact_bounded_utf8_strings(self):
+        class HostileString(str):
+            def strip(self, *args, **kwargs):
+                raise AssertionError("untrusted_string_method_called")
+
+        self.store.put(MemoryItem("valid-id", {"value": 1}, execution_id="exec-1"), key_id="memory-key")
+        for invalid_id in (HostileString("valid-id"), "bad-\ud800", "x" * 257, ""):
+            with self.subTest(invalid_id=repr(invalid_id)):
+                with self.assertRaisesRegex(ValueError, "invalid_memory_id"):
+                    self.store.get(invalid_id)
+                with self.assertRaisesRegex(ValueError, "invalid_memory_id"):
+                    self.store.delete(invalid_id)
+
+        for invalid_execution in (HostileString("exec-1"), "bad-\ud800", "x" * 257, ""):
+            with self.subTest(invalid_execution=repr(invalid_execution)):
+                with self.assertRaisesRegex(ValueError, "invalid_memory_execution_id"):
+                    self.store.get("valid-id", execution_id=invalid_execution)
+
+        with self.assertRaisesRegex(ValueError, "invalid_memory_kind_filter"):
+            self.store.list(kind=HostileString("working"))
+        with self.assertRaisesRegex(ValueError, "invalid_memory_execution_filter"):
+            self.store.list(execution_id="x" * 257)
+        self.assertEqual(self.store.list(execution_id="exec-1")[0].memory_id, "valid-id")
+
     def test_capacity_is_enforced(self):
         self.store.put(MemoryItem("m1", 1), key_id="memory-key")
         self.store.put(MemoryItem("m2", 2), key_id="memory-key")
