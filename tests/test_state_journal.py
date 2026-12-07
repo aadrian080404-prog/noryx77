@@ -328,3 +328,30 @@ def test_state_journal_rejects_duplicate_json_object_keys(tmp_path):
         journal.recover()
     journal.close()
 
+
+
+@pytest.mark.parametrize(
+    ("column", "value"),
+    [
+        ("sequence", -1),
+        ("schema_version", 1.5),
+        ("record_digest", "not-a-digest"),
+    ],
+)
+def test_state_journal_rejects_malformed_persisted_row_types(
+    tmp_path, column, value,
+):
+    path = str(tmp_path / "malformed-row.db")
+    journal = StateJournal(path)
+    StateStore(journal=journal).commit(
+        make_state(), execution_id="malformed-exec", task_id="malformed-task",
+        verification_valid=True, verification_stage="runtime_result",
+        principal_id="principal-malformed", principal_key_fingerprint="c" * 64,
+    )
+    journal._db.execute(
+        f"UPDATE state_commits SET {column}=? WHERE execution_id=?",
+        (value, "malformed-exec"),
+    )
+    with pytest.raises(RuntimeError, match="persisted_state_commit_malformed"):
+        journal.recover()
+    journal.close()
