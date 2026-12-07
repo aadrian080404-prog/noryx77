@@ -27,7 +27,11 @@ _MAX_FIELD_BYTES = 1024
 def _text(value: object, field: str) -> str:
     if type(value) is not str or not value.strip():
         raise ValueError(f"{field}_required")
-    if len(value.encode("utf-8")) > _MAX_FIELD_BYTES:
+    try:
+        encoded_length = len(value.encode("utf-8"))
+    except UnicodeEncodeError:
+        raise ValueError(f"{field}_invalid_unicode") from None
+    if encoded_length > _MAX_FIELD_BYTES:
         raise ValueError(f"{field}_too_long")
     return value
 
