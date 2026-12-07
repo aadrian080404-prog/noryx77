@@ -83,6 +83,25 @@ def test_fabric_requires_explicit_independent_semantic_verifier():
     assert result.metadata["calibration_status"] == "independent_verified"
 
 
+def test_independent_verifier_must_explicitly_clear_high_uncertainty():
+    observed = {}
+
+    def verifier(_task, assessments):
+        observed["uncertainty"] = assessments[0].uncertainty
+        return VerificationResult(
+            True, "independent_semantic_verification", "external_uncertainty_reviewed",
+        )
+
+    result = UniversalIntelligenceFabric(independent_verifier=verifier).assess(
+        task(),
+        (DomainAssessment("scientific", "uncertain conclusion", evidence(), 0.1, 0.95, (), "normal", "eurelian"),),
+    )
+    assert observed["uncertainty"] == 0.95
+    assert result.verification.valid
+    assert result.commit_eligible
+    assert "high_uncertainty=True" in result.verification.evidence
+
+
 def test_fabric_rejects_untrusted_or_wrong_stage_verifier_result():
     def wrong_stage(_task, _assessments):
         return VerificationResult(True, "hypersynth_result", "not_independent")

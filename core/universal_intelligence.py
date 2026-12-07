@@ -178,21 +178,21 @@ class UniversalIntelligenceFabric:
         if contradiction:
             verification = VerificationResult(False, "universal_intelligence", "contradiction_or_uncertainty", (f"evidence_coverage={coverage:.3f}", f"budget={budget}", f"risk_high={high_risk}"))
         elif self.independent_verifier is None:
-            # Numeric confidence/evidence scores are descriptive inputs, not
-            # independent semantic proof. The composition root must explicitly
-            # supply a trusted verifier before the fabric can authorize commit.
-            verification = VerificationResult(False, "universal_intelligence", "independent_verifier_unavailable", (f"evidence_coverage={coverage:.3f}", f"budget={budget}", "calibration=unavailable"))
-        elif high_uncertainty:
-            verification = VerificationResult(False, "universal_intelligence", "contradiction_or_uncertainty", (f"evidence_coverage={coverage:.3f}", f"budget={budget}", f"risk_high={high_risk}"))
+            # Local confidence/evidence values are descriptive, never semantic
+            # proof. Without an explicitly supplied verifier, remain fail-closed.
+            verification = VerificationResult(False, "universal_intelligence", "independent_verifier_unavailable", (f"evidence_coverage={coverage:.3f}", f"budget={budget}", f"high_uncertainty={high_uncertainty}", "calibration=unavailable"))
         else:
+            # High uncertainty is disclosed to the independent verifier rather
+            # than silently converted into either a pass or an unconditional
+            # denial. Only its explicit, well-formed semantic verdict can clear it.
             try:
                 independent_check = self.independent_verifier(task, assessments)
             except Exception:
                 independent_check = None
             if (isinstance(independent_check, VerificationResult) and independent_check.is_well_formed() and independent_check.valid and independent_check.stage == "independent_semantic_verification"):
-                verification = VerificationResult(True, "universal_intelligence", "independent_semantic_verification_ok", (f"evidence_coverage={coverage:.3f}", f"budget={budget}", f"risk_high={high_risk}"))
+                verification = VerificationResult(True, "universal_intelligence", "independent_semantic_verification_ok", (f"evidence_coverage={coverage:.3f}", f"budget={budget}", f"risk_high={high_risk}", f"high_uncertainty={high_uncertainty}"))
             else:
-                verification = VerificationResult(False, "universal_intelligence", "independent_semantic_verification_failed", (f"evidence_coverage={coverage:.3f}", f"budget={budget}", f"risk_high={high_risk}"))
+                verification = VerificationResult(False, "universal_intelligence", "independent_semantic_verification_failed", (f"evidence_coverage={coverage:.3f}", f"budget={budget}", f"risk_high={high_risk}", f"high_uncertainty={high_uncertainty}"))
         eligible = bool(verification.valid and not high_risk)
         metadata = {"budget": budget, "domains": tuple(domains), "calibration_status": "independent_verified" if verification.valid else "uncalibrated"}
         return FabricResult(task.task_id, assessments, coverage, contradiction, eligible, verification, metadata)

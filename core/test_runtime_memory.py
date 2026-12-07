@@ -53,6 +53,76 @@ class RuntimeEncryptedMemoryTests(unittest.TestCase):
                 NORYXRuntime(memory_store_path=os.path.join(directory, "memory.sqlite"))
 
 
+    def test_runtime_commits_and_persists_memory_after_independent_verification(self):
+        from .contracts import TaskSpec, VerificationResult
+        from .memory import MemoryStore
+
+        observed = {}
+
+        def independent_verifier(task, assessments):
+            observed["task_id"] = task.task_id
+            observed["uncertainty"] = assessments[0].uncertainty
+            return VerificationResult(
+                True, "independent_semantic_verification", "test_external_verifier",
+            )
+
+        runtime = NORYXRuntime(independent_verifier=independent_verifier)
+        class CommitAwareMemory(MemoryStore):
+            def put(inner_self, item):
+                assert runtime.state.get(item.execution_id) is not None
+                return super(CommitAwareMemory, inner_self).put(item)
+
+        memory = CommitAwareMemory()
+        runtime.memory = memory
+        runtime.hypersynth.memory = memory
+        result = runtime.run_hypersynth(
+            TaskSpec(
+                task_id="verified-post-commit",
+                task_type="compute",
+                objective="test objective",
+                input="private input that must not be persisted",
+            )
+        )
+        self.assertEqual(result["status"], "completed", result)
+        self.assertTrue(result["state_commit"])
+        self.assertTrue(result["memory_persisted"])
+        execution_id = result["execution_id"]
+        committed = runtime.state.get(execution_id)
+        self.assertIsNotNone(committed)
+        self.assertEqual(committed.state.user_input, "")
+        self.assertEqual(
+            committed.state.input_digest,
+            __import__("hashlib").sha256(
+                b"private input that must not be persisted"
+            ).hexdigest(),
+        )
+        self.assertEqual(len(memory.list(execution_id=execution_id)), 2)
+        self.assertEqual(observed["task_id"], "verified-post-commit")
+        self.assertEqual(observed["uncertainty"], 1.0)
+        runtime.close()
+
+    def test_runtime_does_not_commit_when_independent_verifier_rejects(self):
+        from .contracts import TaskSpec, VerificationResult
+
+        runtime = NORYXRuntime(
+            independent_verifier=lambda _task, _assessments: VerificationResult(
+                False, "independent_semantic_verification", "external_rejection",
+            )
+        )
+        result = runtime.run_hypersynth(
+            TaskSpec(
+                task_id="rejected-by-independent-verifier",
+                task_type="compute",
+                objective="test objective",
+                input="input",
+            )
+        )
+        self.assertEqual(result["status"], "completed_uncommitted", result)
+        self.assertIsNone(result["state_commit"])
+        self.assertIsNone(runtime.state.get(result["execution_id"]))
+        self.assertFalse(result["memory_persisted"])
+        runtime.close()
+
     def test_runtime_persists_memory_only_after_state_commit(self):
         from .memory import MemoryStore
         from .contracts import TaskSpec

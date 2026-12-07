@@ -622,10 +622,6 @@ class NORYXRuntime:
                     verification=runtime_verification, execution_id=execution_id,
                 )
 
-            principal_id, principal_key_fingerprint = self._principal_binding(
-                agent_id
-            )
-
             verification_results = [
                 {
                     "stage": verification.stage,
@@ -677,14 +673,33 @@ class NORYXRuntime:
             )
 
             try:
-                commit = self.state.commit(
-                    state,
-                    execution_id=execution_id,
-                    task_id=task_id,
-                    principal_id=principal_id,
-                    principal_key_fingerprint=principal_key_fingerprint,
-                    verification_valid=True,
-                    verification_stage="runtime_result",
+                registry = getattr(self.router, "identity_registry", None)
+                if registry is not self.identity_registry:
+                    raise PermissionError("runtime_identity_registry_mismatch")
+
+                def commit_under_trusted_identity(identity):
+                    agent = self.router.route(agent_id)
+                    if getattr(agent, "identity", None) != identity:
+                        raise PermissionError("agent_identity_binding_changed")
+                    principal_key_fingerprint = hashlib.sha256(
+                        identity.public_key
+                    ).hexdigest()
+                    return self.state.commit(
+                        state,
+                        execution_id=execution_id,
+                        task_id=task_id,
+                        principal_id=identity.agent_id,
+                        principal_key_fingerprint=principal_key_fingerprint,
+                        verification_valid=True,
+                        verification_stage="runtime_result",
+                    )
+
+                # Hold the trust-registry lock over the bounded state commit:
+                # revocation/key replacement cannot race between identity
+                # validation and durable commitment. No provider or agent code
+                # executes inside this critical section.
+                commit = registry.with_trusted_identity(
+                    agent_id, commit_under_trusted_identity,
                 )
             except Exception as exc:
                 return self._rejection(
