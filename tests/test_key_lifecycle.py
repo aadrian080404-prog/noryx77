@@ -1,3 +1,5 @@
+import sqlite3
+
 import pytest
 
 from core.key_lifecycle import KeyLifecycle, KeyState
@@ -128,3 +130,26 @@ def test_key_lifecycle_rejects_invalid_or_oversized_utf8_identifiers(key_id):
     with pytest.raises(ValueError, match="invalid_key_id"):
         lifecycle.register(key_id)
     assert lifecycle.snapshot() == ()
+
+@pytest.mark.parametrize("corruption", ["invalid_state", "orphan_current"])
+def test_key_lifecycle_rejects_corrupted_persisted_records(tmp_path, corruption):
+    path = str(tmp_path / "corrupted-key-lifecycle.sqlite3")
+    initial = KeyLifecycle(sqlite_path=path)
+    initial.register("storage")
+    initial.close()
+
+    db = sqlite3.connect(path)
+    if corruption == "invalid_state":
+        db.execute(
+            "UPDATE key_lifecycle_records SET state='unknown' WHERE key_id='storage'"
+        )
+    else:
+        db.execute(
+            "DELETE FROM key_lifecycle_records WHERE key_id='storage'"
+        )
+    db.commit()
+    db.close()
+
+    with pytest.raises(RuntimeError, match="persisted_key_lifecycle_malformed"):
+        KeyLifecycle(sqlite_path=path)
+
