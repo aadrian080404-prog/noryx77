@@ -35,7 +35,13 @@ class CalibrationSample:
         _finite_probability(self.score)
         if not isinstance(self.occurred, bool):
             raise ValueError("invalid_calibration_outcome")
-        if not isinstance(self.evidence_id, str) or not self.evidence_id.strip() or len(self.evidence_id.encode("utf-8")) > 256:
+        if type(self.evidence_id) is not str:
+            raise ValueError("invalid_calibration_evidence_id")
+        try:
+            encoded_evidence_id = self.evidence_id.encode("utf-8", errors="strict")
+        except UnicodeEncodeError:
+            raise ValueError("invalid_calibration_evidence_id") from None
+        if not self.evidence_id.strip() or len(encoded_evidence_id) > 256:
             raise ValueError("invalid_calibration_evidence_id")
 
 

@@ -144,3 +144,16 @@ def test_finch_calibration_rejects_numeric_subclasses():
 
     with pytest.raises(ValueError, match="invalid_calibration_score"):
         CalibrationSample(IntegerSubclass(1), True, "subclass-score")
+
+
+def test_finch_calibration_rejects_unencodable_evidence_id():
+    with pytest.raises(ValueError, match="invalid_calibration_evidence_id"):
+        CalibrationSample(0.5, True, "bad" + chr(0xD800))
+
+
+def test_finch_calibration_rejects_string_subclass_evidence_id():
+    class EvidenceId(str):
+        pass
+
+    with pytest.raises(ValueError, match="invalid_calibration_evidence_id"):
+        CalibrationSample(0.5, True, EvidenceId("derived-id"))
