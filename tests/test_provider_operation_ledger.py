@@ -130,6 +130,56 @@ def test_indeterminate_operation_requires_independent_reconciliation(tmp_path):
     ledger.close()
 
 
+def test_two_independent_reconcilers_cannot_commit_conflicting_outcomes(tmp_path):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    path = str(tmp_path / "concurrent-reconciliation.sqlite")
+    barrier = threading.Barrier(2, timeout=5)
+
+    def authorize(_actor, _operation):
+        barrier.wait()
+        return True
+
+    first = ProviderOperationLedger(path, authorize_reconciler=authorize)
+    second = ProviderOperationLedger(path, authorize_reconciler=authorize)
+    first.prepare(
+        "op-race", principal_id="principal", capability="payment",
+        logical_target="merchant:race", payload={"amount": 125},
+    )
+    first.begin_attempt("op-race", "primary")
+    first.finish("op-race", "indeterminate", provider="primary")
+
+    def reconcile(ledger, outcome):
+        try:
+            return ledger.reconcile(
+                "op-race", actor_id="independent-auditor",
+                outcome=outcome, receipt_digest=_receipt(outcome),
+            )
+        except RuntimeError as exc:
+            return exc
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(pool.map(
+            lambda pair: reconcile(*pair),
+            ((first, "applied"), (second, "not_applied")),
+        ))
+
+    successes = [item for item in outcomes if not isinstance(item, Exception)]
+    failures = [item for item in outcomes if isinstance(item, Exception)]
+    assert len(successes) == 1
+    assert len(failures) == 1
+    assert "provider_operation_state_conflict" in str(failures[0])
+    persisted = first.get("op-race")
+    assert persisted.status in {"reconciled_applied", "reconciled_not_applied"}
+    assert persisted.receipt_digest == _receipt(
+        "applied" if persisted.status == "reconciled_applied" else "not_applied"
+    )
+    assert persisted.reconciler_id == "independent-auditor"
+    first.close()
+    second.close()
+
+
 def test_reconciliation_of_applied_effect_is_terminal(tmp_path):
     ledger = ProviderOperationLedger(
         str(tmp_path / "operations.sqlite"),
