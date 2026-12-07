@@ -27,6 +27,16 @@ class EncryptedRecordStoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.store.get("item-2")
 
+
+    def test_storage_identifiers_reject_surrogates_and_string_subclasses(self):
+        class DerivedString(str):
+            pass
+
+        self.assertFalse(EncryptedRecordStore._valid_id("bad" + chr(0xD800), 256))
+        self.assertFalse(EncryptedRecordStore._valid_id(DerivedString("item"), 256))
+        with self.assertRaises(ValueError):
+            self.store.put("bad" + chr(0xD800), b"x", key_id="k1")
+
     def test_missing_and_invalid_records_fail_closed(self):
         self.assertIsNone(self.store.get("missing"))
         self.assertIsNone(self.store.get(""))
