@@ -408,3 +408,52 @@ def test_provider_ledger_rejects_malformed_transition_state(tmp_path):
     with pytest.raises(RuntimeError, match="persisted_provider_operation_malformed"):
         ledger.begin_attempt("operation-1", "provider-a")
     ledger.close()
+
+
+
+def test_provider_operation_history_preserves_reconciliation_receipts_across_retry(tmp_path):
+    path = str(tmp_path / "operation-event-history.sqlite")
+    ledger = ProviderOperationLedger(
+        path, authorize_reconciler=lambda actor, operation: actor == "independent-reviewer"
+    )
+    ledger.prepare(
+        "history-op", principal_id="principal", capability="payment",
+        logical_target="merchant:history", payload={"amount": 55},
+    )
+    ledger.begin_attempt("history-op", "primary")
+    ledger.finish("history-op", "indeterminate", provider="primary")
+    first_receipt = _receipt("provider-confirmed-no-effect")
+    ledger.reconcile(
+        "history-op", actor_id="independent-reviewer",
+        outcome="not_applied", receipt_digest=first_receipt,
+    )
+    ledger.begin_attempt("history-op", "secondary")
+
+    current = ledger.get("history-op")
+    assert current.status == "dispatched"
+    assert current.receipt_digest == ""
+    events = ledger.history("history-op")
+    assert [event["status"] for event in events] == [
+        "prepared", "dispatched", "indeterminate", "reconciled_not_applied", "dispatched"
+    ]
+    assert events[3]["receipt_digest"] == first_receipt
+    assert events[3]["reconciler_id"] == "independent-reviewer"
+    assert events[4]["receipt_digest"] == ""
+    assert len({event["event_digest"] for event in events}) == len(events)
+    ledger.close()
+
+
+def test_provider_operation_history_detects_event_tampering(tmp_path):
+    path = str(tmp_path / "operation-event-tamper.sqlite")
+    ledger = ProviderOperationLedger(path)
+    ledger.prepare(
+        "tamper-history-op", principal_id="principal", capability="chat",
+        logical_target="provider:chat", payload={"message": "hello"},
+    )
+    ledger._db.execute(
+        "UPDATE provider_operation_events SET status=? WHERE operation_id=?",
+        ("succeeded", "tamper-history-op"),
+    )
+    with pytest.raises(RuntimeError, match="provider_operation_event_chain_integrity_failure"):
+        ledger.history("tamper-history-op")
+    ledger.close()

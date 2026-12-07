@@ -68,6 +68,22 @@ class ProviderOperationLedger:
             """
         )
 
+        self._db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS provider_operation_events (
+                operation_id TEXT NOT NULL,
+                event_sequence INTEGER NOT NULL,
+                status TEXT NOT NULL,
+                provider TEXT NOT NULL,
+                receipt_digest TEXT NOT NULL,
+                reconciler_id TEXT NOT NULL,
+                previous_event_digest TEXT NOT NULL,
+                event_digest TEXT NOT NULL,
+                PRIMARY KEY(operation_id, event_sequence)
+            )
+            """
+        )
+
     def _ensure_open(self) -> None:
         if self._closed:
             raise RuntimeError("provider_operation_ledger_closed")
@@ -155,6 +171,85 @@ class ProviderOperationLedger:
         except (TypeError, ValueError):
             raise RuntimeError("persisted_provider_operation_malformed") from None
 
+
+    @staticmethod
+    def _append_event(
+        db, operation_id: str, status: str, provider: str,
+        receipt_digest: str, reconciler_id: str,
+    ) -> None:
+        previous = db.execute(
+            "SELECT event_sequence, event_digest FROM provider_operation_events "
+            "WHERE operation_id=? ORDER BY event_sequence DESC LIMIT 1",
+            (operation_id,),
+        ).fetchone()
+        if previous is None:
+            sequence, previous_digest = 1, "0" * 64
+        else:
+            if (
+                type(previous) is not tuple or len(previous) != 2
+                or type(previous[0]) is not int or previous[0] < 1
+                or type(previous[1]) is not str or len(previous[1]) != 64
+                or any(ch not in "0123456789abcdef" for ch in previous[1])
+            ):
+                raise RuntimeError("persisted_provider_event_chain_malformed")
+            sequence, previous_digest = previous[0] + 1, previous[1]
+        payload = {
+            "operation_id": operation_id,
+            "event_sequence": sequence,
+            "status": status,
+            "provider": provider,
+            "receipt_digest": receipt_digest,
+            "reconciler_id": reconciler_id,
+            "previous_event_digest": previous_digest,
+        }
+        digest = hashlib.sha256(canonical_json_bytes(payload)).hexdigest()
+        db.execute(
+            "INSERT INTO provider_operation_events VALUES (?,?,?,?,?,?,?,?)",
+            (operation_id, sequence, status, provider, receipt_digest,
+             reconciler_id, previous_digest, digest),
+        )
+
+    def history(self, operation_id: str) -> tuple[dict[str, Any], ...]:
+        operation_id = self._text(operation_id, "operation_id", 128)
+        with self._lock:
+            self._ensure_open()
+            rows = self._db.execute(
+                "SELECT event_sequence,status,provider,receipt_digest,reconciler_id,"
+                "previous_event_digest,event_digest FROM provider_operation_events "
+                "WHERE operation_id=? ORDER BY event_sequence",
+                (operation_id,),
+            ).fetchall()
+            expected_sequence = 1
+            previous_digest = "0" * 64
+            events = []
+            for row in rows:
+                if type(row) is not tuple or len(row) != 7:
+                    raise RuntimeError("persisted_provider_event_chain_malformed")
+                sequence, status, provider, receipt, reconciler, previous, digest = row
+                payload = {
+                    "operation_id": operation_id,
+                    "event_sequence": sequence,
+                    "status": status,
+                    "provider": provider,
+                    "receipt_digest": receipt,
+                    "reconciler_id": reconciler,
+                    "previous_event_digest": previous,
+                }
+                if (
+                    type(sequence) is not int or sequence != expected_sequence
+                    or type(status) is not str or status not in self._STATES
+                    or type(provider) is not str or type(receipt) is not str
+                    or type(reconciler) is not str
+                    or previous != previous_digest
+                    or type(digest) is not str
+                    or digest != hashlib.sha256(canonical_json_bytes(payload)).hexdigest()
+                ):
+                    raise RuntimeError("provider_operation_event_chain_integrity_failure")
+                events.append(payload | {"event_digest": digest})
+                expected_sequence += 1
+                previous_digest = digest
+            return tuple(events)
+
     def prepare(
         self, operation_id: str, *, principal_id: str, capability: str,
         logical_target: str, payload: Any,
@@ -179,6 +274,9 @@ class ProviderOperationLedger:
                         "(operation_id, principal_id, capability, logical_target, request_digest, status) "
                         "VALUES (?, ?, ?, ?, ?, 'prepared')",
                         (operation_id, principal_id, capability, logical_target, digest),
+                    )
+                    self._append_event(
+                        self._db, operation_id, "prepared", "", "", "",
                     )
                 else:
                     if row[1:5] != (principal_id, capability, logical_target, digest):
@@ -289,6 +387,14 @@ class ProviderOperationLedger:
                     f"UPDATE provider_operations SET {', '.join(assignments)} WHERE operation_id=?",
                     values,
                 )
+                updated = self._db.execute(
+                    "SELECT status,provider,receipt_digest,reconciler_id "
+                    "FROM provider_operations WHERE operation_id=?",
+                    (operation_id,),
+                ).fetchone()
+                if type(updated) is not tuple or len(updated) != 4:
+                    raise RuntimeError("persisted_provider_operation_malformed")
+                self._append_event(self._db, operation_id, *updated)
                 self._db.execute("COMMIT")
             except Exception:
                 self._db.execute("ROLLBACK")
