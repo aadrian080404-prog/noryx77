@@ -1269,3 +1269,13 @@ This pass traced the actual `Hypersynth.run()` allocation/execution path against
 - Foundation Verification failed only in the Android Browser Gradle dependency-resolution step. The log shows repeated HTTP 429 Too Many Requests responses from Maven Central for Kotlin/ASM/JDOM and related dependencies; Python compilation and the complete pytest suite had succeeded in that job. This is classified as an external dependency-resolution failure, not as a successful Android build.
 - GitHub accepted a rerun of the failed Foundation job. The rerun must finish successfully before Foundation is marked verified.
 - The duplicate-observation code and regression test were added after that run. Their verification must be read from CI on the resulting exact HEAD; no previous test count is carried forward.
+
+
+## 41. W03 — reject duplicate JSON keys in encrypted memory records (2026-12-07)
+
+- `EncryptedMemoryStore._deserialize()` now uses an object-pairs hook that rejects duplicate keys in every JSON object, including nested memory content. This removes parser-dependent ambiguity where a repeated key could be interpreted as either its first or last value.
+- Added regression coverage for duplicate keys at the schema root and inside nested content. Both are normalized to `invalid_persisted_memory`; no record is returned.
+- This complements the StateJournal duplicate-key rejection but does not establish cross-store atomic commit, external key custody, or authenticated provenance of memory content.
+- Code commit: `c88901e45ca4290f4462bd022f79ebd961e7369d`.
+- Test commit: `f24c475de75002a0e606b98e3338c1c6b6b38d67`.
+- CI must be evaluated on the resulting exact branch HEAD; previous green runs do not verify these commits.
