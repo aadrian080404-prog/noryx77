@@ -48,3 +48,106 @@ def test_capability_effect_class_must_be_from_closed_vocabulary(effect_class):
 def test_unknown_capability_has_no_metadata():
     registry = CapabilityRegistry()
     assert registry.metadata("missing") is None
+
+
+def test_side_effecting_capability_uses_durable_provider_executor(tmp_path):
+    from core.actions import ActionGate
+    from core.contracts import ActionSpec, VerificationResult
+    from core.identity import AgentIdentityAuthority
+    from core.limits import RuntimeLimits
+    from core.provider_operation_ledger import ProviderOperationLedger
+    from core.provider_resilience import ResilientProviderExecutor
+    from core.provider_router import Provider
+    from core.security import SecurityBoundary
+    from core.tools import ToolExecutor
+
+    class AllowPolicy:
+        def evaluate(self, action):
+            return {"allowed": True, "reason": "test_authorized"}
+        def allows(self, action):
+            return True
+
+    class Verifier:
+        def verify_output(self, output, *, stage):
+            return VerificationResult(True, stage, "verified")
+
+    policy = AllowPolicy()
+    verifier = Verifier()
+    gate = ActionGate(policy, SecurityBoundary(policy, verifier), RuntimeLimits())
+    ledger = ProviderOperationLedger(str(tmp_path / "tool-provider-ledger.sqlite"))
+    provider = ResilientProviderExecutor(operation_ledger=ledger)
+    calls = []
+    provider.register(Provider(
+        "payment-provider", frozenset({"charge"}),
+        lambda request: calls.append(request) or {"receipt": "accepted"},
+        supports_idempotency_key=True,
+    ))
+    tools = ToolExecutor(gate, verifier, provider_executor=provider)
+    tools.capabilities.register(
+        "charge", lambda *_: pytest.fail("raw handler must not execute"),
+        effect_class="non_idempotent",
+    )
+    identity, _ = AgentIdentityAuthority.generate("principal-1")
+    action = ActionSpec(
+        action_id="stable-charge-1", action_type="charge",
+        target="merchant:42", parameters={"amount": 125},
+        execution_id="execution-1",
+    )
+
+    output, check = tools.execute(action, execution_id="execution-1", principal=identity)
+    assert check.valid is True
+    assert output == {"receipt": "accepted"}
+    record = ledger.get("stable-charge-1")
+    assert record.status == "succeeded"
+    assert record.principal_id == identity.agent_id
+    assert record.capability == "charge"
+    assert record.logical_target == "merchant:42"
+    assert record.provider == "payment-provider"
+    assert record.attempt_count == 1
+    assert calls == [{"payload": {"amount": 125}, "operation_id": "stable-charge-1"}]
+
+    replay_output, replay_check = tools.execute(action, execution_id="execution-1", principal=identity)
+    assert replay_output is None
+    assert replay_check.valid is False
+    assert ledger.get("stable-charge-1").attempt_count == 1
+    assert len(calls) == 1
+    ledger.close()
+
+
+def test_side_effecting_capability_fails_closed_without_ledger():
+    from core.actions import ActionGate
+    from core.contracts import ActionSpec, VerificationResult
+    from core.limits import RuntimeLimits
+    from core.security import SecurityBoundary
+    from core.tools import ToolExecutor
+
+    class AllowPolicy:
+        def evaluate(self, action):
+            return {"allowed": True, "reason": "test_authorized"}
+        def allows(self, action):
+            return True
+
+    class Verifier:
+        def verify_output(self, output, *, stage):
+            return VerificationResult(True, stage, "verified")
+
+    policy = AllowPolicy()
+    verifier = Verifier()
+    gate = ActionGate(policy, SecurityBoundary(policy, verifier), RuntimeLimits())
+    tools = ToolExecutor(gate, verifier)
+    called = []
+    tools.capabilities.register(
+        "charge", lambda *_: called.append(True) or "charged",
+        effect_class="non_idempotent",
+    )
+    output, check = tools.execute(
+        ActionSpec(
+            action_id="stable-charge-2", action_type="charge",
+            target="merchant:42", parameters={"amount": 125},
+            execution_id="execution-2",
+        ),
+        execution_id="execution-2",
+    )
+    assert output is None
+    assert check.reason == "provider_operation_ledger_required"
+    assert called == []

@@ -5,6 +5,8 @@ from .contracts import ActionSpec, VerificationResult
 from .limits import RuntimeLimits
 from .policy import PolicyEngine
 from .security import SecurityBoundary
+from .identity import AgentIdentity
+from .provider_resilience import ResilientProviderExecutor
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,7 +71,7 @@ class CapabilityRegistry:
 class ToolExecutor:
     """Tool boundary: capability lookup -> canonical ActionGate -> execution -> verification."""
 
-    def __init__(self, policy_or_gate, verifier):
+    def __init__(self, policy_or_gate, verifier, *, provider_executor=None):
         if type(policy_or_gate) is object:
             raise ValueError("canonical_gate_or_policy_required")
         if isinstance(policy_or_gate, ActionGate):
@@ -86,7 +88,10 @@ class ToolExecutor:
         # verifier is exercised at the verification boundary, not rejected
         # here. This lets fail-closed tests inject malformed verifiers and
         # prove that forged verification results are rejected during runtime.
+        if provider_executor is not None and type(provider_executor) is not ResilientProviderExecutor:
+            raise TypeError("invalid_resilient_provider_executor")
         self.verifier = verifier
+        self.provider_executor = provider_executor
         self.capabilities = CapabilityRegistry()
 
     def execute(
@@ -108,7 +113,8 @@ class ToolExecutor:
             capability_name = parameters.pop("__jarvis_capability", None)
 
         handler = self.capabilities.resolve(capability_name)
-        if handler is None:
+        metadata = self.capabilities.metadata(capability_name)
+        if handler is None or metadata is None:
             return None, VerificationResult(
                 False,
                 "tool_policy",
@@ -121,10 +127,41 @@ class ToolExecutor:
             else execution_id
         )
 
+        # Side-effecting/unknown capabilities cannot call an arbitrary handler
+        # directly. They must pass through the durable provider ledger and use
+        # the caller's stable action identity. The outer ActionGate remains the
+        # sole authorization boundary.
+        if metadata.effect_class != "pure":
+            if self.provider_executor is None or self.provider_executor.operation_ledger is None:
+                return None, VerificationResult(
+                    False, "tool_policy", "provider_operation_ledger_required",
+                )
+            if type(principal) is not AgentIdentity or not principal.is_well_formed():
+                return None, VerificationResult(
+                    False, "tool_identity", "authenticated_provider_principal_required",
+                )
+            if type(effective_execution_id) is not str or not effective_execution_id.strip():
+                return None, VerificationResult(
+                    False, "tool_identity", "provider_execution_identity_required",
+                )
+            if type(action.action_id) is not str or not action.action_id.strip():
+                return None, VerificationResult(
+                    False, "tool_identity", "stable_provider_operation_id_required",
+                )
+            dispatch = lambda: self.provider_executor.execute(
+                capability_name, parameters,
+                principal_id=principal.agent_id,
+                logical_target=action.target,
+                authorize=lambda *_: True,
+                operation_id=action.action_id,
+            ).output
+        else:
+            dispatch = lambda: handler(action.target, dict(action.parameters))
+
         try:
             decision, output = self.action_gate.authorize_and_execute(
                 action,
-                lambda: handler(action.target, dict(action.parameters)),
+                dispatch,
                 calls_used,
                 execution_id=effective_execution_id,
                 grant=grant,
