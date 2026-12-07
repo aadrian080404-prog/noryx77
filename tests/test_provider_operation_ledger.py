@@ -457,3 +457,33 @@ def test_provider_operation_history_detects_event_tampering(tmp_path):
     with pytest.raises(RuntimeError, match="provider_operation_event_chain_integrity_failure"):
         ledger.history("tamper-history-op")
     ledger.close()
+
+def test_provider_ledger_refuses_to_continue_a_tampered_event_chain(tmp_path):
+    ledger = ProviderOperationLedger(str(tmp_path / "tampered-transition-chain.sqlite"))
+    ledger.prepare(
+        "tampered-transition", principal_id="principal", capability="payment",
+        logical_target="merchant:1", payload={"amount": 1},
+    )
+    ledger._db.execute(
+        "UPDATE provider_operation_events SET status=? WHERE operation_id=?",
+        ("succeeded", "tampered-transition"),
+    )
+    with pytest.raises(RuntimeError, match="provider_operation_event_chain_integrity_failure"):
+        ledger.begin_attempt("tampered-transition", "provider-a")
+    ledger.close()
+
+
+def test_provider_ledger_get_checks_event_tail_against_current_operation(tmp_path):
+    ledger = ProviderOperationLedger(str(tmp_path / "event-tail-mismatch.sqlite"))
+    ledger.prepare(
+        "tail-mismatch", principal_id="principal", capability="payment",
+        logical_target="merchant:1", payload={"amount": 1},
+    )
+    ledger.begin_attempt("tail-mismatch", "provider-a")
+    ledger._db.execute(
+        "UPDATE provider_operations SET provider=? WHERE operation_id=?",
+        ("provider-b", "tail-mismatch"),
+    )
+    with pytest.raises(RuntimeError, match="provider_operation_event_state_mismatch"):
+        ledger.get("tail-mismatch")
+    ledger.close()

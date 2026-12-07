@@ -248,6 +248,48 @@ class ProviderOperationLedger:
                 events.append(payload | {"event_digest": digest})
                 expected_sequence += 1
                 previous_digest = digest
+
+            allowed = {
+                "prepared": {"dispatched"},
+                "dispatched": {
+                    "succeeded", "not_applied", "indeterminate",
+                    "reconciled_applied", "reconciled_not_applied",
+                },
+                "not_applied": {"dispatched"},
+                "indeterminate": {"reconciled_applied", "reconciled_not_applied"},
+                "reconciled_not_applied": {"dispatched"},
+                "succeeded": set(),
+                "reconciled_applied": set(),
+            }
+            for index, event in enumerate(events):
+                status = event["status"]
+                provider = event["provider"]
+                receipt = event["receipt_digest"]
+                reconciler = event["reconciler_id"]
+                if index == 0:
+                    valid_transition = (
+                        status == "prepared" and provider == ""
+                        and receipt == "" and reconciler == ""
+                    )
+                else:
+                    previous_status = events[index - 1]["status"]
+                    valid_transition = status in allowed.get(previous_status, set())
+                    if status == "dispatched":
+                        valid_transition = valid_transition and bool(provider) and not receipt and not reconciler
+                    elif status in {"succeeded", "not_applied", "indeterminate"}:
+                        valid_transition = valid_transition and bool(provider) and not receipt and not reconciler
+                    elif status in {"reconciled_applied", "reconciled_not_applied"}:
+                        valid_transition = (
+                            valid_transition and bool(provider)
+                            and type(receipt) is str and len(receipt) == 64
+                            and all(ch in "0123456789abcdef" for ch in receipt)
+                            and bool(reconciler)
+                        )
+                if (
+                    type(provider) is not str or type(receipt) is not str
+                    or type(reconciler) is not str or not valid_transition
+                ):
+                    raise RuntimeError("provider_operation_event_transition_invalid")
             return tuple(events)
 
     def prepare(
@@ -279,6 +321,9 @@ class ProviderOperationLedger:
                         self._db, operation_id, "prepared", "", "", "",
                     )
                 else:
+                    current = self.get(operation_id)
+                    if current is None:
+                        raise RuntimeError("provider_operation_event_state_mismatch")
                     if row[1:5] != (principal_id, capability, logical_target, digest):
                         raise ValueError("provider_operation_id_payload_conflict")
                 self._db.execute("COMMIT")
@@ -348,12 +393,10 @@ class ProviderOperationLedger:
             self._ensure_open()
             self._db.execute("BEGIN IMMEDIATE")
             try:
-                row = self._db.execute(
-                    "SELECT status, provider FROM provider_operations WHERE operation_id=?",
-                    (operation_id,),
-                ).fetchone()
-                if row is None:
+                current = self.get(operation_id)
+                if current is None:
                     raise KeyError("provider_operation_not_found")
+                row = (current.status, current.provider)
                 if (
                     type(row) is not tuple or len(row) != 2
                     or type(row[0]) is not str or row[0] not in self._STATES
@@ -410,7 +453,22 @@ class ProviderOperationLedger:
                 "status, attempt_count, provider, receipt_digest, reconciler_id "
                 "FROM provider_operations WHERE operation_id=?", (operation_id,),
             ).fetchone()
-            return None if row is None else self._record(row)
+            record = None if row is None else self._record(row)
+            events = self.history(operation_id)
+            if record is None:
+                if events:
+                    raise RuntimeError("provider_operation_event_state_mismatch")
+                return None
+            if not events:
+                raise RuntimeError("provider_operation_event_chain_missing")
+            tail = events[-1]
+            if (
+                tail["status"], tail["provider"], tail["receipt_digest"], tail["reconciler_id"]
+            ) != (
+                record.status, record.provider, record.receipt_digest, record.reconciler_id
+            ):
+                raise RuntimeError("provider_operation_event_state_mismatch")
+            return record
 
     def close(self) -> None:
         with self._lock:
