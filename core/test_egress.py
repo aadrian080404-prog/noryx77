@@ -242,3 +242,34 @@ def test_egress_lease_expiry_is_checked_after_policy_lock_wait():
     policy._lock = AdvancingLock()
     assert policy.authorize(EgressRequest("agent", "example.com", 443)) is False
 
+
+
+def test_sqlite_egress_rejects_malformed_persisted_lease_and_rule(tmp_path):
+    import sqlite3
+
+    path = str(tmp_path / "tampered-egress.sqlite")
+    policy = EgressPolicy(sqlite_path=path, clock=lambda: 10)
+    policy.allow("agent", "example.com", 443)
+    policy.open_network_lease("lease-1", expires_at=100)
+    with sqlite3.connect(path) as db:
+        db.execute(
+            "UPDATE egress_network_lease SET expires_at=? WHERE singleton=1",
+            ("not-an-integer",),
+        )
+    request = EgressRequest("agent", "example.com", 443)
+    with pytest.raises(RuntimeError, match="persisted_egress_lease_malformed"):
+        policy.authorize(request)
+    with pytest.raises(RuntimeError, match="persisted_egress_lease_malformed"):
+        _ = policy.network_lease_id
+    with sqlite3.connect(path) as db:
+        db.execute(
+            "UPDATE egress_network_lease SET expires_at=? WHERE singleton=1",
+            (100,),
+        )
+        db.execute(
+            "UPDATE egress_rules SET port=? WHERE component=?",
+            ("not-a-port", "agent"),
+        )
+    with pytest.raises(RuntimeError, match="persisted_egress_rule_malformed"):
+        policy.rules()
+    policy.close()
