@@ -103,37 +103,63 @@ class EncryptedMemoryStore:
             )
         except (UnicodeDecodeError, ValueError) as exc:
             raise ValueError("invalid_persisted_memory") from exc
-        if type(payload) is not dict or type(payload.get("schema_version")) is not int or payload.get("schema_version") != SCHEMA_VERSION:
+        required_fields = {
+            "schema_version", "memory_id", "content", "kind", "source", "importance",
+        }
+        allowed_fields = required_fields | {"execution_id"}
+        if type(payload) is not dict or set(payload) not in (required_fields, allowed_fields):
+            raise ValueError("invalid_persisted_memory")
+        if type(payload.get("schema_version")) is not int or payload.get("schema_version") != SCHEMA_VERSION:
             raise ValueError("invalid_persisted_memory_schema")
-        if type(record_id) is not str or payload.get("memory_id") != record_id:
+
+        memory_id = payload["memory_id"]
+        try:
+            valid_memory_id = (
+                type(memory_id) is str
+                and bool(memory_id.strip())
+                and len(memory_id.encode("utf-8")) <= 256
+                and type(record_id) is str
+                and bool(record_id.strip())
+                and len(record_id.encode("utf-8")) <= 256
+            )
+        except UnicodeEncodeError as exc:
+            raise ValueError("invalid_persisted_memory") from exc
+        if not valid_memory_id:
+            raise ValueError("invalid_persisted_memory")
+        if memory_id != record_id:
             raise ValueError("memory_identity_mismatch")
+
         execution_id = payload.get("execution_id", "")
-        if type(execution_id) is not str or len(execution_id.encode("utf-8")) > 256:
+        try:
+            valid_execution_id = (
+                type(execution_id) is str
+                and len(execution_id.encode("utf-8")) <= 256
+            )
+        except UnicodeEncodeError as exc:
+            raise ValueError("invalid_persisted_memory") from exc
+        if not valid_execution_id:
             raise ValueError("invalid_persisted_memory")
         if (
-            type(payload.get("memory_id")) is not str
-            or not payload["memory_id"].strip()
-            or type(payload.get("kind")) is not str
+            type(payload.get("kind")) is not str
             or payload["kind"] not in {"working", "local", "edge", "cloud", "long_term", "suspended"}
             or type(payload.get("source")) is not str
         ):
             raise ValueError("invalid_persisted_memory")
-        importance = payload.get("importance")
+        importance = payload["importance"]
         if (
             type(importance) not in (int, float)
             or not isfinite(float(importance))
             or not 0.0 <= float(importance) <= 1.0
         ):
             raise ValueError("invalid_persisted_memory")
-        item = MemoryItem(
-            memory_id=payload.get("memory_id", ""),
-            content=payload.get("content"),
-            kind=payload.get("kind", "working"),
-            source=payload.get("source", ""),
+        return MemoryItem(
+            memory_id=memory_id,
+            content=payload["content"],
+            kind=payload["kind"],
+            source=payload["source"],
             importance=importance,
             execution_id=execution_id,
         )
-        return item
 
     def put(self, item: MemoryItem, *, key_id: str | None = None) -> None:
         selected_key_id = self._default_key_id if key_id is None else key_id
