@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+import sqlite3
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -424,3 +425,29 @@ def test_principal_key_registry_rejects_unencodable_utf8_identity():
         registry.register(record)
     authority.close()
     registry.close()
+
+
+@pytest.mark.parametrize(
+    ("column", "value"),
+    [
+        ("public_key", "not-a-binary-key"),
+        ("revoked", 2),
+        ("key_version", -1),
+    ],
+)
+def test_durable_key_registry_rejects_malformed_persisted_rows(tmp_path, column, value):
+    path = tmp_path / "principal-keys.sqlite3"
+    registry = PrincipalKeyRegistry(sqlite_path=str(path))
+    registry.register(PrincipalKeyRecord(
+        "principal:alice", "device-key-1", 1, b"k" * 32, "admin-enrollment-1",
+    ))
+    registry.close()
+
+    with sqlite3.connect(path) as db:
+        db.execute(
+            f"UPDATE principal_keys SET {column}=? WHERE key_id=? AND key_version=1",
+            (value, "device-key-1"),
+        )
+
+    with pytest.raises(RuntimeError, match="persisted_principal_key_malformed"):
+        PrincipalKeyRegistry(sqlite_path=str(path))
