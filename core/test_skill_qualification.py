@@ -144,3 +144,10 @@ def test_sqlite_registry_observes_revocation_from_another_process_view(tmp_path)
     assert not reader.is_eligible("agent-1", "research")
     writer.close()
     reader.close()
+
+
+def test_skill_qualification_rejects_unencodable_utf8_identity():
+    registry = SkillQualificationRegistry()
+    with pytest.raises(ValueError, match="invalid_skill_qualification_identity"):
+        registry.propose("bad" + chr(0xD800), "research", "1", proposer_id="owner")
+    assert registry.snapshot() == ()
