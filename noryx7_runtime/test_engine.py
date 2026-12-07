@@ -1,4 +1,7 @@
 import threading
+import hashlib
+
+from core.attestation import Attestation as RuntimeAttestation, AttestationVerifier as RuntimeAttestationVerifier, RuntimeIdentity
 
 import pytest
 
@@ -114,3 +117,52 @@ def test_successful_journal_append_consumes_reservation():
     signer = Ed25519AttestationSigner.generate(); journal = StateJournal(require_signatures=True, verifier=signer); engine = RuntimeEngine(state_journal=journal, attestation_signer=signer)
     result = engine.execute(Intent("run", "user"), [step("a")], executor=lambda action: "ok", verifier=lambda action, output: True, execution_id="reserved")
     assert result.status is ExecutionStatus.SUCCEEDED and journal.reservation("reserved", "a") is None and len(journal.snapshot()) == 1
+
+
+class _AcceptRuntimeAttestation(RuntimeAttestationVerifier):
+    def verify(self, attestation):
+        return True
+
+
+def _bound_runtime_identity(nonce="runtime-nonce"):
+    identity = RuntimeIdentity(verifier=_AcceptRuntimeAttestation(), clock=lambda: 100)
+    identity.bind(RuntimeAttestation(
+        "hardware-runtime-1", hashlib.sha256(b"measurement").hexdigest(),
+        90, 110, nonce,
+    ))
+    return identity
+
+
+def test_runtime_engine_binds_signed_action_attestation_to_external_runtime_identity():
+    runtime_identity = _bound_runtime_identity()
+    signer = Ed25519AttestationSigner.generate()
+    result = RuntimeEngine(
+        attestation_signer=signer, runtime_identity=runtime_identity,
+    ).execute(
+        Intent("run", "user"), [step("a")],
+        executor=lambda action: "ok", verifier=lambda action, output: True,
+    )
+    assert result.status is ExecutionStatus.SUCCEEDED
+    assert result.attestations[0].runtime_id == "hardware-runtime-1"
+    assert verify_attestation(result.attestations[0], signer)
+
+
+def test_runtime_identity_rebinding_blocks_dispatch_and_commit():
+    runtime_identity = _bound_runtime_identity("initial-nonce")
+    signer = Ed25519AttestationSigner.generate()
+    engine = RuntimeEngine(attestation_signer=signer, runtime_identity=runtime_identity)
+    runtime_identity.bind(RuntimeAttestation(
+        "hardware-runtime-2", hashlib.sha256(b"other-measurement").hexdigest(),
+        90, 110, "replacement-nonce",
+    ))
+    dispatched = []
+    committed = []
+    result = engine.execute(
+        Intent("run", "user"), [step("a")],
+        executor=lambda action: dispatched.append(action) or "ok",
+        verifier=lambda action, output: True,
+        committer=lambda *args: committed.append(args),
+    )
+    assert result.status is ExecutionStatus.FAILED
+    assert result.error == "PermissionError"
+    assert dispatched == [] and committed == []

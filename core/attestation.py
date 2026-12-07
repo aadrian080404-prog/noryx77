@@ -163,7 +163,7 @@ class RuntimeIdentity:
         with self._lock:
             self._ensure_open()
             current = self.binding_digest()
-            if not hashlib.compare_digest(current, expected_digest):
+            if not __import__('hmac').compare_digest(current, expected_digest):
                 raise PermissionError("runtime_identity_binding_changed")
             return callback()
 
