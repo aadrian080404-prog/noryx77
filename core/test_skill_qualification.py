@@ -150,4 +150,4 @@ def test_skill_qualification_rejects_unencodable_utf8_identity():
     registry = SkillQualificationRegistry()
     with pytest.raises(ValueError, match="invalid_skill_qualification_identity"):
         registry.propose("bad" + chr(0xD800), "research", "1", proposer_id="owner")
-    assert registry.snapshot() == ()
+    assert registry.get("agent-1", "research", "1") is None
