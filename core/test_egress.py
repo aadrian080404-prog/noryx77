@@ -292,3 +292,25 @@ def test_sqlite_egress_rejects_malformed_persisted_lease_and_rule(tmp_path):
     with pytest.raises(RuntimeError, match="persisted_egress_rule_malformed"):
         policy.rules()
     policy.close()
+
+
+def test_egress_preserves_falsey_callable_clock_instead_of_using_system_time():
+    class FalseyClock:
+        def __init__(self):
+            self.calls = 0
+
+        def __bool__(self):
+            return False
+
+        def __call__(self):
+            self.calls += 1
+            return 10
+
+    clock = FalseyClock()
+    policy = EgressPolicy(clock=clock)
+    policy.allow("agent", "example.com", 443)
+    policy.open_network_lease("lease", expires_at=20)
+
+    assert policy.authorize(EgressRequest("agent", "example.com", 443)) is True
+    assert clock.calls == 1
+    policy.close()

@@ -52,7 +52,7 @@ class EgressPolicy:
             raise ValueError("durable_egress_policy_path_required")
         if clock is not None and not callable(clock):
             raise ValueError("invalid_egress_clock")
-        self._clock = clock or (lambda: int(time.time()))
+        self._clock = clock if clock is not None else (lambda: int(time.time()))
         self._max_rules = max_rules
         self._rules: set[tuple[str, str, int, str]] = set()
         self._network_lease_id: str | None = None
