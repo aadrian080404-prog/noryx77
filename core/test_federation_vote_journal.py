@@ -72,3 +72,23 @@ def test_invalid_signature_is_not_persisted(tmp_path):
 def test_vote_journal_requires_file_backed_storage():
     with pytest.raises(ValueError, match="durable_federation_vote_path_required"):
         FederationVoteJournal(":memory:")
+
+@pytest.mark.parametrize(
+    ("column", "value"),
+    [("approved", 2), ("signature", "not-a-binary-signature")],
+)
+def test_vote_journal_rejects_malformed_persisted_evidence(tmp_path, column, value):
+    journal = FederationVoteJournal(str(tmp_path / "tampered-votes.sqlite"))
+    journal.submit(
+        make_quorum(), (make_vote("node-a"),),
+        proposal_digest=DIGEST, epoch=12,
+    )
+    journal._db.execute(
+        f"UPDATE federation_votes SET {column}=? WHERE node_id=?",
+        (value, "node-a"),
+    )
+
+    with pytest.raises(RuntimeError, match="persisted_federation_vote_malformed"):
+        journal.votes(epoch=12, proposal_digest=DIGEST)
+    journal.close()
+
