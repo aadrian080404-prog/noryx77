@@ -19,6 +19,7 @@ from typing import Any
 from .state import NORYXState, StateCommit
 from .crypto import AuthenticatedCipher, EncryptedEnvelope
 from .canonical_digest import canonical_json_bytes
+from .key_lifecycle import KeyLifecycle
 
 
 def _reject_nonfinite_json_constant(value: str):
@@ -39,7 +40,7 @@ class StateJournal:
 
     SCHEMA_VERSION = 1
 
-    def __init__(self, path: str, *, max_commits: int = 10_000, cipher: AuthenticatedCipher | None = None, key_id: str | None = None, require_encryption: bool = False) -> None:
+    def __init__(self, path: str, *, max_commits: int = 10_000, cipher: AuthenticatedCipher | None = None, key_id: str | None = None, require_encryption: bool = False, key_lifecycle: KeyLifecycle | None = None) -> None:
         if type(path) is not str or not path.strip():
             raise ValueError("journal_path_required")
         if type(max_commits) is not int or max_commits < 1:
@@ -54,10 +55,15 @@ class StateJournal:
             raise TypeError("invalid_state_journal_cipher")
         if key_id is not None and (type(key_id) is not str or not key_id.strip()):
             raise ValueError("invalid_state_journal_key_id")
+        if key_lifecycle is not None and type(key_lifecycle) is not KeyLifecycle:
+            raise TypeError("invalid_state_journal_key_lifecycle")
+        if key_lifecycle is not None and cipher is None:
+            raise ValueError("key_lifecycle_requires_encrypted_state_journal")
         self.path = path
         self.max_commits = max_commits
         self._cipher = cipher
         self._key_id = key_id
+        self._key_lifecycle = key_lifecycle
         self._lock = RLock()
         self._closed = False
         self._db = sqlite3.connect(path, timeout=30, isolation_level=None, check_same_thread=False)
@@ -111,6 +117,10 @@ class StateJournal:
         plaintext = canonical_json_bytes(asdict(commit.state))
         if self._cipher is None:
             return plaintext.decode("utf-8")
+        if self._key_lifecycle is not None:
+            # A revoked or retiring key may still be needed to recover older
+            # records, but it must not protect new durable state commits.
+            self._key_lifecycle.require_active(self._key_id)
         aad = self._state_aad(
             commit.execution_id, commit.task_id, commit.verification_stage,
             commit.sequence, commit.principal_id, commit.principal_key_fingerprint,

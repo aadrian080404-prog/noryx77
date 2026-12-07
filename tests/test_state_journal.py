@@ -355,3 +355,66 @@ def test_state_journal_rejects_malformed_persisted_row_types(
     with pytest.raises(RuntimeError, match="persisted_state_commit_malformed"):
         journal.recover()
     journal.close()
+
+
+def test_state_journal_key_lifecycle_blocks_new_commits_after_retirement(tmp_path):
+    from core.key_lifecycle import KeyLifecycle
+
+    path = str(tmp_path / "key-lifecycle-state.db")
+    key = b"l" * 32
+    cipher = AuthenticatedCipher(InMemoryKeyProvider({"journal-key": key}))
+    lifecycle = KeyLifecycle(sqlite_path=str(tmp_path / "key-lifecycle.db"))
+    lifecycle.register("journal-key")
+    journal = StateJournal(
+        path, cipher=cipher, key_id="journal-key",
+        require_encryption=True, key_lifecycle=lifecycle,
+    )
+    StateStore(journal=journal).commit(
+        make_state(), execution_id="active-key-exec", task_id="active-key-task",
+        verification_valid=True, verification_stage="runtime_result",
+        principal_id="active-key-principal", principal_key_fingerprint="d" * 64,
+    )
+    lifecycle.retire("journal-key")
+    with pytest.raises(PermissionError, match="key_not_active"):
+        StateStore(journal=journal).commit(
+            make_state(), execution_id="retired-key-exec", task_id="retired-key-task",
+            verification_valid=True, verification_stage="runtime_result",
+            principal_id="retired-key-principal", principal_key_fingerprint="e" * 64,
+        )
+    assert journal.get("active-key-exec") is not None
+    assert journal.get("retired-key-exec") is None
+    journal.close()
+    lifecycle.close()
+
+
+def test_state_journal_rejects_key_lifecycle_without_encryption(tmp_path):
+    from core.key_lifecycle import KeyLifecycle
+
+    lifecycle = KeyLifecycle()
+    lifecycle.register("journal-key")
+    with pytest.raises(ValueError, match="key_lifecycle_requires_encrypted_state_journal"):
+        StateJournal(
+            str(tmp_path / "plaintext-forbidden.db"),
+            key_id="journal-key", key_lifecycle=lifecycle,
+        )
+    lifecycle.close()
+
+
+def test_state_journal_rejects_unknown_lifecycle_key_before_commit(tmp_path):
+    from core.key_lifecycle import KeyLifecycle
+
+    lifecycle = KeyLifecycle(sqlite_path=str(tmp_path / "unknown-key.db"))
+    cipher = AuthenticatedCipher(InMemoryKeyProvider({"journal-key": b"m" * 32}))
+    journal = StateJournal(
+        str(tmp_path / "unknown-key-state.db"), cipher=cipher,
+        key_id="journal-key", key_lifecycle=lifecycle,
+    )
+    with pytest.raises(KeyError, match="unknown_key_id"):
+        StateStore(journal=journal).commit(
+            make_state(), execution_id="unknown-key-exec", task_id="unknown-key-task",
+            verification_valid=True, verification_stage="runtime_result",
+            principal_id="unknown-key-principal", principal_key_fingerprint="f" * 64,
+        )
+    assert journal.get("unknown-key-exec") is None
+    journal.close()
+    lifecycle.close()
