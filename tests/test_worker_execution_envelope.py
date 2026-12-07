@@ -864,3 +864,136 @@ def test_worker_execution_envelope_rejects_unencodable_utf8_bindings():
         envelope(principal_id="bad" + chr(0xD800))
     with pytest.raises(ValueError, match="provider_operation_id_invalid_unicode"):
         envelope(effect_class="idempotent", provider_operation_id="bad" + chr(0xD800))
+
+
+def test_canonical_worker_envelope_mode_fails_closed_before_side_effects():
+    from core.worker_execution import CanonicalWorkerAdapter
+    calls = []
+
+    class Gate:
+        def authorize_and_execute(self, action, callback, **kwargs):
+            calls.append("gate")
+            return type("Decision", (), {"allowed": True, "verification": VerificationResult(True, "action_gate", "ok")})(), callback()
+
+    class Agent:
+        agent_id = "agent-1"
+        def run(self, task):
+            calls.append("agent")
+            return AgentResult(self.agent_id, task.task_id, "completed", "ok", VerificationResult(True, "agent_result", "ok"), task.execution_id)
+
+    task, action = runtime_pair()
+    result = CanonicalWorkerAdapter(Gate()).execute(
+        Agent(), task, action, calls_used=0, execution_id="exec-1",
+        execution_envelope=envelope(), envelope_bindings={},
+    )
+    assert result.result is None
+    assert result.verification.reason == "worker_authenticated_principal_binding_mismatch"
+    assert calls == []
+
+
+def test_canonical_worker_envelope_mode_validates_all_authorities_before_and_after_dispatch():
+    from core.context import ContextSnapshot
+    from core.evidence_digest import action_spec_digest, context_snapshot_digest
+    from core.identity import AgentIdentity, IdentityRegistry
+    from core.skill_qualification import SkillQualificationRegistry
+    from core.tools import CapabilityMetadata
+    from core.universal_intelligence import SpecialistRoute
+    from core.worker_execution import CanonicalWorkerAdapter
+
+    task, action = runtime_pair()
+    context = ContextSnapshot("root-task-1", {"objective": "find evidence"}, ("root-task-1",), 1)
+    route = SpecialistRoute("scientific_research", "eurelian", "specialist", "test route")
+    worker_identity = AgentIdentity("agent-1", b"\\x05" * 32)
+    principal = AgentIdentity("principal-1", b"\\x06" * 32)
+    identity_registry = IdentityRegistry()
+    identity_registry.register(worker_identity)
+    qualification_registry, qualification = make_approved_qualification_registry()
+    item = envelope(
+        uif_route_id=route.route_id,
+        interaction_context_digest=context_snapshot_digest(context),
+        action_spec_digest=action_spec_digest(action),
+    )
+    bindings = {
+        "principal_id": principal.agent_id,
+        "context_snapshot": context,
+        "capability_metadata": CapabilityMetadata("search", "1.0.0", "pure", "normal"),
+        "specialist_route": route,
+        "qualification_snapshot": qualification,
+        "qualification_registry": qualification_registry,
+        "recovery_epoch": 3,
+    }
+
+    class Gate:
+        def authorize_and_execute(self, action, callback, **kwargs):
+            decision = type("Decision", (), {"allowed": True, "verification": VerificationResult(True, "action_gate", "ok")})()
+            return decision, callback()
+
+    class Agent:
+        agent_id = "agent-1"
+        identity = worker_identity
+        def run(self, task):
+            return AgentResult(self.agent_id, task.task_id, "completed", "ok", VerificationResult(True, "agent_result", "ok"), task.execution_id)
+
+    result = CanonicalWorkerAdapter(Gate(), identity_registry=identity_registry).execute(
+        Agent(), task, action, calls_used=0, execution_id="exec-1",
+        authenticated_principal=principal, execution_envelope=item,
+        envelope_bindings=bindings,
+    )
+    assert result.verification.valid
+    assert result.result.output == "ok"
+
+
+def test_canonical_worker_envelope_mode_rejects_qualification_change_after_dispatch():
+    from core.context import ContextSnapshot
+    from core.evidence_digest import action_spec_digest, context_snapshot_digest
+    from core.identity import AgentIdentity, IdentityRegistry
+    from core.tools import CapabilityMetadata
+    from core.universal_intelligence import SpecialistRoute
+    from core.worker_execution import CanonicalWorkerAdapter
+
+    task, action = runtime_pair()
+    context = ContextSnapshot("root-task-1", {"objective": "find evidence"}, ("root-task-1",), 1)
+    route = SpecialistRoute("scientific_research", "eurelian", "specialist", "test route")
+    worker_identity = AgentIdentity("agent-1", b"\\x07" * 32)
+    principal = AgentIdentity("principal-1", b"\\x08" * 32)
+    identity_registry = IdentityRegistry()
+    identity_registry.register(worker_identity)
+    qualification_registry, qualification = make_approved_qualification_registry()
+    item = envelope(
+        uif_route_id=route.route_id,
+        interaction_context_digest=context_snapshot_digest(context),
+        action_spec_digest=action_spec_digest(action),
+    )
+    bindings = {
+        "principal_id": principal.agent_id,
+        "context_snapshot": context,
+        "capability_metadata": CapabilityMetadata("search", "1.0.0", "pure", "normal"),
+        "specialist_route": route,
+        "qualification_snapshot": qualification,
+        "qualification_registry": qualification_registry,
+        "recovery_epoch": 3,
+    }
+
+    class Gate:
+        def authorize_and_execute(self, action, callback, **kwargs):
+            output = callback()
+            qualification_registry.transition(
+                "agent-1", "research", "2.1.0", expected_status="approved",
+                new_status="monitored", actor_id="reviewer-1", evidence_digest="b" * 64,
+            )
+            return type("Decision", (), {"allowed": True, "verification": VerificationResult(True, "action_gate", "ok")})(), output
+
+    class Agent:
+        agent_id = "agent-1"
+        identity = worker_identity
+        def run(self, task):
+            return AgentResult(self.agent_id, task.task_id, "completed", "ok", VerificationResult(True, "agent_result", "ok"), task.execution_id)
+
+    result = CanonicalWorkerAdapter(Gate(), identity_registry=identity_registry).execute(
+        Agent(), task, action, calls_used=0, execution_id="exec-1",
+        authenticated_principal=principal, execution_envelope=item,
+        envelope_bindings=bindings,
+    )
+    assert result.result is None
+    assert not result.verification.valid
+    assert result.verification.reason == "worker_qualification_changed"

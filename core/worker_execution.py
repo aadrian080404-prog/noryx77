@@ -427,6 +427,9 @@ class CanonicalWorkerAdapter:
         except PermissionError as exc:
             reason = str(exc).strip() or "recovery_or_authorization_denied"
             return WorkerStepExecution(None, VerificationResult(False, "execution", reason))
+        except ValueError as exc:
+            reason = str(exc).strip() or "worker_envelope_validation_failed"
+            return WorkerStepExecution(None, VerificationResult(False, "execution", reason))
         except Exception:
             return WorkerStepExecution(None, VerificationResult(False, "execution", "agent_execution_failure"))
 
