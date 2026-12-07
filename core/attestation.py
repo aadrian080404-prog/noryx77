@@ -154,6 +154,19 @@ class RuntimeIdentity:
                 f"noryx7/identity/v1|{self._runtime_id}|{self._measurement}|{self._nonce}".encode()
             ).hexdigest()
 
+    def run_if_bound(self, expected_digest: str, callback):
+        """Run a bounded operation while the attested binding cannot be closed or replaced."""
+        if not callable(callback):
+            raise TypeError("runtime_identity_callback_required")
+        if type(expected_digest) is not str or len(expected_digest) != 64:
+            raise ValueError("invalid_runtime_identity_digest")
+        with self._lock:
+            self._ensure_open()
+            current = self.binding_digest()
+            if not hashlib.compare_digest(current, expected_digest):
+                raise PermissionError("runtime_identity_binding_changed")
+            return callback()
+
     def close(self) -> None:
         with self._lock:
             if not self._closed:
