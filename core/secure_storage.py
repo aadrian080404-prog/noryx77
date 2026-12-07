@@ -79,7 +79,12 @@ class EncryptedRecordStore:
 
     @classmethod
     def _valid_id(cls, value: str, limit: int) -> bool:
-        return isinstance(value, str) and bool(value.strip()) and len(value.encode("utf-8")) <= limit
+        if type(value) is not str or not value.strip():
+            return False
+        try:
+            return len(value.encode("utf-8")) <= limit
+        except UnicodeEncodeError:
+            return False
 
     def _ensure_open(self) -> None:
         if self._closed:
