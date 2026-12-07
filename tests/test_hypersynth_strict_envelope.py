@@ -30,3 +30,31 @@ def test_strict_worker_envelope_runtime_accepts_explicit_identity_and_qualificat
     assert runtime.require_worker_envelope is True
     assert runtime.principal_registry is principal_registry
     assert runtime.kernel.require_worker_envelope is True
+
+
+def test_runtime_can_bind_durable_provider_executor_without_creating_second_path(tmp_path):
+    from core.provider_operation_ledger import ProviderOperationLedger
+    from core.provider_resilience import ResilientProviderExecutor
+    from core.provider_router import Provider
+
+    worker_registry = IdentityRegistry()
+    principal_registry = IdentityRegistry()
+    router = ResourceRouter(identity_registry=worker_registry)
+    qualifications = SkillQualificationRegistry()
+    ledger = ProviderOperationLedger(str(tmp_path / "runtime-provider-ledger.sqlite"))
+    provider_executor = ResilientProviderExecutor(operation_ledger=ledger)
+    provider_executor.register(Provider(
+        "runtime-provider", frozenset({"charge"}),
+        lambda request: {"accepted": True},
+        supports_idempotency_key=True,
+    ))
+    runtime = HypersynthRuntime(
+        router=router,
+        qualification_registry=qualifications,
+        principal_registry=principal_registry,
+        provider_executor=provider_executor,
+        require_worker_envelope=True,
+    )
+    assert runtime.tool_executor.provider_executor is provider_executor
+    assert runtime.kernel.tool_executor is runtime.tool_executor
+    ledger.close()

@@ -322,10 +322,13 @@ class Hypersynth:
                     )
                     if capability_metadata is None:
                         raise ValueError("worker_capability_metadata_required")
-                    # Non-pure effects require an operation-ledger transaction.
-                    # Until that transaction is wired into ToolExecutor, strict
-                    # envelope dispatch admits only explicitly pure capabilities.
-                    if capability_metadata.effect_class != "pure":
+                    # Non-pure effects require a durable provider executor.
+                    # ToolExecutor owns the ledger transaction; this check makes
+                    # the same requirement explicit before strict-envelope dispatch.
+                    if capability_metadata.effect_class != "pure" and (
+                        self.tool_executor.provider_executor is None
+                        or self.tool_executor.provider_executor.operation_ledger is None
+                    ):
                         raise ValueError("worker_provider_operation_ledger_required")
                     if type(route.route) is not SpecialistRoute:
                         raise ValueError("worker_uif_route_required")
