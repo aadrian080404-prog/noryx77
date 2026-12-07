@@ -75,6 +75,38 @@ class EgressPolicy:
             "singleton INTEGER PRIMARY KEY CHECK(singleton=1), lease_id TEXT NOT NULL, expires_at INTEGER NOT NULL)"
         )
 
+    @staticmethod
+    def _persisted_lease(row) -> tuple[str, int]:
+        try:
+            if type(row) is not tuple or len(row) != 2:
+                raise ValueError
+            lease_id, expires_at = row
+            if (
+                type(lease_id) is not str
+                or not lease_id.strip()
+                or _utf8_length(lease_id, "invalid_network_lease_id") > 256
+                or type(expires_at) is not int
+                or expires_at < 1
+            ):
+                raise ValueError
+            return lease_id, expires_at
+        except (TypeError, ValueError, UnicodeError):
+            raise RuntimeError("persisted_egress_lease_malformed") from None
+
+    @staticmethod
+    def _persisted_rule(row) -> tuple[str, str, int, str]:
+        try:
+            if type(row) is not tuple or len(row) != 4:
+                raise ValueError
+            component, host, port, protocol = row
+            request = EgressRequest(component, host, port, protocol)
+            rule = EgressPolicy._rule(request)
+            if rule != row:
+                raise ValueError
+            return rule
+        except (TypeError, ValueError, UnicodeError):
+            raise RuntimeError("persisted_egress_rule_malformed") from None
+
     def _ensure_open(self) -> None:
         if self._closed:
             raise RuntimeError("egress_policy_closed")
@@ -159,9 +191,9 @@ class EgressPolicy:
             if self._db is None:
                 return self._network_lease_id
             row = self._db.execute(
-                "SELECT lease_id FROM egress_network_lease WHERE singleton=1"
+                "SELECT lease_id, expires_at FROM egress_network_lease WHERE singleton=1"
             ).fetchone()
-            return None if row is None else row[0]
+            return None if row is None else self._persisted_lease(row)[0]
 
     def allow(self, component: str, host: str, port: int, protocol: str = "tcp") -> None:
         request = EgressRequest(component, host, port, protocol)
@@ -224,9 +256,12 @@ class EgressPolicy:
                     return False
                 return rule in self._rules
             lease = self._db.execute(
-                "SELECT expires_at FROM egress_network_lease WHERE singleton=1"
+                "SELECT lease_id, expires_at FROM egress_network_lease WHERE singleton=1"
             ).fetchone()
-            if lease is None or now >= lease[0]:
+            if lease is None:
+                return False
+            _, expires_at = self._persisted_lease(lease)
+            if now >= expires_at:
                 return False
             return self._db.execute(
                 "SELECT 1 FROM egress_rules WHERE component=? AND host=? AND port=? AND protocol=?",
@@ -241,7 +276,7 @@ class EgressPolicy:
             rows = self._db.execute(
                 "SELECT component, host, port, protocol FROM egress_rules ORDER BY component, host, port, protocol"
             ).fetchall()
-            return tuple(tuple(row) for row in rows)
+            return tuple(self._persisted_rule(row) for row in rows)
 
     def close(self) -> None:
         with self._lock:
