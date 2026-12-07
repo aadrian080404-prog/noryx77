@@ -95,9 +95,44 @@ class ProviderOperationLedger:
             raise ValueError("provider_payload_not_canonicalizable") from exc
         return hashlib.sha256(canonical).hexdigest()
 
-    @staticmethod
-    def _record(row) -> ProviderOperation:
-        return ProviderOperation(*row)
+    @classmethod
+    def _record(cls, row) -> ProviderOperation:
+        if type(row) is not tuple or len(row) != 10:
+            raise RuntimeError("persisted_provider_operation_malformed")
+        (
+            operation_id, principal_id, capability, logical_target, request_digest,
+            status, attempt_count, provider, receipt_digest, reconciler_id,
+        ) = row
+        try:
+            cls._text(operation_id, "operation_id", 128)
+            cls._text(principal_id, "principal_id")
+            cls._text(capability, "capability")
+            cls._text(logical_target, "logical_target")
+            if (
+                type(request_digest) is not str
+                or len(request_digest) != 64
+                or any(ch not in "0123456789abcdef" for ch in request_digest)
+                or type(status) is not str
+                or status not in cls._STATES
+                or type(attempt_count) is not int
+                or attempt_count < 0
+                or type(provider) is not str
+                or type(receipt_digest) is not str
+                or type(reconciler_id) is not str
+            ):
+                raise ValueError("invalid_persisted_provider_operation")
+            if provider:
+                cls._text(provider, "provider")
+            if receipt_digest and (
+                len(receipt_digest) != 64
+                or any(ch not in "0123456789abcdef" for ch in receipt_digest)
+            ):
+                raise ValueError("invalid_persisted_receipt_digest")
+            if reconciler_id:
+                cls._text(reconciler_id, "reconciler_id")
+            return ProviderOperation(*row)
+        except (TypeError, ValueError):
+            raise RuntimeError("persisted_provider_operation_malformed") from None
 
     def prepare(
         self, operation_id: str, *, principal_id: str, capability: str,
