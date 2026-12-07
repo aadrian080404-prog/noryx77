@@ -857,3 +857,10 @@ def test_worker_adapter_rejects_substituted_session_client_label_before_dispatch
     assert result.result is None
     assert result.verification.reason == "session_client_binding_mismatch"
     assert calls == []
+
+
+def test_worker_execution_envelope_rejects_unencodable_utf8_bindings():
+    with pytest.raises(ValueError, match="principal_id_invalid_unicode"):
+        envelope(principal_id="bad" + chr(0xD800))
+    with pytest.raises(ValueError, match="provider_operation_id_invalid_unicode"):
+        envelope(effect_class="idempotent", provider_operation_id="bad" + chr(0xD800))
