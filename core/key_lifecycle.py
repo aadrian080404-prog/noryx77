@@ -121,7 +121,7 @@ class KeyLifecycle:
         ).fetchone()
         if row is None:
             return None
-        return KeyRecord(row[0], row[1], KeyState(row[2]))
+        return self._record_from_row(row)
 
     def register(self, key_id: str, *, version: int = 1) -> KeyRecord:
         self._validate_key_id(key_id)
