@@ -118,8 +118,9 @@ class MachineInspiredTests(unittest.TestCase):
         graph = EventGraph(max_events=3)
         graph.add(self.obs("same-id"), related_to=("existing-node",))
         before = graph.snapshot()
-        with self.assertRaises(ValueError, msg="duplicate_observation_id"):
+        with self.assertRaises(ValueError) as raised:
             graph.add(self.obs("same-id"), related_to=("new-node",))
+        self.assertEqual(str(raised.exception), "duplicate_observation_id")
         self.assertEqual(graph.observations(), (self.obs("same-id"),))
         self.assertEqual(graph.snapshot(), before)
 
