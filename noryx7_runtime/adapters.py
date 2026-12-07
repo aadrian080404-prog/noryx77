@@ -97,6 +97,12 @@ class PlatformExecutionAdapter:
             payload=repr(dict(envelope.parameters)),
             epoch=self.epoch,
         )
-        if not self.boundary.execute(self.platform, action, now=int(self.clock()), epoch=self.epoch):
+        try:
+            now = self.clock()
+        except Exception as exc:
+            raise PermissionError("platform_clock_invalid") from exc
+        if type(now) is not int or now < 0:
+            raise PermissionError("platform_clock_invalid")
+        if not self.boundary.execute(self.platform, action, now=now, epoch=self.epoch):
             raise PermissionError("platform_capability_denied")
         return True

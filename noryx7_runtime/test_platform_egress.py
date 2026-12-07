@@ -118,3 +118,26 @@ def test_platform_adapter_enforces_lease_expiry_before_side_effect():
     with pytest.raises(PermissionError, match="egress_denied"):
         adapter.execute(envelope())
     assert not platform.executed
+
+
+@pytest.mark.parametrize("clock_value", [True, 10.5, "10", -1])
+def test_platform_adapter_rejects_noncanonical_clock_before_side_effect(clock_value):
+    policy = EgressPolicy(clock=lambda: 10)
+    policy.allow("agent-1", "api.example.com", 443, "tcp")
+    adapter, platform = make_adapter(egress_policy=policy, clock=lambda: clock_value)
+    with pytest.raises(PermissionError, match="platform_clock_invalid"):
+        adapter.execute(envelope())
+    assert not platform.executed
+
+
+def test_platform_adapter_rejects_clock_exception_before_side_effect():
+    policy = EgressPolicy(clock=lambda: 10)
+    policy.allow("agent-1", "api.example.com", 443, "tcp")
+
+    def broken_clock():
+        raise RuntimeError("clock unavailable")
+
+    adapter, platform = make_adapter(egress_policy=policy, clock=broken_clock)
+    with pytest.raises(PermissionError, match="platform_clock_invalid"):
+        adapter.execute(envelope())
+    assert not platform.executed
