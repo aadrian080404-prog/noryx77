@@ -115,7 +115,6 @@ def test_sqlite_key_lifecycle_serializes_concurrent_rotation(tmp_path):
     second.close()
 
 
-@pytest.mark.parametrize("reader", ["get_version", "snapshot", "history"])
 def test_sqlite_key_revoke_wins_over_concurrent_rotation_across_instances(tmp_path):
     from concurrent.futures import ThreadPoolExecutor
 
@@ -151,6 +150,7 @@ def test_sqlite_key_revoke_wins_over_concurrent_rotation_across_instances(tmp_pa
     second.close()
 
 
+@pytest.mark.parametrize("reader", ["get_version", "snapshot", "history"])
 def test_key_lifecycle_revalidates_all_persisted_read_paths(tmp_path, reader):
     path = str(tmp_path / f"malformed-{reader}.sqlite3")
     lifecycle = KeyLifecycle(sqlite_path=path)
