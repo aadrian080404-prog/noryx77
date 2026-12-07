@@ -10,6 +10,13 @@ import time
 MAX_RULES = 4096
 
 
+def _utf8_length(value: str, error_code: str) -> int:
+    try:
+        return len(value.encode("utf-8"))
+    except UnicodeEncodeError:
+        raise ValueError(error_code) from None
+
+
 @dataclass(frozen=True)
 class EgressRequest:
     component: str
@@ -18,9 +25,9 @@ class EgressRequest:
     protocol: str = "tcp"
 
     def __post_init__(self) -> None:
-        if type(self.component) is not str or not self.component.strip() or len(self.component.encode("utf-8")) > 256:
+        if type(self.component) is not str or not self.component.strip() or _utf8_length(self.component, "invalid_component") > 256:
             raise ValueError("invalid_component")
-        if type(self.host) is not str or not self.host.strip() or len(self.host.encode("utf-8")) > 256:
+        if type(self.host) is not str or not self.host.strip() or _utf8_length(self.host, "invalid_host") > 256:
             raise ValueError("invalid_host")
         if type(self.port) is not int or not 1 <= self.port <= 65535:
             raise ValueError("invalid_port")
@@ -74,7 +81,7 @@ class EgressPolicy:
 
     @staticmethod
     def _canonical_host(host: str) -> str:
-        if type(host) is not str or not host or len(host.encode("utf-8")) > 256:
+        if type(host) is not str or not host or _utf8_length(host, "invalid_host") > 256:
             raise ValueError("invalid_host")
         # A single terminal dot is the DNS absolute-name marker. Removing
         # more than one would silently normalize malformed names such as
@@ -119,7 +126,7 @@ class EgressPolicy:
 
     def open_network_lease(self, lease_id: str, *, expires_at: int) -> None:
         """Temporarily enable policy-authorized egress; closed by default."""
-        if type(lease_id) is not str or not lease_id.strip() or len(lease_id.encode("utf-8")) > 256:
+        if type(lease_id) is not str or not lease_id.strip() or _utf8_length(lease_id, "invalid_network_lease_id") > 256:
             raise ValueError("invalid_network_lease_id")
         if type(expires_at) is not int or expires_at < 1:
             raise ValueError("invalid_network_lease_expiry")
