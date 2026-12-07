@@ -1,4 +1,5 @@
 import hashlib
+import time
 import pytest
 
 from core.attestation import Attestation, AttestationVerifier, RuntimeIdentity
@@ -170,3 +171,14 @@ def test_runtime_identity_rejects_invalid_or_oversized_runtime_identifier(runtim
     with pytest.raises(ValueError, match="invalid_attestation_(identity|runtime_id)"):
         identity.bind(attestation)
     assert not identity.is_bound()
+
+def test_runtime_identity_default_clock_accepts_current_epoch_attestation():
+    now = int(time.time())
+    identity = RuntimeIdentity(verifier=AcceptingVerifier())
+    identity.bind(Attestation(
+        "runtime-default-clock", hashlib.sha256(b"default-clock").hexdigest(),
+        now - 5, now + 30, "default-clock-nonce",
+    ))
+    assert identity.is_bound()
+    assert identity.runtime_id == "runtime-default-clock"
+    identity.close()

@@ -14,6 +14,11 @@ import time
 from threading import RLock
 
 
+def _wall_clock_seconds() -> int:
+    """Return epoch seconds in the integer format required by attestation claims."""
+    return int(time.time())
+
+
 @dataclass(frozen=True)
 class Attestation:
     runtime_id: str
@@ -33,7 +38,7 @@ class AttestationVerifier:
 class RuntimeIdentity:
     """Fail-closed runtime identity binding with expiry and nonce freshness."""
 
-    def __init__(self, *, verifier: AttestationVerifier, clock=time.time, sqlite_path: str | None = None, max_used_nonces: int = 8192) -> None:
+    def __init__(self, *, verifier: AttestationVerifier, clock=_wall_clock_seconds, sqlite_path: str | None = None, max_used_nonces: int = 8192) -> None:
         if not isinstance(verifier, AttestationVerifier) or not callable(clock):
             raise TypeError("attestation_verifier_and_clock_required")
         if type(max_used_nonces) is not int or max_used_nonces < 1:
