@@ -67,3 +67,37 @@ def test_runtime_identity_fails_closed_when_nonce_replay_cache_is_full():
     identity.bind(Attestation("runtime-a", measurement, 90, 110, "nonce-1"))
     with pytest.raises(PermissionError, match="attestation_nonce_capacity_exhausted"):
         identity.bind(Attestation("runtime-a", measurement, 90, 110, "nonce-2"))
+
+
+
+def test_runtime_identity_nonce_replay_is_blocked_across_restart(tmp_path):
+    path = str(tmp_path / "runtime-attestation-nonces.sqlite")
+    measurement = hashlib.sha256(b"measurement").hexdigest()
+    attestation = Attestation("runtime-a", measurement, 90, 110, "persistent-single-use")
+    first = RuntimeIdentity(verifier=AcceptingVerifier(), clock=lambda: 100, sqlite_path=str(path))
+    first.bind(attestation)
+    first.close()
+
+    reopened = RuntimeIdentity(verifier=AcceptingVerifier(), clock=lambda: 100, sqlite_path=str(path))
+    with pytest.raises(PermissionError, match="attestation_nonce_replayed"):
+        reopened.bind(attestation)
+    reopened.close()
+
+
+def test_runtime_identity_persistent_nonce_capacity_is_fail_closed(tmp_path):
+    path = str(tmp_path / "runtime-attestation-capacity.sqlite")
+    measurement = hashlib.sha256(b"measurement").hexdigest()
+    first = RuntimeIdentity(
+        verifier=AcceptingVerifier(), clock=lambda: 100,
+        sqlite_path=str(path), max_used_nonces=1,
+    )
+    first.bind(Attestation("runtime-a", measurement, 90, 110, "persistent-1"))
+    first.close()
+
+    reopened = RuntimeIdentity(
+        verifier=AcceptingVerifier(), clock=lambda: 100,
+        sqlite_path=str(path), max_used_nonces=1,
+    )
+    with pytest.raises(PermissionError, match="attestation_nonce_capacity_exhausted"):
+        reopened.bind(Attestation("runtime-a", measurement, 90, 110, "persistent-2"))
+    reopened.close()
