@@ -13,6 +13,18 @@ import math
 from typing import Sequence
 
 
+def _finite_probability(value: object) -> float:
+    if type(value) not in {int, float}:
+        raise ValueError("invalid_calibration_score")
+    try:
+        number = float(value)
+    except (OverflowError, TypeError, ValueError):
+        raise ValueError("invalid_calibration_score") from None
+    if not math.isfinite(number) or not 0.0 <= number <= 1.0:
+        raise ValueError("invalid_calibration_score")
+    return number
+
+
 @dataclass(frozen=True)
 class CalibrationSample:
     score: float
@@ -20,10 +32,7 @@ class CalibrationSample:
     evidence_id: str
 
     def __post_init__(self) -> None:
-        if isinstance(self.score, bool) or not isinstance(self.score, (int, float)):
-            raise ValueError("invalid_calibration_score")
-        if not math.isfinite(float(self.score)) or not 0.0 <= float(self.score) <= 1.0:
-            raise ValueError("invalid_calibration_score")
+        _finite_probability(self.score)
         if not isinstance(self.occurred, bool):
             raise ValueError("invalid_calibration_outcome")
         if not isinstance(self.evidence_id, str) or not self.evidence_id.strip() or len(self.evidence_id.encode("utf-8")) > 256:
@@ -164,9 +173,7 @@ class FINCHScoreCalibrator:
     def predict(self, score: float) -> CalibratedScore:
         if not self._bands:
             raise RuntimeError("calibrator_not_fitted")
-        if isinstance(score, bool) or not isinstance(score, (int, float)) or not math.isfinite(float(score)) or not 0.0 <= float(score) <= 1.0:
-            raise ValueError("invalid_calibration_score")
-        value = float(score)
+        value = _finite_probability(score)
         band = next((item for item in self._bands if value <= item.upper_score), self._bands[-1])
         return CalibratedScore(band.probability, self._model_digest, self._status)
 
