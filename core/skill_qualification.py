@@ -63,8 +63,33 @@ class SkillQualificationRegistry:
                 "SELECT agent_id, skill_name, version, status, evidence_digest, actor_id, revision "
                 "FROM skill_qualifications"
             ):
-                record = SkillQualification(*row)
+                record = self._record_from_row(row)
                 self._records[(record.agent_id, record.skill_name, record.version)] = record
+
+    @classmethod
+    def _record_from_row(cls, row) -> SkillQualification:
+        """Validate durable qualification evidence without SQLite coercion."""
+        try:
+            if type(row) is not tuple or len(row) != 7:
+                raise ValueError
+            agent_id, skill_name, version, status, evidence_digest, actor_id, revision = row
+            if (
+                not all(cls._valid_text(value) for value in (agent_id, skill_name, version, actor_id))
+                or type(status) is not str or status not in _VALID_STATES
+                or type(evidence_digest) is not str
+                or (evidence_digest and not cls._valid_digest(evidence_digest))
+                or type(revision) is not int or revision < 1
+            ):
+                raise ValueError
+            if status == "proposed" and evidence_digest:
+                raise ValueError
+            if status != "proposed" and not evidence_digest:
+                raise ValueError
+            return SkillQualification(
+                agent_id, skill_name, version, status, evidence_digest, actor_id, revision,
+            )
+        except (TypeError, ValueError, UnicodeError):
+            raise RuntimeError("persisted_skill_qualification_malformed") from None
 
     def _ensure_open(self) -> None:
         if self._closed:
@@ -196,7 +221,7 @@ class SkillQualificationRegistry:
                 if row is None:
                     self._records.pop(key, None)
                     return None
-                record = SkillQualification(*row)
+                record = self._record_from_row(row)
                 self._records[key] = record
                 return record
             return self._records.get(key)
