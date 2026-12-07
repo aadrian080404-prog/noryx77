@@ -44,10 +44,26 @@ class FederationVoteJournal:
             "FROM federation_votes WHERE epoch=? AND proposal_digest=? ORDER BY node_id",
             (epoch, proposal_digest),
         ).fetchall()
-        return tuple(
-            NodeVote(node_id, stored_epoch, digest, bool(approved), bytes(signature))
-            for node_id, stored_epoch, digest, approved, signature in rows
-        )
+        votes: list[NodeVote] = []
+        for node_id, stored_epoch, digest, approved, signature in rows:
+            # SQLite values are untrusted persisted evidence. Do not coerce
+            # truthy integers, text signatures, or buffer-like values into a
+            # valid-looking vote during recovery.
+            if (
+                type(node_id) is not str
+                or type(stored_epoch) is not int
+                or type(digest) is not str
+                or type(approved) is not int
+                or approved not in (0, 1)
+                or type(signature) is not bytes
+                or not signature
+            ):
+                raise RuntimeError("persisted_federation_vote_malformed")
+            try:
+                votes.append(NodeVote(node_id, stored_epoch, digest, approved == 1, signature))
+            except (TypeError, ValueError):
+                raise RuntimeError("persisted_federation_vote_malformed") from None
+        return tuple(votes)
 
     def submit(
         self,
