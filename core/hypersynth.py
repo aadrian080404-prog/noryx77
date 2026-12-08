@@ -286,6 +286,12 @@ class Hypersynth:
         for _, _, _, snapshot, _ in assignments:
             if snapshot is not None:
                 key = (snapshot.agent_id, snapshot.skill_name, snapshot.version)
+                previous_snapshot = qualification_snapshot_by_key.get(key)
+                if previous_snapshot is not None and previous_snapshot != snapshot:
+                    return self._reject(
+                        "allocation", routed_task,
+                        VerificationResult(False, "qualification", "qualification_changed_during_plan_admission"),
+                    )
                 qualification_snapshot_by_key[key] = snapshot
         qualification_snapshots = tuple(qualification_snapshot_by_key.values())
         results = []
