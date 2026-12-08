@@ -146,22 +146,33 @@ class KeyLifecycle:
 
         previous_digest = ""
         latest = {}
+        expected_sequence = 1
         for row in self._db.execute(
-            "SELECT key_id, version, state, action, previous_digest, event_digest "
+            "SELECT sequence, key_id, version, state, action, previous_digest, event_digest "
             "FROM key_lifecycle_events ORDER BY sequence"
         ):
-            key_id, version, state, action, recorded_previous, recorded_digest = row
+            if type(row) is not tuple or len(row) != 7:
+                raise RuntimeError("persisted_key_lifecycle_audit_invalid")
+            sequence, key_id, version, state, action, recorded_previous, recorded_digest = row
+            if (
+                type(sequence) is not int or sequence != expected_sequence
+                or type(key_id) is not str or type(version) is not int
+                or type(state) is not str or type(action) is not str
+                or type(recorded_previous) is not str
+                or type(recorded_digest) is not str
+            ):
+                raise RuntimeError("persisted_key_lifecycle_audit_invalid")
             payload = {
                 "key_id": key_id, "version": version, "state": state,
                 "action": action, "previous_digest": recorded_previous,
             }
             if (
-                type(recorded_previous) is not str or recorded_previous != previous_digest
-                or type(recorded_digest) is not str
+                recorded_previous != previous_digest
                 or recorded_digest != self._audit_digest(payload)
                 or action not in {"legacy_snapshot", "register", "rotate_retire", "rotate_activate", "retire", "revoke"}
             ):
                 raise RuntimeError("persisted_key_lifecycle_audit_invalid")
+            expected_sequence += 1
             if (
                 (action in {"register", "rotate_activate"} and state != "active")
                 or (action in {"rotate_retire", "retire"} and state != "retiring")
