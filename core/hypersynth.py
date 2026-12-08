@@ -282,6 +282,9 @@ class Hypersynth:
             except Exception:
                 return self._reject("allocation", routed_task, VerificationResult(False, "allocation", "qualification_snapshot_unavailable"))
             assignments.append((selected, child, step, qualification_snapshot, fabric))
+        qualification_snapshots = tuple(
+            snapshot for _, _, _, snapshot, _ in assignments if snapshot is not None
+        )
         results = []
         for index, (agent, child, step, qualification_snapshot, fabric) in enumerate(assignments):
             timeout = self._deadline_rejection(routed_task, "execution", deadline_check)
@@ -454,9 +457,9 @@ class Hypersynth:
             except PermissionError as exc: return self._reject("metacognition", routed_task, VerificationResult(False, "recovery", str(exc)), results=tuple(results), hypotheses=hypotheses, simulations=simulations)
         if not fabric_result.commit_eligible:
             self.audit.record("hypersynth_execution_completed_uncommitted", task_id=routed_task.task_id, execution_id=routed_task.execution_id, reason="independent_calibrated_verification_required")
-            return {"status": "completed_uncommitted", "phase": "verification", "commit_status": "blocked", "commit_eligible": False, "commit_block_reason": "independent_calibrated_verification_required", "context": context, "plan": plan, "hypotheses": hypotheses, "simulations": simulations, "results": tuple(results), "verification": output_check, "reflection": reflection, "execution_id": routed_task.execution_id, "universal_intelligence": fabric_result, "specialist_route": specialist_route, "subtask_routes": subtask_routes, "subtask_verification": subtask_gate, "audit": self.audit.snapshot()}
+            return {"status": "completed_uncommitted", "phase": "verification", "commit_status": "blocked", "commit_eligible": False, "commit_block_reason": "independent_calibrated_verification_required", "context": context, "plan": plan, "hypotheses": hypotheses, "simulations": simulations, "results": tuple(results), "qualification_snapshots": qualification_snapshots, "verification": output_check, "reflection": reflection, "execution_id": routed_task.execution_id, "universal_intelligence": fabric_result, "specialist_route": specialist_route, "subtask_routes": subtask_routes, "subtask_verification": subtask_gate, "audit": self.audit.snapshot()}
         final_state = self._state("metacognition", routed_task, context, confidence=reflection.confidence)
-        return {"status": "completed", "phase": final_state.phase, "state": final_state, "context": context, "plan": plan, "hypotheses": hypotheses, "simulations": simulations, "results": tuple(results), "verification": output_check, "reflection": reflection, "execution_id": routed_task.execution_id, "universal_intelligence": fabric_result, "specialist_route": specialist_route, "subtask_routes": subtask_routes, "subtask_verification": subtask_gate, "audit": self.audit.snapshot()}
+        return {"status": "completed", "phase": final_state.phase, "state": final_state, "context": context, "plan": plan, "hypotheses": hypotheses, "simulations": simulations, "results": tuple(results), "qualification_snapshots": qualification_snapshots, "verification": output_check, "reflection": reflection, "execution_id": routed_task.execution_id, "universal_intelligence": fabric_result, "specialist_route": specialist_route, "subtask_routes": subtask_routes, "subtask_verification": subtask_gate, "audit": self.audit.snapshot()}
 
     def _decompose(self, task):
         try: subtasks = self.decomposer.decompose(task)

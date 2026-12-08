@@ -345,6 +345,64 @@ class SkillQualificationRegistry:
                 return record
             return self._records.get(key)
 
+    def run_if_unchanged(self, snapshots, callback):
+        """Run a bounded commit callback while approved qualification revisions stay pinned.
+
+        The registry lock prevents local transitions from interleaving. With the
+        SQLite backend, BEGIN IMMEDIATE also fences transitions from other
+        registry instances/processes until the callback has returned.
+        """
+        if type(snapshots) not in (tuple, list) or not snapshots:
+            raise ValueError("qualification_snapshots_required")
+        if not callable(callback):
+            raise TypeError("qualification_commit_callback_required")
+        keys = set()
+        for snapshot in snapshots:
+            if (
+                type(snapshot) is not SkillQualification
+                or snapshot.status not in {"approved", "monitored"}
+                or not all(self._valid_text(value) for value in (
+                    snapshot.agent_id, snapshot.skill_name, snapshot.version,
+                    snapshot.actor_id,
+                ))
+                or not self._valid_digest(snapshot.evidence_digest)
+                or type(snapshot.revision) is not int or snapshot.revision < 1
+            ):
+                raise ValueError("invalid_qualification_commit_snapshot")
+            key = (snapshot.agent_id, snapshot.skill_name, snapshot.version)
+            if key in keys:
+                raise ValueError("duplicate_qualification_commit_snapshot")
+            keys.add(key)
+
+        with self._lock:
+            self._ensure_open()
+            if self._db is not None:
+                self._db.execute("BEGIN IMMEDIATE")
+                try:
+                    self._validate_audit_chain()
+                    for snapshot in snapshots:
+                        row = self._db.execute(
+                            "SELECT agent_id, skill_name, version, status, evidence_digest, actor_id, revision "
+                            "FROM skill_qualifications WHERE agent_id=? AND skill_name=? AND version=?",
+                            (snapshot.agent_id, snapshot.skill_name, snapshot.version),
+                        ).fetchone()
+                        current = None if row is None else self._record_from_row(row)
+                        if current != snapshot or current.status not in {"approved", "monitored"}:
+                            raise PermissionError("skill_qualification_changed_before_commit")
+                    result = callback()
+                    self._db.execute("COMMIT")
+                    return result
+                except BaseException:
+                    if self._db.in_transaction:
+                        self._db.execute("ROLLBACK")
+                    raise
+
+            for snapshot in snapshots:
+                current = self._records.get((snapshot.agent_id, snapshot.skill_name, snapshot.version))
+                if current != snapshot or current.status not in {"approved", "monitored"}:
+                    raise PermissionError("skill_qualification_changed_before_commit")
+            return callback()
+
     def is_eligible(self, agent_id: str, skill_name: str, version: str = "1") -> bool:
         if not all(self._valid_text(value) for value in (agent_id, skill_name, version)):
             return False

@@ -276,3 +276,47 @@ def test_sqlite_audit_event_and_state_rollback_together_on_event_failure(tmp_pat
     assert registry.get("agent-1", "research", "1") is None
     assert registry._db.execute("SELECT COUNT(*) FROM skill_qualification_events").fetchone()[0] == 0
     registry.close()
+
+
+def test_commit_callback_is_fenced_by_exact_qualification_revision():
+    registry = SkillQualificationRegistry(
+        authorize_approver=lambda actor, agent, skill, digest: actor == "reviewer",
+    )
+    qualify(registry)
+    snapshot = registry.transition(
+        "agent-1", "research", "1", expected_status="tested",
+        new_status="approved", actor_id="reviewer", evidence_digest=DIGEST_A,
+    )
+    assert registry.run_if_unchanged((snapshot,), lambda: "committed") == "committed"
+
+    registry.transition(
+        "agent-1", "research", "1", expected_status="approved",
+        new_status="suspended", actor_id="security-reviewer",
+        evidence_digest=DIGEST_B,
+    )
+    invoked = []
+    with pytest.raises(PermissionError, match="skill_qualification_changed_before_commit"):
+        registry.run_if_unchanged((snapshot,), lambda: invoked.append(True))
+    assert invoked == []
+
+
+def test_commit_callback_rejects_malformed_or_duplicate_snapshots():
+    from core.skill_qualification import SkillQualification
+
+    registry = SkillQualificationRegistry(
+        authorize_approver=lambda actor, agent, skill, digest: actor == "reviewer",
+    )
+    qualify(registry)
+    snapshot = registry.transition(
+        "agent-1", "research", "1", expected_status="tested",
+        new_status="approved", actor_id="reviewer", evidence_digest=DIGEST_A,
+    )
+    with pytest.raises(ValueError, match="duplicate_qualification_commit_snapshot"):
+        registry.run_if_unchanged((snapshot, snapshot), lambda: None)
+    malformed = SkillQualification(
+        snapshot.agent_id, snapshot.skill_name, snapshot.version,
+        "suspended", snapshot.evidence_digest, snapshot.actor_id,
+        snapshot.revision,
+    )
+    with pytest.raises(ValueError, match="invalid_qualification_commit_snapshot"):
+        registry.run_if_unchanged((malformed,), lambda: None)

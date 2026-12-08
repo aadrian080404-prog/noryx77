@@ -699,11 +699,35 @@ class NORYXRuntime:
                         agent_id, commit_under_trusted_identity,
                     )
 
-                # Recovery epoch and identity are both fenced across the bounded
-                # durable commit. A recovery transition cannot land between
-                # successful output verification and state commitment.
+                def commit_with_qualification():
+                    qualification_registry = self.qualification_registry
+                    if qualification_registry is None:
+                        return commit_with_trusted_identity()
+                    snapshots = result.get("qualification_snapshots")
+                    required_version = (
+                        task.constraints.get("_noryx7_skill_version", "1")
+                        if isinstance(task.constraints, dict) else "1"
+                    )
+                    if (
+                        type(snapshots) is not tuple
+                        or len(snapshots) != len(results)
+                        or any(
+                            snapshot.agent_id != getattr(item, "agent_id", None)
+                            or snapshot.skill_name != task.task_type
+                            or snapshot.version != required_version
+                            for snapshot, item in zip(snapshots, results)
+                        )
+                    ):
+                        raise PermissionError("qualification_commit_evidence_missing")
+                    return qualification_registry.run_if_unchanged(
+                        snapshots, commit_with_trusted_identity,
+                    )
+
+                # Recovery epoch, qualification revisions and identity are
+                # fenced across the bounded durable commit. No authority
+                # transition may interleave with state commitment.
                 commit = self.recovery.run_if_normal(
-                    commit_with_trusted_identity,
+                    commit_with_qualification,
                     expected_epoch=recovery_epoch,
                 )
             except Exception as exc:
