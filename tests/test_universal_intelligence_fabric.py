@@ -292,3 +292,16 @@ def test_route_rejects_hostile_task_scalar_subclasses():
     )
     with pytest.raises(ValueError, match="invalid_task"):
         UniversalIntelligenceFabric().route(malformed)
+
+
+
+def test_verification_result_rejects_derived_and_hostile_fields():
+    class HostileString(str):
+        def strip(self, *args, **kwargs):
+            raise AssertionError("hostile_verification_string_method_called")
+
+    assert not VerificationResult(True, HostileString("runtime_result"), "").is_well_formed()
+    assert not VerificationResult(True, "runtime_result", HostileString("reason")).is_well_formed()
+    assert not VerificationResult(True, "runtime_result", "", (HostileString("detail"),)).is_well_formed()
+    assert not VerificationResult(True, "runtime_result", "", ["detail"]).is_well_formed()
+    assert not VerificationResult(1, "runtime_result", "").is_well_formed()
