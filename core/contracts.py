@@ -77,10 +77,20 @@ class AgentResult:
     execution_id: str = ""
 
     def is_well_formed(self) -> bool:
+        # A verification attached to an agent result is evidence crossing
+        # the worker boundary. Require the canonical contract itself, and
+        # validate its fields rather than trusting a subclass override.
+        verification_well_formed = (
+            self.verification is None
+            or (
+                type(self.verification) is VerificationResult
+                and self.verification.is_well_formed()
+            )
+        )
         return (
             isinstance(self.agent_id, str) and bool(self.agent_id.strip())
             and isinstance(self.task_id, str) and bool(self.task_id.strip())
             and isinstance(self.status, str) and bool(self.status.strip())
-            and (self.verification is None or isinstance(self.verification, VerificationResult))
+            and verification_well_formed
             and isinstance(self.execution_id, str) and len(self.execution_id.encode("utf-8")) <= 256
         )
