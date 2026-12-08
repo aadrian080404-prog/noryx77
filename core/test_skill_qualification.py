@@ -1,3 +1,5 @@
+import hashlib
+import json
 import pytest
 import sqlite3
 
@@ -353,3 +355,47 @@ def test_skill_qualification_proposal_rolls_back_on_base_exception(tmp_path, mon
     ).fetchone()[0] == 0
     assert registry.get("agent-base", "research", "1") is None
     registry.close()
+
+
+
+def test_skill_qualification_audit_rejects_revision_gap_with_rehashed_event(tmp_path):
+    path = str(tmp_path / "qualification-revision-gap.sqlite")
+    registry = SkillQualificationRegistry(sqlite_path=path)
+    registry.propose("agent-gap", "research", "1", proposer_id="owner")
+    registry.transition(
+        "agent-gap", "research", "1", expected_status="proposed",
+        new_status="sandboxed", actor_id="sandbox", evidence_digest=DIGEST_A,
+    )
+    registry.close()
+
+    with sqlite3.connect(path) as db:
+        row = db.execute(
+            "SELECT agent_id,skill_name,version,transition,status,evidence_digest,"
+            "actor_id,previous_digest FROM skill_qualification_events WHERE sequence=2"
+        ).fetchone()
+        agent_id, skill_name, version, transition, status, evidence, actor, previous = row
+        payload = {
+            "agent_id": agent_id,
+            "skill_name": skill_name,
+            "version": version,
+            "revision": 9,
+            "transition": transition,
+            "status": status,
+            "evidence_digest": evidence,
+            "actor_id": actor,
+            "previous_digest": previous,
+        }
+        digest = hashlib.sha256(
+            json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        ).hexdigest()
+        db.execute(
+            "UPDATE skill_qualification_events SET revision=9,event_digest=? WHERE sequence=2",
+            (digest,),
+        )
+        db.execute(
+            "UPDATE skill_qualifications SET revision=9 WHERE agent_id=? AND skill_name=? AND version=?",
+            ("agent-gap", "research", "1"),
+        )
+
+    with pytest.raises(RuntimeError, match="skill_qualification_audit_chain_invalid"):
+        SkillQualificationRegistry(sqlite_path=path)
