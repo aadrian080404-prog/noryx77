@@ -2,17 +2,8 @@ from dataclasses import dataclass
 
 import pytest
 
+from core.contracts import VerificationResult
 from gateway.runtime_adapter import RuntimeAdapter
-
-
-@dataclass
-class Verification:
-    valid: bool = True
-    stage: str = "runtime_result"
-    reason: str = "output_present"
-
-    def is_well_formed(self):
-        return isinstance(self.valid, bool) and isinstance(self.stage, str) and bool(self.stage)
 
 
 class FakeRuntime:
@@ -32,7 +23,7 @@ class FakeRuntime:
             "task_id": task.task_id,
             "execution_id": task.execution_id,
             "result": "verified response",
-            "verification": Verification(),
+            "verification": VerificationResult(True, "runtime_result", "output_present"),
         }
         return self.transform(result) if self.transform else result
 
@@ -54,9 +45,9 @@ def test_browser_adapter_binds_result_to_task_and_execution():
     [
         (lambda r: {**r, "task_id": "forged-task"}, "runtime_task_identity_mismatch"),
         (lambda r: {**r, "execution_id": "forged-execution"}, "runtime_execution_identity_mismatch"),
-        (lambda r: {**r, "verification": Verification(stage="agent_result")}, "runtime_result_unverified"),
-        (lambda r: {**r, "verification": Verification(valid=False)}, "runtime_result_unverified"),
-        (lambda r: {**r, "verification": Verification(valid="yes")}, "runtime_result_unverified"),
+        (lambda r: {**r, "verification": VerificationResult(True, "agent_result", "wrong_stage")}, "runtime_result_unverified"),
+        (lambda r: {**r, "verification": VerificationResult(False, "runtime_result", "invalid")}, "runtime_result_unverified"),
+        (lambda r: {**r, "verification": VerificationResult("yes", "runtime_result", "invalid")}, "runtime_result_unverified"),
     ],
 )
 def test_browser_adapter_rejects_identity_or_verification_mismatch(transform, reason):
@@ -70,3 +61,44 @@ def test_browser_adapter_rejects_invalid_execution_id(execution_id):
     adapter = RuntimeAdapter(FakeRuntime())
     with pytest.raises(ValueError, match="invalid_execution_id"):
         adapter.execute(client_id="client-1", text="hello", execution_id=execution_id)
+
+
+
+def test_browser_adapter_rejects_derived_verification_result():
+    class ForgedVerification(VerificationResult):
+        def is_well_formed(self):
+            return True
+
+    adapter = RuntimeAdapter(FakeRuntime(
+        lambda result: {
+            **result,
+            "verification": ForgedVerification(True, "runtime_result", "forged"),
+        }
+    ))
+    with pytest.raises(PermissionError, match="runtime_result_unverified"):
+        adapter.execute(client_id="client-1", text="hello", execution_id="exec-3")
+
+
+def test_browser_adapter_rejects_derived_result_mapping():
+    class ForgedDict(dict):
+        pass
+
+    adapter = RuntimeAdapter(FakeRuntime(lambda result: ForgedDict(result)))
+    with pytest.raises(RuntimeError, match="runtime_result_malformed"):
+        adapter.execute(client_id="client-1", text="hello", execution_id="exec-4")
+
+
+@pytest.mark.parametrize("value", [True, 1, "client-1"])
+def test_browser_adapter_rejects_noncanonical_client_id(value):
+    class DerivedString(str):
+        pass
+
+    adapter = RuntimeAdapter(FakeRuntime())
+    with pytest.raises(PermissionError, match="client_identity_required"):
+        adapter.execute(client_id=DerivedString("client-1"), text="hello", execution_id="exec-5")
+
+
+def test_browser_adapter_rejects_invalid_unicode_input():
+    adapter = RuntimeAdapter(FakeRuntime())
+    with pytest.raises(ValueError, match="browser_input_invalid_unicode"):
+        adapter.execute(client_id="client-1", text="\\ud800", execution_id="exec-6")
