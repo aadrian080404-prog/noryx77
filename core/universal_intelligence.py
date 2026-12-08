@@ -23,6 +23,24 @@ from .contracts import TaskSpec, VerificationResult
 from .canonical_digest import canonical_sha256
 
 
+def _canonical_task(task: object, *, text_input: bool = False) -> bool:
+    """Reject derived contracts and hostile scalar fields before UIF access."""
+    if type(task) is not TaskSpec:
+        return False
+    if any(
+        type(getattr(task, field_name)) is not str
+        for field_name in ("task_id", "task_type", "objective", "risk_class", "execution_id")
+    ):
+        return False
+    if type(task.verification_requirements) is not tuple or any(
+        type(item) is not str for item in task.verification_requirements
+    ):
+        return False
+    if text_input and task.input is not None and type(task.input) is not str:
+        return False
+    return TaskSpec.is_well_formed(task)
+
+
 @dataclass(frozen=True)
 class Evidence:
     evidence_id: str
@@ -135,7 +153,7 @@ class UniversalIntelligenceFabric:
         """Select a bounded cognitive route; this changes cognition, never authority."""
         # A TaskSpec subclass can override validation or field access. Routing
         # consumes untrusted task data, so only the canonical contract is admitted.
-        if type(task) is not TaskSpec or not TaskSpec.is_well_formed(task):
+        if not _canonical_task(task, text_input=True):
             raise ValueError("invalid_task")
         objective = task.objective.lower()
         task_input = (task.input or "").lower()
@@ -166,7 +184,7 @@ class UniversalIntelligenceFabric:
         return SpecialistRoute(domain, strategy, budget, f"deterministic objective/context/risk routing; domain_score={best_score}")
 
     def assess(self, task: TaskSpec, assessments: tuple[DomainAssessment, ...], *, budget: str = "standard") -> FabricResult:
-        if type(task) is not TaskSpec or not task.is_well_formed():
+        if not _canonical_task(task):
             return self._rejected("", "invalid_task")
         if type(assessments) is not tuple or not assessments:
             return self._rejected(task.task_id, "no_domain_assessments")
