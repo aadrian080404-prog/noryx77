@@ -199,3 +199,29 @@ def test_domain_assessment_rejects_derived_evidence_and_noncanonical_collections
     assert not DomainAssessment(
         "science", "bounded", list(evidence()), 0.9, 0.1,
     ).is_well_formed()
+
+
+def test_fabric_rejects_derived_assessment_even_when_override_claims_valid():
+    class ForgedAssessment(DomainAssessment):
+        def is_well_formed(self):
+            return True
+
+    result = UniversalIntelligenceFabric().assess(
+        task(),
+        (ForgedAssessment("science", "forged", (), 0.9, 0.1),),
+    )
+    assert not result.commit_eligible
+    assert result.verification.reason == "malformed_domain_assessment"
+
+
+def test_fabric_rejects_noncanonical_budget_type():
+    class HostileString(str):
+        def __eq__(self, other):
+            raise AssertionError("untrusted_budget_comparison")
+
+    result = UniversalIntelligenceFabric().assess(
+        task(), (DomainAssessment("science", "bounded", evidence(), 0.9, 0.1),),
+        budget=HostileString("specialist"),
+    )
+    assert not result.commit_eligible
+    assert result.verification.reason == "invalid_cognitive_budget"
