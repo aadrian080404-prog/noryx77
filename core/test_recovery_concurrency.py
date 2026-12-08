@@ -183,3 +183,30 @@ class RecoveryConfigurationBoundaryTests(unittest.TestCase):
             with self.subTest(value=value):
                 with self.assertRaisesRegex(ValueError, "invalid_recovery_concurrency_bound"):
                     RecoveryController(max_concurrent_operations=value)
+
+
+class RecoveryDurableAdmissionTests(unittest.TestCase):
+    def test_sqlite_backed_controller_rejects_process_local_concurrent_admission(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            recovery = RecoveryController(
+                max_concurrent_operations=2,
+                sqlite_path=str(Path(directory) / "recovery.sqlite3"),
+            )
+            executed = []
+            try:
+                with self.assertRaisesRegex(
+                    PermissionError,
+                    "durable_concurrent_admission_unavailable",
+                ):
+                    recovery.run_concurrent_if_normal(
+                        lambda: executed.append("must-not-run"),
+                        expected_epoch=0,
+                    )
+                self.assertEqual(executed, [])
+                self.assertEqual(recovery.active_operations, 0)
+                self.assertEqual(recovery.snapshot(), (RecoveryState.NORMAL, 0))
+            finally:
+                recovery.close()
