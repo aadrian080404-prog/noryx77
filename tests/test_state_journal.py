@@ -460,3 +460,30 @@ def test_two_state_journal_instances_serialize_concurrent_sequence_commits(tmp_p
     assert next(iter(recovered.values())).sequence == 1
     first_journal.close()
     second_journal.close()
+
+
+def test_append_fails_closed_when_existing_journal_is_tampered(tmp_path):
+    path = str(tmp_path / "tampered-before-append.db")
+    journal = StateJournal(path)
+    store = StateStore(journal=journal)
+    store.commit(
+        make_state(), execution_id="existing-exec", task_id="existing-task",
+        verification_valid=True, verification_stage="runtime_result",
+        principal_id="principal-existing", principal_key_fingerprint="a" * 64,
+    )
+    journal._db.execute(
+        "UPDATE state_commits SET state_json=? WHERE execution_id=?",
+        ('{"goal":"tampered-before-next-append"}', "existing-exec"),
+    )
+
+    with pytest.raises(RuntimeError, match="state_journal_integrity_failure"):
+        store.commit(
+            make_state(), execution_id="new-exec", task_id="new-task",
+            verification_valid=True, verification_stage="runtime_result",
+            principal_id="principal-new", principal_key_fingerprint="b" * 64,
+        )
+
+    assert store.version == 1
+    assert len(store) == 1
+    assert journal._db.execute("SELECT COUNT(*) FROM state_commits").fetchone()[0] == 1
+    journal.close()
