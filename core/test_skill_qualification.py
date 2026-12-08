@@ -333,3 +333,23 @@ def test_sqlite_audit_chain_rejects_noncontiguous_sequence(tmp_path):
         )
     with pytest.raises(RuntimeError, match="skill_qualification_audit_chain_invalid"):
         SkillQualificationRegistry(sqlite_path=path)
+
+
+def test_skill_qualification_proposal_rolls_back_on_base_exception(tmp_path, monkeypatch):
+    registry = SkillQualificationRegistry(
+        sqlite_path=str(tmp_path / "qualification-base-exception.sqlite"),
+    )
+    def interrupt(*_args):
+        raise KeyboardInterrupt()
+    monkeypatch.setattr(registry, "_append_audit_event", interrupt)
+
+    with pytest.raises(KeyboardInterrupt):
+        registry.propose("agent-base", "research", "1", proposer_id="owner")
+
+    assert registry._db.in_transaction is False
+    assert registry._db.execute(
+        "SELECT COUNT(*) FROM skill_qualifications WHERE agent_id=?",
+        ("agent-base",),
+    ).fetchone()[0] == 0
+    assert registry.get("agent-base", "research", "1") is None
+    registry.close()
