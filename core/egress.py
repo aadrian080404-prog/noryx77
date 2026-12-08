@@ -119,6 +119,11 @@ class EgressPolicy:
         # more than one would silently normalize malformed names such as
         # "example.com.." into an allowed host.
         value = host[:-1] if host.endswith(".") else host
+        # Scoped IPv6 literals bind the destination to a local interface and
+        # are not stable network identities. They are never valid allow-list
+        # keys for this policy boundary.
+        if "%" in value:
+            raise ValueError("invalid_host")
         if (
             not value or value.endswith(".")
             or value != value.strip()
