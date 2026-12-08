@@ -274,3 +274,14 @@ def test_vote_journal_rolls_back_submission_on_base_exception(tmp_path, monkeypa
         "SELECT COUNT(*) FROM federation_votes WHERE epoch=12"
     ).fetchone()[0] == 0
     journal.close()
+
+
+
+def test_federation_vote_journal_rejects_malformed_unicode_database_path():
+    with pytest.raises(ValueError, match="durable_federation_vote_path_invalid_unicode"):
+        FederationVoteJournal("bad-" + chr(0xD800) + ".sqlite")
+
+
+def test_federation_vote_journal_rejects_oversized_database_path():
+    with pytest.raises(ValueError, match="durable_federation_vote_path_invalid"):
+        FederationVoteJournal("x" * 4097)
