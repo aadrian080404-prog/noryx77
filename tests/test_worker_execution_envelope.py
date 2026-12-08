@@ -31,6 +31,11 @@ def envelope(**overrides):
     return WorkerExecutionEnvelope(**values)
 
 
+def parent_task():
+    return TaskSpec("root-task-1", "research", "find evidence", {"q": "x"},
+                    risk_class="normal", execution_id="exec-1")
+
+
 def runtime_pair():
     task = TaskSpec("step-1", "research", "find evidence", {"q": "x"},
                     risk_class="normal", execution_id="exec-1")
@@ -765,7 +770,7 @@ def test_complete_runtime_bindings_require_every_authority_and_evidence_referenc
     )
 
     item.validate_complete_runtime_bindings(
-        task, action, principal_id="principal-1",
+        task, action, principal_id="principal-1", parent_task=parent_task(),
         context_snapshot=context,
         capability_metadata=CapabilityMetadata("search", "1.0.0", "pure", "normal"),
         identity=identity, identity_registry=identity_registry,
@@ -929,6 +934,7 @@ def test_canonical_worker_envelope_mode_validates_all_authorities_before_and_aft
     bindings = {
         "principal_id": principal.agent_id,
         "principal_registry": principal_registry,
+        "parent_task": parent_task(),
         "context_snapshot": context,
         "capability_metadata": CapabilityMetadata("search", "1.0.0", "pure", "normal"),
         "specialist_route": route,
@@ -1121,4 +1127,103 @@ def test_principal_proof_result_is_not_coerced_into_worker_agent_identity():
     )
     assert result.result is None
     assert result.verification.reason == "worker_authenticated_principal_invalid"
+    assert calls == []
+
+
+
+def test_complete_runtime_bindings_reject_parent_task_identity_drift():
+    task, action = runtime_pair()
+    wrong_parent = TaskSpec(
+        "different-root", "research", "find evidence", {"q": "x"},
+        execution_id="exec-1",
+    )
+    from core.context import ContextSnapshot
+    from core.evidence_digest import action_spec_digest, context_snapshot_digest
+    from core.identity import AgentIdentityAuthority, IdentityRegistry
+    from core.skill_qualification import SkillQualificationRegistry
+    from core.tools import CapabilityMetadata
+    from core.universal_intelligence import SpecialistRoute
+
+    context = ContextSnapshot("root-task-1", {"objective": "find evidence"}, ("root-task-1",), 1)
+    route = SpecialistRoute("scientific_research", "eurelian", "specialist", "test route")
+    identity, _ = AgentIdentityAuthority.generate("agent-1")
+    registry = IdentityRegistry()
+    registry.register(identity)
+    qualifications, qualification = make_approved_qualification_registry()
+    item = envelope(
+        uif_route_id=route.route_id,
+        interaction_context_digest=context_snapshot_digest(context),
+        action_spec_digest=action_spec_digest(action),
+    )
+    with pytest.raises(ValueError, match="worker_parent_task_binding_mismatch"):
+        item.validate_complete_runtime_bindings(
+            task, action, principal_id="principal-1", parent_task=wrong_parent,
+            context_snapshot=context,
+            capability_metadata=CapabilityMetadata("search", "1.0.0", "pure", "normal"),
+            identity=identity, identity_registry=registry,
+            recovery_epoch=3, specialist_route=route,
+            qualification_snapshot=qualification,
+            qualification_registry=qualifications,
+        )
+
+
+def test_strict_worker_adapter_rejects_missing_parent_task_before_dispatch():
+    from core.context import ContextSnapshot
+    from core.evidence_digest import action_spec_digest, context_snapshot_digest
+    from core.identity import AgentIdentity, IdentityRegistry
+    from core.tools import CapabilityMetadata
+    from core.universal_intelligence import SpecialistRoute
+    from core.worker_execution import CanonicalWorkerAdapter
+    from core.recovery import RecoveryController
+
+    task, action = runtime_pair()
+    principal = AgentIdentity("principal-1", b"\\x0a" * 32)
+    worker = AgentIdentity("agent-1", b"\\x0b" * 32)
+    principals, workers = IdentityRegistry(), IdentityRegistry()
+    principals.register(principal)
+    workers.register(worker)
+    qualifications, qualification = make_approved_qualification_registry()
+    route = SpecialistRoute("scientific_research", "eurelian", "specialist", "test route")
+    context = ContextSnapshot("root-task-1", {"objective": "find evidence"}, ("root-task-1",), 1)
+    item = envelope(
+        uif_route_id=route.route_id,
+        recovery_epoch=0,
+        interaction_context_digest=context_snapshot_digest(context),
+        action_spec_digest=action_spec_digest(action),
+    )
+    calls = []
+
+    class Gate:
+        def authorize_and_execute(self, action, callback, **kwargs):
+            calls.append("dispatch")
+            return type("Decision", (), {"allowed": True, "verification": VerificationResult(True, "action_gate", "ok")})(), callback()
+
+    class Agent:
+        agent_id = "agent-1"
+        identity = worker
+        def run(self, task):
+            calls.append("agent")
+            return AgentResult(self.agent_id, task.task_id, "completed", "ok", VerificationResult(True, "agent_result", "ok"), task.execution_id)
+
+    bindings = {
+        "principal_id": principal.agent_id,
+        "principal_registry": principals,
+        "context_snapshot": context,
+        "capability_metadata": CapabilityMetadata("search", "1.0.0", "pure", "normal"),
+        "identity": worker,
+        "identity_registry": workers,
+        "recovery_epoch": 0,
+        "specialist_route": route,
+        "qualification_snapshot": qualification,
+        "qualification_registry": qualifications,
+    }
+    result = CanonicalWorkerAdapter(
+        Gate(), identity_registry=workers, recovery=RecoveryController(),
+    ).execute(
+        Agent(), task, action, calls_used=0, execution_id="exec-1",
+        authenticated_principal=principal, execution_envelope=item,
+        envelope_bindings=bindings,
+    )
+    assert result.result is None
+    assert result.verification.reason == "worker_parent_task_binding_mismatch"
     assert calls == []
