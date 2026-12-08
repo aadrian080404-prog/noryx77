@@ -38,10 +38,14 @@ class KeyLifecycle:
     """Fail-closed lifecycle metadata with optional durable SQLite backing."""
 
     def __init__(self, *, sqlite_path: str | None = None) -> None:
-        if sqlite_path is not None and (
-            type(sqlite_path) is not str or not sqlite_path.strip() or sqlite_path == ":memory:"
-        ):
-            raise ValueError("durable_key_lifecycle_path_required")
+        if sqlite_path is not None:
+            if type(sqlite_path) is not str or not sqlite_path.strip() or sqlite_path == ":memory:":
+                raise ValueError("durable_key_lifecycle_path_required")
+            try:
+                if len(sqlite_path.encode("utf-8")) > 4096:
+                    raise ValueError("durable_key_lifecycle_path_invalid")
+            except UnicodeEncodeError:
+                raise ValueError("durable_key_lifecycle_path_invalid_unicode") from None
         self._records: dict[str, KeyRecord] = {}
         self._history: dict[tuple[str, int], KeyRecord] = {}
         self._lock = RLock()
