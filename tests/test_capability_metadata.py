@@ -195,3 +195,108 @@ def test_strict_tool_executor_rejects_unknown_effect_class_before_handler_dispat
     assert output is None
     assert check.reason == "explicit_capability_effect_class_required"
     assert called == []
+
+
+
+def test_unknown_effect_class_fails_closed_without_provider_ledger():
+    from core.actions import ActionGate
+    from core.contracts import ActionSpec, VerificationResult
+    from core.limits import RuntimeLimits
+    from core.security import SecurityBoundary
+    from core.tools import ToolExecutor
+
+    class AllowPolicy:
+        def evaluate(self, action):
+            return {"allowed": True, "reason": "test_authorized"}
+        def allows(self, action):
+            return True
+
+    class Verifier:
+        def verify_output(self, output, *, stage):
+            return VerificationResult(True, stage, "verified")
+
+    policy = AllowPolicy()
+    verifier = Verifier()
+    gate = ActionGate(policy, SecurityBoundary(policy, verifier), RuntimeLimits())
+    tools = ToolExecutor(gate, verifier)
+    called = []
+    tools.capabilities.register(
+        "legacy-unknown", lambda *_: called.append(True) or "unsafe-direct-call",
+    )
+
+    output, check = tools.execute(
+        ActionSpec(
+            action_id="unknown-effect-1", action_type="legacy-unknown",
+            target="external:target", parameters={}, execution_id="unknown-execution-1",
+        ),
+        execution_id="unknown-execution-1",
+    )
+
+    assert output is None
+    assert check.reason == "provider_operation_ledger_required"
+    assert called == []
+
+
+def test_unknown_effect_class_requires_identity_and_uses_provider_ledger(tmp_path):
+    from core.actions import ActionGate
+    from core.contracts import ActionSpec, VerificationResult
+    from core.identity import AgentIdentityAuthority
+    from core.limits import RuntimeLimits
+    from core.provider_operation_ledger import ProviderOperationLedger
+    from core.provider_resilience import ResilientProviderExecutor
+    from core.provider_router import Provider
+    from core.security import SecurityBoundary
+    from core.tools import ToolExecutor, provider_operation_id
+
+    class AllowPolicy:
+        def evaluate(self, action):
+            return {"allowed": True, "reason": "test_authorized"}
+        def allows(self, action):
+            return True
+
+    class Verifier:
+        def verify_output(self, output, *, stage):
+            return VerificationResult(True, stage, "verified")
+
+    policy = AllowPolicy()
+    verifier = Verifier()
+    gate = ActionGate(policy, SecurityBoundary(policy, verifier), RuntimeLimits())
+    ledger = ProviderOperationLedger(str(tmp_path / "unknown-effect.sqlite"))
+    provider = ResilientProviderExecutor(operation_ledger=ledger)
+    calls = []
+    provider.register(Provider(
+        "legacy-provider", frozenset({"legacy"}),
+        lambda request: calls.append(request) or {"accepted": True},
+        supports_idempotency_key=True,
+    ))
+    tools = ToolExecutor(gate, verifier, provider_executor=provider)
+    tools.capabilities.register(
+        "legacy", lambda *_: pytest.fail("unknown-effect raw handler must not execute"),
+    )
+    identity, _ = AgentIdentityAuthority.generate("principal-unknown")
+    action = ActionSpec(
+        action_id="legacy-action-1", action_type="legacy",
+        target="external:legacy", parameters={"value": 7},
+        execution_id="legacy-execution-1",
+    )
+
+    denied_output, denied_check = tools.execute(action, execution_id="legacy-execution-1")
+    assert denied_output is None
+    assert denied_check.reason == "authenticated_provider_principal_required"
+    assert calls == []
+
+    output, check = tools.execute(
+        action, execution_id="legacy-execution-1", principal=identity,
+    )
+    assert check.valid is True
+    assert output == {"accepted": True}
+    operation_id = provider_operation_id("legacy-execution-1", "legacy-action-1")
+    record = ledger.get(operation_id)
+    assert record is not None
+    assert record.status == "succeeded"
+    assert record.principal_id == identity.agent_id
+    assert calls == [{
+        "payload": {"value": 7},
+        "operation_id": operation_id,
+    }]
+    ledger.close()
