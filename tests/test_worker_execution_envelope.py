@@ -1246,13 +1246,13 @@ def test_task_spec_rejects_derived_text_and_mapping_contracts():
     )
     assert not task.is_well_formed()
     task = TaskSpec(
-        "task-1", "research", "objective", HostileMapping(),
-        execution_id="exec-1",
+        "task-1", "research", "objective", {},
+        constraints=HostileMapping(), execution_id="exec-1",
     )
     assert not task.is_well_formed()
     task = TaskSpec(
-        "task-1", "research", "objective", {HostileText("key"): "value"},
-        execution_id="exec-1",
+        "task-1", "research", "objective", {},
+        constraints={HostileText("key"): "value"}, execution_id="exec-1",
     )
     assert not task.is_well_formed()
 
