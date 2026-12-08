@@ -399,3 +399,16 @@ def test_skill_qualification_audit_rejects_revision_gap_with_rehashed_event(tmp_
 
     with pytest.raises(RuntimeError, match="skill_qualification_audit_chain_invalid"):
         SkillQualificationRegistry(sqlite_path=path)
+
+
+
+@pytest.mark.parametrize(
+    "path, message",
+    [
+        ("bad-" + chr(0xD800) + ".sqlite", "durable_skill_qualification_path_invalid_unicode"),
+        ("x" * 4097, "durable_skill_qualification_path_invalid"),
+    ],
+)
+def test_skill_qualification_registry_rejects_malformed_or_oversized_paths(path, message):
+    with pytest.raises(ValueError, match=message):
+        SkillQualificationRegistry(sqlite_path=path)
