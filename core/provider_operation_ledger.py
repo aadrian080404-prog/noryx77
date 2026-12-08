@@ -468,6 +468,9 @@ class ProviderOperationLedger:
                 record.status, record.provider, record.receipt_digest, record.reconciler_id
             ):
                 raise RuntimeError("provider_operation_event_state_mismatch")
+            dispatch_events = sum(event["status"] == "dispatched" for event in events)
+            if dispatch_events != record.attempt_count:
+                raise RuntimeError("provider_operation_attempt_history_mismatch")
             return record
 
     def close(self) -> None:
