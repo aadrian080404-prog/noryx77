@@ -42,10 +42,11 @@ class KeyLifecycle:
             if type(sqlite_path) is not str or not sqlite_path.strip() or sqlite_path == ":memory:":
                 raise ValueError("durable_key_lifecycle_path_required")
             try:
-                if len(sqlite_path.encode("utf-8")) > 4096:
-                    raise ValueError("durable_key_lifecycle_path_invalid")
+                path_length = len(sqlite_path.encode("utf-8"))
             except UnicodeEncodeError:
                 raise ValueError("durable_key_lifecycle_path_invalid_unicode") from None
+            if path_length > 4096:
+                raise ValueError("durable_key_lifecycle_path_invalid")
         self._records: dict[str, KeyRecord] = {}
         self._history: dict[tuple[str, int], KeyRecord] = {}
         self._lock = RLock()
