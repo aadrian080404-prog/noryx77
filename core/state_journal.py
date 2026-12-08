@@ -234,6 +234,10 @@ class StateJournal:
             # Lock before reading constraints to prevent cross-process check/insert races.
             self._db.execute("BEGIN IMMEDIATE")
             try:
+                # Refuse to append onto a journal whose existing records are
+                # malformed, tampered, or non-contiguous. This check runs under
+                # the same SQLite write transaction as the append.
+                self.recover()
                 if self._db.execute(
                     "SELECT 1 FROM state_commits WHERE execution_id=?", (commit.execution_id,)
                 ).fetchone():
