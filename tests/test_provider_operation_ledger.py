@@ -487,3 +487,18 @@ def test_provider_ledger_get_checks_event_tail_against_current_operation(tmp_pat
     with pytest.raises(RuntimeError, match="provider_operation_event_state_mismatch"):
         ledger.get("tail-mismatch")
     ledger.close()
+
+
+def test_provider_ledger_refuses_operation_row_without_event_chain(tmp_path):
+    ledger = ProviderOperationLedger(str(tmp_path / "missing-event-chain.sqlite"))
+    ledger.prepare(
+        "missing-event-chain", principal_id="principal", capability="payment",
+        logical_target="merchant:1", payload={"amount": 1},
+    )
+    ledger._db.execute(
+        "DELETE FROM provider_operation_events WHERE operation_id=?",
+        ("missing-event-chain",),
+    )
+    with pytest.raises(RuntimeError, match="provider_operation_event_chain_missing"):
+        ledger.get("missing-event-chain")
+    ledger.close()
