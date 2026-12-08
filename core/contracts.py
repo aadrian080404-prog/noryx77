@@ -98,10 +98,18 @@ class AgentResult:
                 max_bytes is None or encoded_length <= max_bytes
             )
 
+        def valid_optional_execution_id(value: object) -> bool:
+            if type(value) is not str:
+                return False
+            try:
+                return len(value.encode("utf-8")) <= 256
+            except UnicodeEncodeError:
+                return False
+
         return (
             valid_text(self.agent_id)
             and valid_text(self.task_id)
             and valid_text(self.status)
             and verification_well_formed
-            and valid_text(self.execution_id, max_bytes=256)
+            and valid_optional_execution_id(self.execution_id)
         )
