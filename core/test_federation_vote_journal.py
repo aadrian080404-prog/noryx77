@@ -262,7 +262,8 @@ def test_vote_journal_rolls_back_submission_on_base_exception(tmp_path, monkeypa
 
     with pytest.raises(KeyboardInterrupt):
         journal.submit(
-            make_quorum(), make_votes(), proposal_digest=DIGEST, epoch=12,
+            make_quorum(), (make_vote("node-a"), make_vote("node-b")),
+            proposal_digest=DIGEST, epoch=12,
         )
 
     assert journal._db.in_transaction is False
