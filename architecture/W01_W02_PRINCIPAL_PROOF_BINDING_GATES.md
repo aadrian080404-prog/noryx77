@@ -124,9 +124,11 @@ The source was re-read at this checkpoint. The following boundary is still inten
 2. `NoryxGateway.create_session()` still issues the HMAC session from bootstrap authentication and a client-supplied label. The signed claim is explicitly `identity_kind=untrusted_client_label`; it contains no authenticated principal.
 3. `RuntimeAdapter.execute()` passes `session_client_id` into HYPERSYNTH. This binds the label to the request but does not authenticate a principal.
 4. `HypersynthRuntime.run()` accepts `authenticated_principal` only when it is an exact trusted `AgentIdentity`. An `AuthenticatedPrincipal` from Ed25519 verification is a distinct type and must not be coerced or substituted for the worker identity.
-5. `WorkerExecutionEnvelope` remains a data contract and is not yet mandatory in the gateway-to-HYPERSYNTH per-step dispatch path.
+5. `WorkerExecutionEnvelope` is constructed and validated in HYPERSYNTH's opt-in strict per-step path. The adapter requires the complete authority set before dispatch and revalidates principal trust, worker identity, recovery epoch, capability metadata, UIF route and qualification after execution. It is not mandatory in the ordinary gateway path because the Ed25519 principal proof is not yet bound to the server-owned session/runtime context.
 
-Therefore W01/W02 are **partially implemented, not end-to-end integrated**. The next safe code batch must add a server-owned proof/session binding and a non-client-constructible runtime context, with HTTP-level no-dispatch tests for absent, forged, replayed, expired, revoked and mismatched proof contexts. Only after that context is propagated may the runtime build a mandatory envelope from the real authorities. Do not silently elevate `client_id`, accept caller-created principal objects, or merge principal and agent identities.
+6. The strict envelope now binds both the root task identity and the child step identity. `parent_task` is supplied by HYPERSYNTH itself, and the adapter rejects a missing, substituted or mismatched parent task before ActionGate/ToolExecutor dispatch. The child task must still match `step_id`, and both tasks must share the envelope's execution identity.
+
+Therefore W01/W02 are **partially implemented, not end-to-end integrated**. The next safe code batch must add a server-owned proof/session binding and a non-client-constructible runtime context, with HTTP-level no-dispatch tests for absent, forged, replayed, expired, revoked and mismatched proof contexts. Only after that context is propagated may the strict envelope become mandatory in the gateway execution path. Do not silently elevate `client_id`, accept caller-created principal objects, or merge principal and agent identities.
 
 ### Concurrent segment status refresh
 
@@ -141,3 +143,12 @@ Therefore W01/W02 are **partially implemented, not end-to-end integrated**. The 
 - W11: fixed-epoch quorum and vote-journal integrity are hardened; membership reconfiguration and distributed consensus remain open.
 
 CI success is evidence for this exact source revision only; it is not a production-readiness or distributed-systems guarantee.
+
+
+### W02 root-task / step-task binding hardening
+
+- Strict envelope validation now receives the server-owned root `TaskSpec` separately from the child step `TaskSpec`.
+- The root task must be the exact canonical `TaskSpec`, well formed, and match the envelope's `task_id` and `execution_id`.
+- The child task continues to match `step_id`, and the action remains bound to the child task and stable provider operation identity.
+- HYPERSYNTH supplies the parent task from its own routed execution context; the worker adapter fails closed when the binding is absent or mismatched, before invoking the gate or worker.
+- This does not authenticate the gateway caller. The Ed25519 proof-to-session propagation gap remains open, and strict envelope mode remains opt-in until that trust chain is complete.
