@@ -502,3 +502,20 @@ def test_provider_ledger_refuses_operation_row_without_event_chain(tmp_path):
     with pytest.raises(RuntimeError, match="provider_operation_event_chain_missing"):
         ledger.get("missing-event-chain")
     ledger.close()
+
+
+def test_provider_ledger_attempt_count_must_match_dispatch_event_history(tmp_path):
+    ledger = ProviderOperationLedger(str(tmp_path / "attempt-history.sqlite"))
+    ledger.prepare(
+        "attempt-history", principal_id="principal", capability="payment",
+        logical_target="merchant:attempt-history", payload={"amount": 9},
+    )
+    ledger.begin_attempt("attempt-history", "primary")
+    ledger.finish("attempt-history", "indeterminate", provider="primary")
+    ledger._db.execute(
+        "UPDATE provider_operations SET attempt_count=2 WHERE operation_id=?",
+        ("attempt-history",),
+    )
+    with pytest.raises(RuntimeError, match="provider_operation_attempt_history_mismatch"):
+        ledger.get("attempt-history")
+    ledger.close()
