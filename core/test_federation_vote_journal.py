@@ -252,3 +252,24 @@ def test_vote_journal_rejects_string_subclass_path():
 
     with pytest.raises(ValueError, match="durable_federation_vote_path_required"):
         FederationVoteJournal(DerivedPath("/tmp/derived-votes.sqlite"))
+
+
+def test_vote_journal_rolls_back_submission_on_base_exception(tmp_path, monkeypatch):
+    journal = FederationVoteJournal(str(tmp_path / "vote-base-exception.sqlite"))
+    def interrupt(*_args, **_kwargs):
+        raise KeyboardInterrupt()
+    monkeypatch.setattr(journal, "_load", interrupt)
+
+    with pytest.raises(KeyboardInterrupt):
+        journal.submit(
+            make_quorum(), make_votes(), proposal_digest=DIGEST, epoch=12,
+        )
+
+    assert journal._db.in_transaction is False
+    assert journal._db.execute(
+        "SELECT COUNT(*) FROM federation_epoch_memberships WHERE epoch=12"
+    ).fetchone()[0] == 0
+    assert journal._db.execute(
+        "SELECT COUNT(*) FROM federation_votes WHERE epoch=12"
+    ).fetchone()[0] == 0
+    journal.close()
