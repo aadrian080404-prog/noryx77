@@ -341,3 +341,12 @@ def test_sqlite_egress_allow_rolls_back_on_base_exception(tmp_path):
     assert real_db.execute("SELECT COUNT(*) FROM egress_rules").fetchone()[0] == 0
     policy._db = real_db
     policy.close()
+
+
+@pytest.mark.parametrize("host", ["fe80::1%eth0", "fe80::1%1", "2001:db8::1%interface"])
+def test_scoped_ipv6_host_is_rejected_without_policy_mutation(tmp_path, host):
+    policy = EgressPolicy(sqlite_path=str(tmp_path / "scoped-ipv6.sqlite3"))
+    with pytest.raises(ValueError, match="invalid_host"):
+        policy.allow("browser", host, 443)
+    assert policy.rules == ()
+    policy.close()
