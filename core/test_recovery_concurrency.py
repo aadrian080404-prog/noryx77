@@ -272,3 +272,28 @@ class RecoveryCrossControllerFenceTests(unittest.TestCase):
             callback()
         except Exception as exc:
             errors.append(exc)
+
+
+class RecoveryEpochInputValidationTests(unittest.TestCase):
+    def test_epoch_guard_rejects_bool_float_negative_and_integer_subclass(self):
+        class ExtendedInt(int):
+            pass
+
+        recovery = RecoveryController()
+        executed = []
+        for value in (True, 1.0, -1, ExtendedInt(0)):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, "invalid_recovery_epoch"):
+                    recovery.run_if_normal(
+                        lambda: executed.append("must-not-run"),
+                        expected_epoch=value,
+                    )
+                with self.assertRaisesRegex(ValueError, "invalid_recovery_epoch"):
+                    recovery.run_concurrent_if_normal(
+                        lambda: executed.append("must-not-run"),
+                        expected_epoch=value,
+                    )
+        self.assertEqual(executed, [])
+        self.assertEqual(recovery.active_operations, 0)
+        self.assertEqual(recovery.snapshot(), (RecoveryState.NORMAL, 0))
+        recovery.close()
