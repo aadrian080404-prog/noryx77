@@ -72,6 +72,34 @@ Status: design/acceptance contract. This document does not claim that principal 
 | W11 Federation | Vote-journal integrity and fixed-epoch quorum | Authenticated membership, reconfiguration protocol, replicated consensus |
 | W12 Financial finality | Operation/settlement evidence | Reconciled provider receipts and durable double-entry finality |
 
+## Latest verified implementation checkpoint — 2026-12-08
+
+Checkpoint commit: `99cc79c454b5160551d399cbb8ab47f53828cbbb`.
+
+The following are implemented in code and covered by tests in the branch history; they must not be interpreted as completion of their larger workstreams:
+
+- W01: Ed25519 challenge/key registry primitives, one-time challenge consumption, persisted challenge metadata integrity, malformed persisted-row rejection, expiry checked after acquiring key authority, and rollback on `BaseException` in the key-authority transaction.
+- W02: canonical worker adapter and envelope data contract, strict identity/type/Unicode checks, and stable provider-operation identity binding. The envelope is still not mandatory end-to-end in the HYPERSYNTH gateway path.
+- W03: canonical StateJournal serialization, duplicate-key/non-finite JSON rejection, append-time recovery/integrity validation, encrypted operational memory configuration, and tests for tamper/restart behavior. Cross-store atomic commit and external key custody remain open.
+- W04: recovery epoch/state fencing and rollback-safe persistence. SQLite-backed concurrent admission is deliberately rejected until distributed lease/fencing semantics exist; this is a safe limitation, not distributed concurrency.
+- W05/W12: provider operation ledger, stable operation IDs, event-history/attempt-count consistency checks, dispatch uncertainty handling, and rollback on interruption. Provider-side receipt reconciliation, settlement, and double-entry finality remain open.
+- W06: `completed_uncommitted` and commit blocking when independent verification is absent. The independent-verifier callback remains an integration seam, not a production semantic proof engine wired through the composition root.
+- W07: FINCH/EventGraph input and mutation integrity hardening. Independent holdout provenance and validated calibration evidence remain open.
+- W08: egress request/lease validation and rollback-safe SQLite updates. OS firewall, DNS/IP pinning, redirect/socket enforcement, and radio control are not implemented by this module.
+- W09: local key lifecycle state/audit-chain validation and interruption-safe transactions. External KMS/HSM custody, authority rotation, and recovery remain open.
+- W10: qualification snapshots and audit-chain sequence integrity. Signed independent reviewer attestations and federated trust lifecycle remain open.
+- W11: fixed-epoch quorum checks, strict vote-journal hydration, and interruption-safe transactions. Membership reconfiguration, transport, replicated consensus, and durable distributed state remain open.
+
+CI on this exact checkpoint: NORYX7 Tests and Core Verification each report 1,337 passed and 30 subtests passed; Foundation Verification (including Android Browser), JARVIS Polyglot, Runner Smoke, and Source Secrecy all completed successfully. These results establish regression status for this commit only.
+
+## Next implementation batch
+
+1. W01/W02: add a gateway-owned proof/session binding layer. Keep it separate from `AgentIdentity`; do not pass a caller-created principal object through the public runtime API. The first patch must be a no-dispatch integration test for unbound or forged principal context.
+2. W03/W05/W12: add cross-store failure-injection tests around journal commit, provider operation reconciliation, and memory persistence. Until a single durable commit boundary is demonstrated, no partial result may be represented as committed.
+3. W04/W11: keep local recovery fencing and fixed-epoch quorum validation separate from distributed consensus claims; specify and test stale-epoch rejection at every durable boundary.
+4. W06/W07/W10: preserve fail-closed commit behavior while defining verifier provenance, holdout provenance, and signed qualification evidence as separate authorities.
+5. W08/W09: continue local enforcement and audit hardening, while explicitly tracking OS/network enforcement and external key custody as deployment dependencies.
+
 ## Release rule
 
 A green CI run proves the checks in that run passed for that exact commit. It does not prove that the above gates are implemented, that external providers are reconciled, or that production infrastructure has OS-level enforcement, HSM custody, distributed consensus, or financial settlement finality. Report each workstream as implemented, tested, partially integrated, or open based on direct evidence.
