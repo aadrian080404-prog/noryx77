@@ -320,3 +320,16 @@ def test_commit_callback_rejects_malformed_or_duplicate_snapshots():
     )
     with pytest.raises(ValueError, match="invalid_qualification_commit_snapshot"):
         registry.run_if_unchanged((malformed,), lambda: None)
+
+
+def test_sqlite_audit_chain_rejects_noncontiguous_sequence(tmp_path):
+    path = str(tmp_path / "qualification-audit-sequence-gap.sqlite")
+    registry = SkillQualificationRegistry(sqlite_path=path)
+    registry.propose("agent-1", "research", "1", proposer_id="owner")
+    registry.close()
+    with sqlite3.connect(path) as db:
+        db.execute(
+            "UPDATE skill_qualification_events SET sequence=7 WHERE sequence=1"
+        )
+    with pytest.raises(RuntimeError, match="skill_qualification_audit_chain_invalid"):
+        SkillQualificationRegistry(sqlite_path=path)
