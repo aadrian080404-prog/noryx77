@@ -146,8 +146,9 @@ class FederationVoteJournal:
                     persisted, proposal_digest=proposal_digest, epoch=epoch
                 )
                 self._db.execute("COMMIT")
-            except Exception:
-                self._db.execute("ROLLBACK")
+            except BaseException:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
                 raise
 
         # The result is derived from the exact durable snapshot validated
