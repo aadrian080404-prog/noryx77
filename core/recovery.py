@@ -98,6 +98,10 @@ class RecoveryController:
             return self._state, self._epoch
 
     def require_normal(self, expected_epoch: int | None = None) -> None:
+        if expected_epoch is not None and (
+            type(expected_epoch) is not int or expected_epoch < 0
+        ):
+            raise ValueError("invalid_recovery_epoch")
         with self._lock:
             self._ensure_open()
             self._refresh_persisted_state()
