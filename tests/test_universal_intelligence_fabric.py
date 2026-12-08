@@ -1,6 +1,6 @@
 from core.contracts import TaskSpec
 from core.universal_intelligence import DomainAssessment, Evidence, UniversalIntelligenceFabric
-from core.contracts import VerificationResult
+from core.contracts import AgentResult, VerificationResult
 
 
 def task():
@@ -35,8 +35,7 @@ def test_fabric_accepts_verified_low_uncertainty_assessment():
 
 def test_fabric_blocks_contradiction_from_trusted_commit():
     result = UniversalIntelligenceFabric().assess(
-        task(),
-        (DomainAssessment("legal", "contested conclusion", evidence(), 0.8, 0.2, ("source conflict",), "normal", "apollonian"),),
+        task(), (DomainAssessment("legal", "contested conclusion", evidence(), 0.8, 0.2, ("source conflict",), "normal", "apollonian"),),
     )
     assert not result.verification.valid
     assert result.contradiction
@@ -45,8 +44,7 @@ def test_fabric_blocks_contradiction_from_trusted_commit():
 
 def test_fabric_blocks_high_uncertainty():
     result = UniversalIntelligenceFabric().assess(
-        task(),
-        (DomainAssessment("finance", "scenario", evidence(), 0.4, 0.8, (), "normal", "eurelian"),),
+        task(), (DomainAssessment("finance", "scenario", evidence(), 0.4, 0.8, (), "normal", "eurelian"),),
     )
     assert not result.verification.valid
     assert not result.commit_eligible
@@ -156,7 +154,6 @@ def test_specialist_route_rejects_hostile_string_subclasses():
 
 
 def test_evidence_rejects_noncanonical_strength_values():
-    import math
     import pytest
 
     for value in (True, False, float("nan"), float("inf"), float("-inf"), 10 ** 1000, "0.9", None):
@@ -165,8 +162,6 @@ def test_evidence_rejects_noncanonical_strength_values():
 
 
 def test_domain_assessment_rejects_noncanonical_confidence_and_uncertainty():
-    import math
-
     for field, value in (
         ("confidence", True),
         ("confidence", float("nan")),
@@ -305,3 +300,50 @@ def test_verification_result_rejects_derived_and_hostile_fields():
     assert not VerificationResult(True, "runtime_result", "", (HostileString("detail"),)).is_well_formed()
     assert not VerificationResult(True, "runtime_result", "", ["detail"]).is_well_formed()
     assert not VerificationResult(1, "runtime_result", "").is_well_formed()
+
+
+def test_agent_result_rejects_forged_verification_subclass():
+    class ForgedVerificationResult(VerificationResult):
+        def is_well_formed(self):
+            return True
+
+    result = AgentResult(
+        agent_id="agent-1",
+        task_id="task-1",
+        status="completed",
+        output={"answer": "result"},
+        verification=ForgedVerificationResult(
+            True, "runtime_result", "forged_override",
+        ),
+        execution_id="execution-1",
+    )
+    assert not result.is_well_formed()
+
+
+def test_agent_result_rejects_malformed_canonical_verification():
+    malformed = VerificationResult(
+        True, "runtime_result", "", ("valid", 7),
+    )
+    result = AgentResult(
+        agent_id="agent-1",
+        task_id="task-1",
+        status="completed",
+        output={"answer": "result"},
+        verification=malformed,
+        execution_id="execution-1",
+    )
+    assert not result.is_well_formed()
+
+
+def test_agent_result_accepts_well_formed_canonical_verification():
+    result = AgentResult(
+        agent_id="agent-1",
+        task_id="task-1",
+        status="completed",
+        output={"answer": "result"},
+        verification=VerificationResult(
+            True, "runtime_result", "independent_boundary_checked",
+        ),
+        execution_id="execution-1",
+    )
+    assert result.is_well_formed()
