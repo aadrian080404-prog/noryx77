@@ -314,3 +314,30 @@ def test_egress_preserves_falsey_callable_clock_instead_of_using_system_time():
     assert policy.authorize(EgressRequest("agent", "example.com", 443)) is True
     assert clock.calls == 1
     policy.close()
+
+
+def test_sqlite_egress_allow_rolls_back_on_base_exception(tmp_path):
+    policy = EgressPolicy(
+        sqlite_path=str(tmp_path / "egress-base-exception.sqlite"),
+        clock=lambda: 10,
+    )
+    real_db = policy._db
+
+    class InterruptingConnection:
+        def execute(self, sql, *args):
+            if sql.startswith("INSERT OR IGNORE INTO egress_rules"):
+                raise KeyboardInterrupt()
+            return real_db.execute(sql, *args)
+
+        @property
+        def in_transaction(self):
+            return real_db.in_transaction
+
+    policy._db = InterruptingConnection()
+    with pytest.raises(KeyboardInterrupt):
+        policy.allow("agent", "example.com", 443)
+
+    assert real_db.in_transaction is False
+    assert real_db.execute("SELECT COUNT(*) FROM egress_rules").fetchone()[0] == 0
+    policy._db = real_db
+    policy.close()
