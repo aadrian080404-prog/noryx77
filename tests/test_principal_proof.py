@@ -520,3 +520,25 @@ def test_sqlite_registry_rejects_live_malformed_trust_anchor(tmp_path, operation
         else:
             registry.with_active_key("device-key-1", 1, lambda _record: True)
     registry.close()
+
+
+def test_sqlite_key_authority_rolls_back_on_base_exception(tmp_path):
+    path = str(tmp_path / "principal-base-exception.sqlite")
+    private = Ed25519PrivateKey.generate()
+    public = private.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    registry = PrincipalKeyRegistry(sqlite_path=path)
+    registry.register(PrincipalKeyRecord(
+        "principal:alice", "device-key-1", 1, public, "admin-enrollment-1",
+    ))
+
+    def interrupt(_record):
+        raise KeyboardInterrupt()
+
+    with pytest.raises(KeyboardInterrupt):
+        registry.with_active_key("device-key-1", 1, interrupt)
+
+    assert registry._db.in_transaction is False
+    assert registry.get_active("device-key-1", 1).principal_id == "principal:alice"
+    registry.close()
