@@ -385,6 +385,7 @@ class CanonicalWorkerAdapter:
                     current_bindings["recovery_epoch"] = current_epoch
                 execution_envelope.validate_complete_runtime_bindings(
                     task, action, principal_id=principal_id,
+                    parent_task=current_bindings.get("parent_task"),
                     context_snapshot=current_bindings.get("context_snapshot"),
                     capability_metadata=current_bindings.get("capability_metadata"),
                     identity=agent_identity, identity_registry=self.identity_registry,
