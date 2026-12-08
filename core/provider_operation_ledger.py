@@ -46,9 +46,11 @@ class ProviderOperationLedger:
         if type(path) is not str or not path.strip() or path == ":memory:":
             raise ValueError("durable_operation_ledger_path_required")
         try:
-            path.encode("utf-8")
+            path_length = len(path.encode("utf-8"))
         except UnicodeEncodeError:
             raise ValueError("durable_operation_ledger_path_invalid_unicode") from None
+        if path_length > 4096:
+            raise ValueError("durable_operation_ledger_path_invalid")
         self._authorize_reconciler = authorize_reconciler
         self._lock = RLock()
         self._closed = False
