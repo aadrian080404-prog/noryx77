@@ -46,10 +46,15 @@ class EgressPolicy:
     def __init__(self, *, max_rules: int = MAX_RULES, sqlite_path: str | None = None, clock=None) -> None:
         if type(max_rules) is not int or not 0 < max_rules <= MAX_RULES:
             raise ValueError("invalid_egress_capacity")
-        if sqlite_path is not None and (
-            type(sqlite_path) is not str or not sqlite_path.strip() or sqlite_path == ":memory:"
-        ):
-            raise ValueError("durable_egress_policy_path_required")
+        if sqlite_path is not None:
+            if type(sqlite_path) is not str or not sqlite_path.strip() or sqlite_path == ":memory:":
+                raise ValueError("durable_egress_policy_path_required")
+            try:
+                path_length = len(sqlite_path.encode("utf-8"))
+            except UnicodeEncodeError:
+                raise ValueError("durable_egress_policy_path_invalid_unicode") from None
+            if path_length > 4096:
+                raise ValueError("durable_egress_policy_path_invalid")
         if clock is not None and not callable(clock):
             raise ValueError("invalid_egress_clock")
         self._clock = clock if clock is not None else (lambda: int(time.time()))
