@@ -551,4 +551,4 @@ def test_provider_ledger_rejects_derived_and_malformed_paths(tmp_path):
     with pytest.raises(ValueError, match="durable_operation_ledger_path_required"):
         ProviderOperationLedger(DerivedPath(str(tmp_path / "ledger.sqlite")))
     with pytest.raises(ValueError, match="durable_operation_ledger_path_invalid_unicode"):
-        ProviderOperationLedger("bad-\\ud800.sqlite")
+        ProviderOperationLedger("bad-\ud800.sqlite")
