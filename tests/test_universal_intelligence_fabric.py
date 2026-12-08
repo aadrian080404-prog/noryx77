@@ -347,3 +347,44 @@ def test_agent_result_accepts_well_formed_canonical_verification():
         execution_id="execution-1",
     )
     assert result.is_well_formed()
+
+
+
+def test_agent_result_rejects_derived_identity_text_without_invoking_overrides():
+    class HostileText(str):
+        def strip(self):
+            raise AssertionError("untrusted string override must not execute")
+
+    verification = VerificationResult(True, "runtime_result", "verified")
+    for field in ("agent_id", "task_id", "status", "execution_id"):
+        values = {
+            "agent_id": "agent-1",
+            "task_id": "task-1",
+            "status": "completed",
+            "execution_id": "execution-1",
+        }
+        values[field] = HostileText(values[field])
+        result = AgentResult(
+            **values,
+            output={"answer": "result"},
+            verification=verification,
+        )
+        assert not result.is_well_formed()
+
+
+def test_agent_result_rejects_malformed_unicode_identity_text():
+    verification = VerificationResult(True, "runtime_result", "verified")
+    for field in ("agent_id", "task_id", "status", "execution_id"):
+        values = {
+            "agent_id": "agent-1",
+            "task_id": "task-1",
+            "status": "completed",
+            "execution_id": "execution-1",
+        }
+        values[field] = "invalid-" + chr(0xD800)
+        result = AgentResult(
+            **values,
+            output={"answer": "result"},
+            verification=verification,
+        )
+        assert not result.is_well_formed()
