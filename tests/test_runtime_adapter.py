@@ -101,4 +101,4 @@ def test_browser_adapter_rejects_noncanonical_client_id(value):
 def test_browser_adapter_rejects_invalid_unicode_input():
     adapter = RuntimeAdapter(FakeRuntime())
     with pytest.raises(ValueError, match="browser_input_invalid_unicode"):
-        adapter.execute(client_id="client-1", text="\\ud800", execution_id="exec-6")
+        adapter.execute(client_id="client-1", text="\ud800", execution_id="exec-6")
