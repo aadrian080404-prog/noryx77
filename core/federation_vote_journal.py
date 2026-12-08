@@ -14,7 +14,7 @@ from .federation_quorum import FederationQuorum, NodeVote, QuorumResult
 
 class FederationVoteJournal:
     def __init__(self, path: str) -> None:
-        if not isinstance(path, str) or not path.strip() or path == ":memory:":
+        if type(path) is not str or not path.strip() or path == ":memory:":
             raise ValueError("durable_federation_vote_path_required")
         self._lock = RLock()
         self._closed = False
@@ -81,9 +81,9 @@ class FederationVoteJournal:
         proposal_digest: str,
         epoch: int,
     ) -> QuorumResult:
-        if not isinstance(quorum, FederationQuorum):
+        if type(quorum) is not FederationQuorum:
             raise TypeError("federation_quorum_required")
-        if not isinstance(votes, (tuple, list)):
+        if type(votes) not in (tuple, list):
             raise TypeError("vote_sequence_required")
 
         # Validate membership, epoch, proposal binding, duplicate input nodes and
