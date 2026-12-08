@@ -220,3 +220,22 @@ def test_gateway_rejects_derived_ledger_authority():
 
     with pytest.raises(TypeError, match="invalid_provider_operation_ledger"):
         ProviderExecutionGateway(operation_ledger=ExtendedLedger.__new__(ExtendedLedger))
+
+def test_gateway_rechecks_authorization_after_dispatch_reservation(tmp_path):
+    ledger = ProviderOperationLedger(str(tmp_path / "gateway-revoked-before-call.sqlite"))
+    calls = []
+    decisions = iter((True, False))
+    gateway = ProviderExecutionGateway(operation_ledger=ledger)
+    gateway.register(Provider("primary", frozenset({"payment"}), lambda payload: calls.append(payload)))
+    with pytest.raises(PermissionError, match="execution_not_authorized"):
+        gateway.execute(
+            "payment", {"amount": 10}, principal_id="principal",
+            logical_target="merchant:1", authorize_capability="payment_execute",
+            authorize=lambda *_: next(decisions), operation_id="revoked-before-provider-1",
+        )
+    record = ledger.get("revoked-before-provider-1")
+    assert record.status == "not_applied"
+    assert record.attempt_count == 1
+    assert record.provider == "primary"
+    assert calls == []
+    ledger.close()
