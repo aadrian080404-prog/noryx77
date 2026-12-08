@@ -290,7 +290,7 @@ class HypersynthTests(unittest.TestCase):
         self.assertEqual(result["status"], "rejected")
         self.assertEqual(result["reason"], "agent_skill_not_qualified")
 
-    def test_qualification_commit_snapshots_are_deduplicated_for_multi_step_plans():
+    def test_qualification_commit_snapshots_are_deduplicated_for_multi_step_plans(self):
         qualifications = SkillQualificationRegistry(
             authorize_approver=lambda actor, agent, skill, digest: actor == "reviewer",
         )
