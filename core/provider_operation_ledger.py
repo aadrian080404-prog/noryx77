@@ -43,8 +43,12 @@ class ProviderOperationLedger:
         *,
         authorize_reconciler: Callable[[str, str], bool] | None = None,
     ) -> None:
-        if not isinstance(path, str) or not path.strip() or path == ":memory:":
+        if type(path) is not str or not path.strip() or path == ":memory:":
             raise ValueError("durable_operation_ledger_path_required")
+        try:
+            path.encode("utf-8")
+        except UnicodeEncodeError:
+            raise ValueError("durable_operation_ledger_path_invalid_unicode") from None
         self._authorize_reconciler = authorize_reconciler
         self._lock = RLock()
         self._closed = False
