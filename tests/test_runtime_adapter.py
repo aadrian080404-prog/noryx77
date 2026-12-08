@@ -102,3 +102,20 @@ def test_browser_adapter_rejects_invalid_unicode_input():
     adapter = RuntimeAdapter(FakeRuntime())
     with pytest.raises(ValueError, match="browser_input_invalid_unicode"):
         adapter.execute(client_id="client-1", text="\ud800", execution_id="exec-6")
+
+
+@pytest.mark.parametrize(
+    ("client_id", "text", "execution_id", "reason"),
+    [
+        ("\\ud800", "hello", "exec-7", "client_identity_invalid_unicode"),
+        ("client-1", "hello", "\\ud800", "invalid_execution_id"),
+    ],
+)
+def test_browser_adapter_rejects_malformed_unicode_identity_fields(client_id, text, execution_id, reason):
+    adapter = RuntimeAdapter(FakeRuntime())
+    if reason == "client_identity_invalid_unicode":
+        with pytest.raises(ValueError, match=reason):
+            adapter.execute(client_id=client_id, text=text, execution_id=execution_id)
+    else:
+        with pytest.raises(ValueError, match=reason):
+            adapter.execute(client_id=client_id, text=text, execution_id=execution_id)
