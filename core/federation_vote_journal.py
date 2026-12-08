@@ -155,9 +155,39 @@ class FederationVoteJournal:
         return result
 
     def votes(self, *, epoch: int, proposal_digest: str) -> tuple[NodeVote, ...]:
+        """Return structurally validated persisted votes, without asserting quorum."""
         with self._lock:
             self._ensure_open()
             return self._load(epoch, proposal_digest)
+
+    def evaluate_persisted(self, quorum: FederationQuorum, *, epoch: int, proposal_digest: str) -> QuorumResult:
+        """Revalidate durable membership and every stored signature before returning a quorum result."""
+        if type(quorum) is not FederationQuorum:
+            raise TypeError("federation_quorum_required")
+        if type(epoch) is not int or epoch != quorum.epoch:
+            raise PermissionError("membership_epoch_mismatch")
+        with self._lock:
+            self._ensure_open()
+            membership = self._db.execute(
+                "SELECT membership_digest FROM federation_epoch_memberships WHERE epoch=?", (epoch,),
+            ).fetchone()
+            if membership is None:
+                legacy = self._db.execute(
+                    "SELECT 1 FROM federation_votes WHERE epoch=? LIMIT 1", (epoch,),
+                ).fetchone()
+                if legacy is not None:
+                    raise RuntimeError("persisted_federation_membership_unbound")
+                raise RuntimeError("persisted_federation_membership_missing")
+            if (
+                type(membership) is not tuple or len(membership) != 1
+                or type(membership[0]) is not str or len(membership[0]) != 64
+                or any(ch not in "0123456789abcdef" for ch in membership[0])
+            ):
+                raise RuntimeError("persisted_federation_membership_malformed")
+            if membership[0] != quorum.membership_digest:
+                raise PermissionError("federation_membership_changed_within_epoch")
+            persisted = self._load(epoch, proposal_digest)
+            return quorum.evaluate(persisted, proposal_digest=proposal_digest, epoch=epoch)
 
     def close(self) -> None:
         with self._lock:

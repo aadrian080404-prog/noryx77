@@ -194,3 +194,32 @@ def test_corrupt_existing_vote_rolls_back_new_submission(tmp_path):
     ).fetchall()
     assert rows == [("node-a",)]
     journal.close()
+
+def test_evaluate_persisted_revalidates_current_signature_verifier(tmp_path):
+    journal = FederationVoteJournal(str(tmp_path / "verified-read.sqlite"))
+    original = make_quorum()
+    journal.submit(original, (make_vote("node-a"), make_vote("node-b")), proposal_digest=DIGEST, epoch=12)
+    rejecting = FederationQuorum(("node-a", "node-b", "node-c"), epoch=12, verify_signature=lambda vote: False)
+    with pytest.raises(PermissionError, match="invalid_node_vote_signature"):
+        journal.evaluate_persisted(rejecting, epoch=12, proposal_digest=DIGEST)
+    journal.close()
+
+
+def test_evaluate_persisted_rejects_changed_membership_even_on_read(tmp_path):
+    journal = FederationVoteJournal(str(tmp_path / "verified-membership-read.sqlite"))
+    journal.submit(make_quorum(), (make_vote("node-a"),), proposal_digest=DIGEST, epoch=12)
+    changed = FederationQuorum(("node-a", "node-b", "node-d"), epoch=12, verify_signature=lambda vote: vote.signature == b"valid")
+    with pytest.raises(PermissionError, match="federation_membership_changed_within_epoch"):
+        journal.evaluate_persisted(changed, epoch=12, proposal_digest=DIGEST)
+    journal.close()
+
+
+def test_evaluate_persisted_requires_membership_binding_for_existing_votes(tmp_path):
+    journal = FederationVoteJournal(str(tmp_path / "unbound-read.sqlite"))
+    journal._db.execute(
+        "INSERT INTO federation_votes (epoch, proposal_digest, node_id, approved, signature) VALUES (?, ?, ?, ?, ?)",
+        (12, DIGEST, "node-a", 1, b"valid"),
+    )
+    with pytest.raises(RuntimeError, match="persisted_federation_membership_unbound"):
+        journal.evaluate_persisted(make_quorum(), epoch=12, proposal_digest=DIGEST)
+    journal.close()
