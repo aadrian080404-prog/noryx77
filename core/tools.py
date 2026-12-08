@@ -22,8 +22,8 @@ def provider_operation_id(execution_id: str, action_id: str) -> str:
     except UnicodeEncodeError:
         raise ValueError("provider_operation_identity_invalid_unicode") from None
     return hashlib.sha256(
-        b"noryx7/provider-operation/v1\\x00"
-        + execution_bytes + b"\\x00" + action_bytes
+        b"noryx7/provider-operation/v1\x00"
+        + execution_bytes + b"\x00" + action_bytes
     ).hexdigest()
 
 
