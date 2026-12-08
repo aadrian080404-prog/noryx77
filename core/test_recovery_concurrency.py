@@ -245,10 +245,12 @@ class RecoveryCrossControllerFenceTests(unittest.TestCase):
                 target=lambda: self._capture(transition_errors, responder.incident)
             )
             transition.start()
-            deadline = time.monotonic() + 2
-            while not responder.transitioning and time.monotonic() < deadline:
-                time.sleep(0.005)
-            self.assertTrue(responder.transitioning)
+            # The transition thread holds its own controller lock while it
+            # waits for SQLite's BEGIN IMMEDIATE; querying its locked
+            # transitioning property here would itself block. The held effect
+            # guarantees the transition cannot finish until release.
+            time.sleep(0.1)
+            self.assertTrue(transition.is_alive())
 
             release.set()
             worker.join(timeout=3)
