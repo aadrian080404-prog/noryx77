@@ -1228,3 +1228,80 @@ def test_strict_worker_adapter_rejects_missing_parent_task_before_dispatch():
     assert result.result is None
     assert result.verification.reason == "worker_parent_task_binding_mismatch"
     assert calls == []
+
+
+
+def test_task_spec_rejects_derived_text_and_mapping_contracts():
+    class HostileText(str):
+        def strip(self):
+            raise AssertionError("derived string override must not execute")
+
+    class HostileMapping(dict):
+        def __iter__(self):
+            raise AssertionError("derived mapping override must not execute")
+
+    task = TaskSpec(
+        HostileText("task-1"), "research", "objective", {},
+        execution_id="exec-1",
+    )
+    assert not task.is_well_formed()
+    task = TaskSpec(
+        "task-1", "research", "objective", HostileMapping(),
+        execution_id="exec-1",
+    )
+    assert not task.is_well_formed()
+    task = TaskSpec(
+        "task-1", "research", "objective", {HostileText("key"): "value"},
+        execution_id="exec-1",
+    )
+    assert not task.is_well_formed()
+
+
+def test_action_spec_rejects_derived_text_and_mapping_contracts():
+    class HostileText(str):
+        def strip(self):
+            raise AssertionError("derived string override must not execute")
+
+    class HostileMapping(dict):
+        def __iter__(self):
+            raise AssertionError("derived mapping override must not execute")
+
+    action = ActionSpec(
+        "action-1", "search", target=HostileText("target"),
+        parameters={}, execution_id="exec-1",
+    )
+    assert not action.is_well_formed()
+    action = ActionSpec(
+        "action-1", "search", parameters=HostileMapping(),
+        execution_id="exec-1",
+    )
+    assert not action.is_well_formed()
+    action = ActionSpec(
+        "action-1", "search", parameters={HostileText("key"): "value"},
+        execution_id="exec-1",
+    )
+    assert not action.is_well_formed()
+
+
+@pytest.mark.parametrize("field", ["task_id", "task_type", "objective", "risk_class", "execution_id"])
+def test_task_spec_rejects_malformed_unicode_fields(field):
+    values = {
+        "task_id": "task-1", "task_type": "research",
+        "objective": "objective", "input": {},
+        "constraints": {}, "verification_requirements": (),
+        "risk_class": "normal", "execution_id": "exec-1",
+    }
+    values[field] = "invalid-" + chr(0xD800)
+    assert not TaskSpec(**values).is_well_formed()
+
+
+@pytest.mark.parametrize("field", ["action_id", "action_type", "target", "risk_class", "execution_id"])
+def test_action_spec_rejects_malformed_unicode_fields(field):
+    values = {
+        "action_id": "action-1", "action_type": "search",
+        "target": "target", "parameters": {},
+        "risk_class": "normal", "requires_authorization": False,
+        "execution_id": "exec-1",
+    }
+    values[field] = "invalid-" + chr(0xD800)
+    assert not ActionSpec(**values).is_well_formed()
