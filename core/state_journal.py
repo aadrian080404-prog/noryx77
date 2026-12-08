@@ -259,8 +259,9 @@ class StateJournal:
                      digest, self.SCHEMA_VERSION),
                 )
                 self._db.execute("COMMIT")
-            except Exception:
-                self._db.execute("ROLLBACK")
+            except BaseException:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
                 raise
 
     def get(self, execution_id: str) -> StateCommit | None:
