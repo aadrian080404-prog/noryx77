@@ -56,12 +56,14 @@ class VerificationResult:
     details: tuple[str, ...] = ()
 
     def is_well_formed(self) -> bool:
+        # Verification objects cross trust boundaries. Exact built-in field
+        # types prevent subclasses from overriding comparisons or strip().
         return (
-            isinstance(self.valid, bool)
-            and isinstance(self.stage, str) and bool(self.stage.strip())
-            and isinstance(self.reason, str)
-            and isinstance(self.details, tuple)
-            and all(isinstance(item, str) for item in self.details)
+            type(self.valid) is bool
+            and type(self.stage) is str and bool(self.stage.strip())
+            and type(self.reason) is str
+            and type(self.details) is tuple
+            and all(type(item) is str for item in self.details)
         )
 
 
