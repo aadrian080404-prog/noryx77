@@ -210,3 +210,56 @@ class RecoveryDurableAdmissionTests(unittest.TestCase):
                 self.assertEqual(recovery.snapshot(), (RecoveryState.NORMAL, 0))
             finally:
                 recovery.close()
+
+
+class RecoveryCrossControllerFenceTests(unittest.TestCase):
+    def test_sqlite_write_fence_serializes_execution_with_other_controller_transition(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "shared-recovery.sqlite3")
+            executor = RecoveryController(sqlite_path=path)
+            responder = RecoveryController(sqlite_path=path)
+            entered = threading.Event()
+            release = threading.Event()
+            execution_errors = []
+            transition_errors = []
+
+            def bounded_effect():
+                entered.set()
+                if not release.wait(timeout=4):
+                    raise TimeoutError("test_release_timeout")
+                return "effect-finished"
+
+            worker = threading.Thread(
+                target=lambda: self._capture(
+                    execution_errors,
+                    lambda: executor.run_if_normal(bounded_effect, expected_epoch=0),
+                )
+            )
+            worker.start()
+            self.assertTrue(entered.wait(timeout=2))
+
+            transition = threading.Thread(
+                target=lambda: self._capture(transition_errors, responder.incident)
+            )
+            transition.start()
+            deadline = time.monotonic() + 2
+            while not responder.transitioning and time.monotonic() < deadline:
+                time.sleep(0.005)
+            self.assertTrue(responder.transitioning)
+
+            release.set()
+            worker.join(timeout=3)
+            transition.join(timeout=3)
+            self.assertFalse(worker.is_alive())
+            self.assertFalse(transition.is_alive())
+            self.assertEqual(execution_errors, [])
+            self.assertEqual(transition_errors, [])
+            self.assertEqual(executor.snapshot(), (RecoveryState.INCIDENT, 1))
+            self.assertEqual(responder.snapshot(), (RecoveryState.INCIDENT, 1))
+            with self.assertRaisesRegex(PermissionError, "recovery_state_denies_execution"):
+                executor.run_if_normal(lambda: "must-not-run", expected_epoch=0)
+            executor.close()
+            responder.close()
