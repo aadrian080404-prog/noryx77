@@ -103,3 +103,41 @@ CI on this exact checkpoint: NORYX7 Tests and Core Verification each report 1,33
 ## Release rule
 
 A green CI run proves the checks in that run passed for that exact commit. It does not prove that the above gates are implemented, that external providers are reconciled, or that production infrastructure has OS-level enforcement, HSM custody, distributed consensus, or financial settlement finality. Report each workstream as implemented, tested, partially integrated, or open based on direct evidence.
+
+
+## Verification refresh — exact HEAD `51855468a57450185bcbc0653f4d53ef7712ee85` (2026-12-08)
+
+- The two previously unreported workflow results are now complete. All six workflows associated with this exact HEAD completed successfully:
+  - NORYX7 Tests: **1,339 passed, 34 subtests passed**.
+  - Core Verification: **1,339 passed, 34 subtests passed**.
+  - Foundation Verification: success; compile, complete pytest suite, and NORYX Browser verification all completed.
+  - JARVIS Polyglot Verification: success.
+  - Runner Smoke: success.
+  - Source Secrecy: success.
+- PR #213 remains open, draft, and unmerged. This checkpoint does not change `main` or the frozen architecture baseline.
+
+### Source re-check — W01/W02 gateway boundary
+
+The source was re-read at this checkpoint. The following boundary is still intentionally incomplete:
+
+1. `PrincipalProofAuthority` verifies Ed25519 signatures against an authority-enrolled key, binds the challenge to audience, method, target, body digest and optional client label, and consumes the challenge once. The module itself documents that it is not yet a production login path.
+2. `NoryxGateway.create_session()` still issues the HMAC session from bootstrap authentication and a client-supplied label. The signed claim is explicitly `identity_kind=untrusted_client_label`; it contains no authenticated principal.
+3. `RuntimeAdapter.execute()` passes `session_client_id` into HYPERSYNTH. This binds the label to the request but does not authenticate a principal.
+4. `HypersynthRuntime.run()` accepts `authenticated_principal` only when it is an exact trusted `AgentIdentity`. An `AuthenticatedPrincipal` from Ed25519 verification is a distinct type and must not be coerced or substituted for the worker identity.
+5. `WorkerExecutionEnvelope` remains a data contract and is not yet mandatory in the gateway-to-HYPERSYNTH per-step dispatch path.
+
+Therefore W01/W02 are **partially implemented, not end-to-end integrated**. The next safe code batch must add a server-owned proof/session binding and a non-client-constructible runtime context, with HTTP-level no-dispatch tests for absent, forged, replayed, expired, revoked and mismatched proof contexts. Only after that context is propagated may the runtime build a mandatory envelope from the real authorities. Do not silently elevate `client_id`, accept caller-created principal objects, or merge principal and agent identities.
+
+### Concurrent segment status refresh
+
+- W03: append and point-read validate the full StateJournal chain; the selected read and validation share a SQLite snapshot. Cross-store state/provider/memory atomicity remains open.
+- W04: invalid recovery epochs are rejected. SQLite-backed concurrent admission remains denied until durable cross-process leases and fencing exist.
+- W05/W12: provider event history and dispatched-attempt counts are cross-checked. Provider-specific signed receipts, external reconciliation and settlement remain open.
+- W06: commit is held when independent verification is absent; the callback seam is not yet a production semantic verifier.
+- W07: local graph/input integrity is hardened; independently sourced holdout provenance remains open.
+- W08: application-level egress and lease checks are hardened; OS/network-layer enforcement remains open.
+- W09: key lifecycle audit history is validated; external KMS/HSM custody, rotation and recovery remain open.
+- W10: qualification audit sequence is validated; signed independent reviewer attestations and federated trust lifecycle remain open.
+- W11: fixed-epoch quorum and vote-journal integrity are hardened; membership reconfiguration and distributed consensus remain open.
+
+CI success is evidence for this exact source revision only; it is not a production-readiness or distributed-systems guarantee.
