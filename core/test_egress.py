@@ -348,5 +348,5 @@ def test_scoped_ipv6_host_is_rejected_without_policy_mutation(tmp_path, host):
     policy = EgressPolicy(sqlite_path=str(tmp_path / "scoped-ipv6.sqlite3"))
     with pytest.raises(ValueError, match="invalid_host"):
         policy.allow("browser", host, 443)
-    assert policy.rules == ()
+    assert policy.rules() == ()
     policy.close()
