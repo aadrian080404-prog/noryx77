@@ -16,6 +16,11 @@ class FederationVoteJournal:
     def __init__(self, path: str) -> None:
         if type(path) is not str or not path.strip() or path == ":memory:":
             raise ValueError("durable_federation_vote_path_required")
+        try:
+            if len(path.encode("utf-8")) > 4096:
+                raise ValueError("durable_federation_vote_path_invalid")
+        except UnicodeEncodeError:
+            raise ValueError("durable_federation_vote_path_invalid_unicode") from None
         self._lock = RLock()
         self._closed = False
         self._db = sqlite3.connect(path, timeout=30, isolation_level=None, check_same_thread=False)
