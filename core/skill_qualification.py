@@ -242,8 +242,9 @@ class SkillQualificationRegistry:
                     if "UNIQUE constraint failed" in str(exc) or "PRIMARY KEY" in str(exc):
                         raise ValueError("skill_qualification_already_exists") from exc
                     raise
-                except Exception:
-                    self._db.execute("ROLLBACK")
+                except BaseException:
+                    if self._db.in_transaction:
+                        self._db.execute("ROLLBACK")
                     raise
             self._records[key] = record
             return record
@@ -324,8 +325,9 @@ class SkillQualificationRegistry:
                         raise RuntimeError("skill_qualification_persistent_state_conflict")
                     self._append_audit_event(updated, "transition")
                     self._db.execute("COMMIT")
-                except Exception:
-                    self._db.execute("ROLLBACK")
+                except BaseException:
+                    if self._db.in_transaction:
+                        self._db.execute("ROLLBACK")
                     raise
             self._records[key] = updated
             return updated
