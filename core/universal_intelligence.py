@@ -164,13 +164,13 @@ class UniversalIntelligenceFabric:
         return SpecialistRoute(domain, strategy, budget, f"deterministic objective/context/risk routing; domain_score={best_score}")
 
     def assess(self, task: TaskSpec, assessments: tuple[DomainAssessment, ...], *, budget: str = "standard") -> FabricResult:
-        if not isinstance(task, TaskSpec) or not task.is_well_formed():
+        if type(task) is not TaskSpec or not task.is_well_formed():
             return self._rejected("", "invalid_task")
-        if not isinstance(assessments, tuple) or not assessments:
+        if type(assessments) is not tuple or not assessments:
             return self._rejected(task.task_id, "no_domain_assessments")
-        if budget not in self.BUDGETS:
+        if type(budget) is not str or budget not in self.BUDGETS:
             return self._rejected(task.task_id, "invalid_cognitive_budget")
-        if any(not isinstance(item, DomainAssessment) or not item.is_well_formed() for item in assessments):
+        if any(type(item) is not DomainAssessment or not item.is_well_formed() for item in assessments):
             return self._rejected(task.task_id, "malformed_domain_assessment")
         domains = [item.domain for item in assessments]
         if len(domains) != len(set(domains)):
