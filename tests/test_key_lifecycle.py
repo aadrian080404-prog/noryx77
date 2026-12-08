@@ -323,3 +323,14 @@ def test_key_lifecycle_rejects_noncontiguous_audit_sequence(tmp_path):
     with pytest.raises(RuntimeError, match="persisted_key_lifecycle_audit_invalid"):
         lifecycle.require_active("signing")
     lifecycle.close()
+
+
+
+def test_key_lifecycle_rejects_malformed_unicode_database_path():
+    with pytest.raises(ValueError, match="durable_key_lifecycle_path_invalid_unicode"):
+        KeyLifecycle(sqlite_path="bad-" + chr(0xD800) + ".sqlite")
+
+
+def test_key_lifecycle_rejects_oversized_database_path():
+    with pytest.raises(ValueError, match="durable_key_lifecycle_path_invalid"):
+        KeyLifecycle(sqlite_path="x" * 4097)
