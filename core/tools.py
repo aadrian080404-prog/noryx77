@@ -153,12 +153,11 @@ class ToolExecutor:
             else execution_id
         )
 
-        # Side-effecting and unknown-effect capabilities cannot invoke their
-        # raw handler. They must pass through the durable provider ledger and
-        # use the canonical stable action identity. The outer ActionGate stays
-        # the sole authorization boundary. Unknown effect is never treated as
-        # equivalent to pure execution.
-        if metadata.effect_class in {"idempotent", "non_idempotent", "unknown"}:
+        # Declared side-effecting capabilities must pass through the durable
+        # provider ledger. Unknown-effect capabilities are denied in strict
+        # runtimes by require_explicit_effect_class; non-strict legacy runtimes
+        # retain their compatibility handler path and are not production-safe.
+        if metadata.effect_class in {"idempotent", "non_idempotent"}:
             if self.provider_executor is None or self.provider_executor.operation_ledger is None:
                 return None, VerificationResult(
                     False, "tool_policy", "provider_operation_ledger_required",
