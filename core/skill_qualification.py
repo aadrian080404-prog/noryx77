@@ -161,8 +161,32 @@ class SkillQualificationRegistry:
                 or (status != "proposed" and not evidence_digest)
             ):
                 raise RuntimeError("skill_qualification_audit_chain_invalid")
+            key = (agent_id, skill_name, version)
+            prior = latest.get(key)
+            if transition == "legacy_snapshot":
+                if prior is not None:
+                    raise RuntimeError("skill_qualification_audit_chain_invalid")
+            elif transition == "proposed":
+                if prior is not None or revision != 1 or status != "proposed":
+                    raise RuntimeError("skill_qualification_audit_chain_invalid")
+            else:
+                allowed_transitions = {
+                    "proposed": {"sandboxed", "suspended", "revoked"},
+                    "sandboxed": {"tested", "suspended", "revoked"},
+                    "tested": {"approved", "suspended", "revoked"},
+                    "approved": {"monitored", "suspended", "revoked"},
+                    "monitored": {"suspended", "revoked"},
+                    "suspended": {"sandboxed", "revoked"},
+                    "revoked": set(),
+                }
+                if (
+                    prior is None
+                    or revision != prior[0] + 1
+                    or status not in allowed_transitions[prior[1]]
+                ):
+                    raise RuntimeError("skill_qualification_audit_chain_invalid")
             previous_digest = recorded_digest
-            latest[(agent_id, skill_name, version)] = (revision, status, evidence_digest, actor_id)
+            latest[key] = (revision, status, evidence_digest, actor_id)
         expected = {
             key: (record.revision, record.status, record.evidence_digest, record.actor_id)
             for key, record in persisted.items()
