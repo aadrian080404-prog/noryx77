@@ -205,8 +205,9 @@ class PrincipalKeyRegistry:
                          record.public_key, record.authority_ref),
                     )
                     self._db.execute("COMMIT")
-                except Exception:
-                    self._db.execute("ROLLBACK")
+                except BaseException:
+                    if self._db.in_transaction:
+                        self._db.execute("ROLLBACK")
                     raise
             self._records[identity] = record
 
@@ -232,8 +233,9 @@ class PrincipalKeyRegistry:
                     raise PermissionError("principal_key_unknown")
                 self._db.execute("COMMIT")
                 self._revoked.add(identity)
-            except Exception:
-                self._db.execute("ROLLBACK")
+            except BaseException:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
                 raise
 
     def get_active(self, key_id: str, key_version: int) -> PrincipalKeyRecord:
@@ -292,8 +294,9 @@ class PrincipalKeyRegistry:
                 self._records[identity] = record
                 self._revoked.discard(identity)
                 return result
-            except Exception:
-                self._db.execute("ROLLBACK")
+            except BaseException:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
                 raise
 
 
@@ -448,8 +451,9 @@ class PrincipalProofAuthority:
                          challenge.statement),
                     )
                     self._db.execute("COMMIT")
-                except Exception:
-                    self._db.execute("ROLLBACK")
+                except BaseException:
+                    if self._db.in_transaction:
+                        self._db.execute("ROLLBACK")
                     raise
         return challenge
 
@@ -525,8 +529,9 @@ class PrincipalProofAuthority:
                             (challenge_id,),
                         )
                     self._db.execute("COMMIT")
-                except Exception:
-                    self._db.execute("ROLLBACK")
+                except BaseException:
+                    if self._db.in_transaction:
+                        self._db.execute("ROLLBACK")
                     raise
                 # Parsing happens after the committed deletion: malformed
                 # persisted rows remain consumed and cannot be replayed.
