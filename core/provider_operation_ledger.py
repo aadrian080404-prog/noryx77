@@ -230,6 +230,13 @@ class ProviderOperationLedger:
                 if type(row) is not tuple or len(row) != 7:
                     raise RuntimeError("persisted_provider_event_chain_malformed")
                 sequence, status, provider, receipt, reconciler, previous, digest = row
+                try:
+                    if type(provider) is str and provider:
+                        self._text(provider, "provider")
+                    if type(reconciler) is str and reconciler:
+                        self._text(reconciler, "reconciler_id")
+                except ValueError:
+                    raise RuntimeError("provider_operation_event_chain_integrity_failure") from None
                 payload = {
                     "operation_id": operation_id,
                     "event_sequence": sequence,
@@ -243,6 +250,10 @@ class ProviderOperationLedger:
                     type(sequence) is not int or sequence != expected_sequence
                     or type(status) is not str or status not in self._STATES
                     or type(provider) is not str or type(receipt) is not str
+                    or (receipt and (
+                        len(receipt) != 64
+                        or any(ch not in "0123456789abcdef" for ch in receipt)
+                    ))
                     or type(reconciler) is not str
                     or previous != previous_digest
                     or type(digest) is not str
