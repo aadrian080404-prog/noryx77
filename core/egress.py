@@ -219,8 +219,9 @@ class EgressPolicy:
                     rule,
                 )
                 self._db.execute("COMMIT")
-            except Exception:
-                self._db.execute("ROLLBACK")
+            except BaseException:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
                 raise
 
     def revoke(self, component: str, host: str, port: int, protocol: str = "tcp") -> None:
