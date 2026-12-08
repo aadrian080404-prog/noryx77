@@ -129,13 +129,19 @@ class SkillQualificationRegistry:
 
         previous_digest = ""
         latest = {}
+        expected_sequence = 1
         for row in self._db.execute(
-            "SELECT agent_id, skill_name, version, revision, transition, status, "
+            "SELECT sequence, agent_id, skill_name, version, revision, transition, status, "
             "evidence_digest, actor_id, previous_digest, event_digest "
             "FROM skill_qualification_events ORDER BY sequence"
         ):
-            (agent_id, skill_name, version, revision, transition, status,
+            if type(row) is not tuple or len(row) != 11:
+                raise RuntimeError("skill_qualification_audit_chain_invalid")
+            (sequence, agent_id, skill_name, version, revision, transition, status,
              evidence_digest, actor_id, recorded_previous, recorded_digest) = row
+            if type(sequence) is not int or sequence != expected_sequence:
+                raise RuntimeError("skill_qualification_audit_chain_invalid")
+            expected_sequence += 1
             payload = {
                 "agent_id": agent_id, "skill_name": skill_name, "version": version,
                 "revision": revision, "transition": transition, "status": status,
