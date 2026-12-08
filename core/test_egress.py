@@ -362,3 +362,16 @@ def test_ipv4_mapped_ipv6_alias_is_rejected_without_policy_mutation(tmp_path, ho
         policy.allow("browser", host, 443)
     assert policy.rules() == ()
     policy.close()
+
+
+
+@pytest.mark.parametrize(
+    "path, message",
+    [
+        ("bad-" + chr(0xD800) + ".sqlite", "durable_egress_policy_path_invalid_unicode"),
+        ("x" * 4097, "durable_egress_policy_path_invalid"),
+    ],
+)
+def test_egress_policy_rejects_malformed_or_oversized_sqlite_paths(path, message):
+    with pytest.raises(ValueError, match=message):
+        EgressPolicy(sqlite_path=path)
