@@ -508,3 +508,30 @@ def test_state_journal_rolls_back_append_on_base_exception(tmp_path):
     assert journal._db.in_transaction is False
     assert journal._db.execute("SELECT COUNT(*) FROM state_commits").fetchone()[0] == 0
     journal.close()
+
+
+def test_point_read_rejects_unrelated_tampered_journal_record(tmp_path):
+    path = str(tmp_path / "point-read-global-integrity.db")
+    journal = StateJournal(path)
+    store = StateStore(journal=journal)
+    store.commit(
+        make_state(), execution_id="intact-exec", task_id="intact-task",
+        verification_valid=True, verification_stage="runtime_result",
+        principal_id="principal-intact", principal_key_fingerprint="a" * 64,
+    )
+    store.commit(
+        make_state(), execution_id="tampered-exec", task_id="tampered-task",
+        verification_valid=True, verification_stage="runtime_result",
+        principal_id="principal-tampered", principal_key_fingerprint="b" * 64,
+    )
+    journal._db.execute(
+        "UPDATE state_commits SET state_json=? WHERE execution_id=?",
+        ('{"goal":"unrelated-tampering"}', "tampered-exec"),
+    )
+
+    # Even though the requested row itself is intact, a point read must not
+    # present it as trusted while the append-only journal fails global replay.
+    with pytest.raises(RuntimeError, match="state_journal_integrity_failure"):
+        journal.get("intact-exec")
+    assert journal._db.in_transaction is False
+    journal.close()
