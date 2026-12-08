@@ -3,6 +3,7 @@ import hashlib
 import pytest
 import sqlite3
 
+from core.canonical_digest import canonical_json_bytes
 from core.provider_operation_ledger import ProviderOperationLedger
 from core.provider_resilience import (
     ProviderExecutionFailure,
@@ -552,3 +553,38 @@ def test_provider_ledger_rejects_derived_and_malformed_paths(tmp_path):
         ProviderOperationLedger(DerivedPath(str(tmp_path / "ledger.sqlite")))
     with pytest.raises(ValueError, match="durable_operation_ledger_path_invalid_unicode"):
         ProviderOperationLedger("bad-\ud800.sqlite")
+
+
+
+def test_provider_ledger_history_rejects_oversized_provider_identity_even_with_valid_digest(tmp_path):
+    ledger = ProviderOperationLedger(str(tmp_path / "oversized-event-provider.sqlite"))
+    ledger.prepare(
+        "oversized-event-provider", principal_id="principal", capability="payment",
+        logical_target="merchant:oversized", payload={"amount": 1},
+    )
+    ledger.begin_attempt("oversized-event-provider", "provider-a")
+    row = ledger._db.execute(
+        "SELECT event_sequence,status,provider,receipt_digest,reconciler_id,previous_event_digest "
+        "FROM provider_operation_events WHERE operation_id=? AND event_sequence=2",
+        ("oversized-event-provider",),
+    ).fetchone()
+    sequence, status, _provider, receipt, reconciler, previous = row
+    payload = {
+        "operation_id": "oversized-event-provider",
+        "event_sequence": sequence,
+        "status": status,
+        "provider": "p" * 257,
+        "receipt_digest": receipt,
+        "reconciler_id": reconciler,
+        "previous_event_digest": previous,
+    }
+    digest = hashlib.sha256(canonical_json_bytes(payload)).hexdigest()
+    ledger._db.execute(
+        "UPDATE provider_operation_events SET provider=?,event_digest=? "
+        "WHERE operation_id=? AND event_sequence=2",
+        (payload["provider"], digest, "oversized-event-provider"),
+    )
+
+    with pytest.raises(RuntimeError, match="provider_operation_event_chain_integrity_failure"):
+        ledger.history("oversized-event-provider")
+    ledger.close()
