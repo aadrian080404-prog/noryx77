@@ -87,10 +87,21 @@ class AgentResult:
                 and self.verification.is_well_formed()
             )
         )
+        def valid_text(value: object, *, max_bytes: int | None = None) -> bool:
+            if type(value) is not str:
+                return False
+            try:
+                encoded_length = len(value.encode("utf-8"))
+            except UnicodeEncodeError:
+                return False
+            return bool(value.strip()) and (
+                max_bytes is None or encoded_length <= max_bytes
+            )
+
         return (
-            isinstance(self.agent_id, str) and bool(self.agent_id.strip())
-            and isinstance(self.task_id, str) and bool(self.task_id.strip())
-            and isinstance(self.status, str) and bool(self.status.strip())
+            valid_text(self.agent_id)
+            and valid_text(self.task_id)
+            and valid_text(self.status)
             and verification_well_formed
-            and isinstance(self.execution_id, str) and len(self.execution_id.encode("utf-8")) <= 256
+            and valid_text(self.execution_id, max_bytes=256)
         )
