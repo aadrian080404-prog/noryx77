@@ -225,3 +225,39 @@ def test_fabric_rejects_noncanonical_budget_type():
     )
     assert not result.commit_eligible
     assert result.verification.reason == "invalid_cognitive_budget"
+
+
+
+def test_fabric_rejects_derived_verification_result_even_when_override_claims_valid():
+    class ForgedVerificationResult(VerificationResult):
+        def is_well_formed(self):
+            return True
+
+    def forged_verifier(_task, _assessments):
+        return ForgedVerificationResult(
+            True, "independent_semantic_verification", "forged_override",
+        )
+
+    result = UniversalIntelligenceFabric(independent_verifier=forged_verifier).assess(
+        task(),
+        (DomainAssessment("scientific", "bounded conclusion", evidence(), 0.9, 0.1),),
+    )
+    assert not result.commit_eligible
+    assert result.verification.reason == "independent_semantic_verification_failed"
+
+
+def test_route_rejects_derived_task_even_when_override_claims_valid():
+    import pytest
+
+    class ForgedTask(TaskSpec):
+        def is_well_formed(self):
+            return True
+
+    forged = ForgedTask(
+        task_id="uif-task", task_type="research", objective="bounded question",
+        input="question", constraints={},
+        verification_requirements=("universal_intelligence",),
+        risk_class="normal", execution_id="uif-exec",
+    )
+    with pytest.raises(ValueError, match="invalid_task"):
+        UniversalIntelligenceFabric().route(forged)
