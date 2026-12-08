@@ -30,10 +30,15 @@ class RecoveryController:
     def __init__(self, *, max_concurrent_operations: int = 2, sqlite_path: str | None = None) -> None:
         if type(max_concurrent_operations) is not int or not 1 <= max_concurrent_operations <= 256:
             raise ValueError("invalid_recovery_concurrency_bound")
-        if sqlite_path is not None and (
-            type(sqlite_path) is not str or not sqlite_path.strip() or sqlite_path == ":memory:"
-        ):
-            raise ValueError("durable_recovery_path_required")
+        if sqlite_path is not None:
+            if type(sqlite_path) is not str or not sqlite_path.strip() or sqlite_path == ":memory:":
+                raise ValueError("durable_recovery_path_required")
+            try:
+                path_length = len(sqlite_path.encode("utf-8"))
+            except UnicodeEncodeError:
+                raise ValueError("durable_recovery_path_invalid_unicode") from None
+            if path_length > 4096:
+                raise ValueError("durable_recovery_path_invalid")
         self._db = None if sqlite_path is None else sqlite3.connect(
             sqlite_path, timeout=30, isolation_level=None, check_same_thread=False,
         )
