@@ -23,7 +23,7 @@ class RecoveryController:
     """Fail-closed recovery state machine with explicit trust restoration.
 
     The monotonic epoch makes recovery changes observable to in-flight work.
-    ``run_if_normal`` additionally serializes the final guarded operation with
+    run_if_normal additionally serializes the final guarded operation with
     recovery transitions, closing the authorization-to-commit TOCTOU window.
     """
 
@@ -119,18 +119,19 @@ class RecoveryController:
             return self._transitioning
 
     def run_concurrent_if_normal(self, operation: Callable[[], T], *, expected_epoch: int | None = None) -> T:
-        """Run bounded independent work while fencing recovery transitions.
+        """Run bounded independent work only with an in-process recovery fence.
 
-        Admission increments the in-flight count under the same condition used
-        by transitions. The operation runs without holding the controller lock,
-        so independent admitted work may overlap. A transition first closes
-        admission, then waits for all admitted operations to finish before
-        changing state and epoch. This is an in-process fence, not a distributed
-        lease and it cannot undo external side effects already submitted.
+        SQLite-backed recovery state is shared across controller instances, but
+        this admission counter is process-local. Until durable cross-process
+        leases and fencing are implemented, concurrent admission is denied for
+        a durable controller rather than implying protection it cannot provide.
         """
         if not callable(operation):
             raise TypeError("operation_required")
         with self._condition:
+            self._ensure_open()
+            if self._db is not None:
+                raise PermissionError("durable_concurrent_admission_unavailable")
             while self._active_operations >= self._max_concurrent_operations:
                 self.require_normal(expected_epoch=expected_epoch)
                 self._condition.wait()
@@ -146,7 +147,7 @@ class RecoveryController:
     def run_if_normal(self, operation: Callable[[], T], *, expected_epoch: int | None = None) -> T:
         """Run one critical operation while recovery remains NORMAL.
 
-        Recovery transitions cannot interleave with ``operation`` because both
+        Recovery transitions cannot interleave with operation because both
         paths use the same re-entrant lock. The operation itself must remain
         bounded and must not invoke external recovery transitions.
         """
