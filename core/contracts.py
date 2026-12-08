@@ -14,15 +14,27 @@ class TaskSpec:
     execution_id: str = ""
 
     def is_well_formed(self) -> bool:
+        def valid_text(value: object, *, required: bool = True, max_bytes: int | None = None) -> bool:
+            if type(value) is not str:
+                return False
+            try:
+                encoded_length = len(value.encode("utf-8"))
+            except UnicodeEncodeError:
+                return False
+            return (not required or bool(value.strip())) and (
+                max_bytes is None or encoded_length <= max_bytes
+            )
+
         return (
-            isinstance(self.task_id, str) and bool(self.task_id.strip())
-            and isinstance(self.task_type, str) and bool(self.task_type.strip())
-            and isinstance(self.objective, str) and bool(self.objective.strip())
-            and isinstance(self.constraints, Mapping)
-            and isinstance(self.verification_requirements, tuple)
-            and all(isinstance(item, str) and bool(item.strip()) for item in self.verification_requirements)
-            and isinstance(self.risk_class, str) and bool(self.risk_class.strip())
-            and isinstance(self.execution_id, str) and len(self.execution_id.encode("utf-8")) <= 256
+            valid_text(self.task_id)
+            and valid_text(self.task_type)
+            and valid_text(self.objective)
+            and type(self.constraints) is dict
+            and all(type(key) is str for key in self.constraints)
+            and type(self.verification_requirements) is tuple
+            and all(valid_text(item) for item in self.verification_requirements)
+            and valid_text(self.risk_class)
+            and valid_text(self.execution_id, required=False, max_bytes=256)
         )
 
 
@@ -37,14 +49,26 @@ class ActionSpec:
     execution_id: str = ""
 
     def is_well_formed(self) -> bool:
+        def valid_text(value: object, *, required: bool = True, max_bytes: int | None = None) -> bool:
+            if type(value) is not str:
+                return False
+            try:
+                encoded_length = len(value.encode("utf-8"))
+            except UnicodeEncodeError:
+                return False
+            return (not required or bool(value.strip())) and (
+                max_bytes is None or encoded_length <= max_bytes
+            )
+
         return (
-            isinstance(self.action_id, str) and bool(self.action_id.strip())
-            and isinstance(self.action_type, str) and bool(self.action_type.strip())
-            and isinstance(self.target, str)
-            and isinstance(self.parameters, Mapping)
-            and isinstance(self.risk_class, str) and bool(self.risk_class.strip())
-            and isinstance(self.requires_authorization, bool)
-            and isinstance(self.execution_id, str) and len(self.execution_id.encode("utf-8")) <= 256
+            valid_text(self.action_id)
+            and valid_text(self.action_type)
+            and valid_text(self.target, required=False)
+            and type(self.parameters) is dict
+            and all(type(key) is str for key in self.parameters)
+            and valid_text(self.risk_class)
+            and type(self.requires_authorization) is bool
+            and valid_text(self.execution_id, required=False, max_bytes=256)
         )
 
 
