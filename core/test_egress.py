@@ -350,3 +350,15 @@ def test_scoped_ipv6_host_is_rejected_without_policy_mutation(tmp_path, host):
         policy.allow("browser", host, 443)
     assert policy.rules() == ()
     policy.close()
+
+
+@pytest.mark.parametrize(
+    "host",
+    ["::ffff:192.0.2.1", "::ffff:127.0.0.1", "0:0:0:0:0:ffff:c000:0201"],
+)
+def test_ipv4_mapped_ipv6_alias_is_rejected_without_policy_mutation(tmp_path, host):
+    policy = EgressPolicy(sqlite_path=str(tmp_path / "mapped-ipv6.sqlite3"))
+    with pytest.raises(ValueError, match="invalid_host"):
+        policy.allow("browser", host, 443)
+    assert policy.rules() == ()
+    policy.close()
