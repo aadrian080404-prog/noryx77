@@ -6,6 +6,13 @@ from core.contracts import TaskSpec, VerificationResult
 from core.operational_runtime import OperationalNORYXRuntime
 
 
+def _utf8_length(value: str, error_code: str) -> int:
+    try:
+        return len(value.encode("utf-8"))
+    except UnicodeEncodeError:
+        raise ValueError(error_code) from None
+
+
 class RuntimeAdapter:
     """Translate a session-bound browser request; client_id is a label, not a principal."""
 
@@ -21,22 +28,19 @@ class RuntimeAdapter:
     ) -> dict:
         if type(client_id) is not str or not client_id.strip():
             raise PermissionError("client_identity_required")
+        if _utf8_length(client_id, "client_identity_invalid_unicode") > 256:
+            raise PermissionError("client_identity_invalid")
         if type(text) is not str or not text.strip():
             raise ValueError("browser_input_required")
-        try:
-            input_size = len(text.encode("utf-8"))
-        except UnicodeEncodeError:
-            raise ValueError("browser_input_invalid_unicode") from None
+        input_size = _utf8_length(text, "browser_input_invalid_unicode")
         if input_size > 8192:
             raise ValueError("browser_input_too_large")
 
         if execution_id is None:
             execution_id = uuid4().hex
-        if (
-            type(execution_id) is not str
-            or not execution_id.strip()
-            or len(execution_id.encode("utf-8")) > 256
-        ):
+        if type(execution_id) is not str or not execution_id.strip():
+            raise ValueError("invalid_execution_id")
+        if _utf8_length(execution_id, "invalid_execution_id") > 256:
             raise ValueError("invalid_execution_id")
         task = TaskSpec(
             task_id="browser:" + execution_id,
