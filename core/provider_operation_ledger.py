@@ -327,8 +327,9 @@ class ProviderOperationLedger:
                     if row[1:5] != (principal_id, capability, logical_target, digest):
                         raise ValueError("provider_operation_id_payload_conflict")
                 self._db.execute("COMMIT")
-            except Exception:
-                self._db.execute("ROLLBACK")
+            except BaseException:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
                 raise
             return self.get(operation_id)
 
@@ -439,8 +440,9 @@ class ProviderOperationLedger:
                     raise RuntimeError("persisted_provider_operation_malformed")
                 self._append_event(self._db, operation_id, *updated)
                 self._db.execute("COMMIT")
-            except Exception:
-                self._db.execute("ROLLBACK")
+            except BaseException:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
                 raise
             return self.get(operation_id)
 
