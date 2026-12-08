@@ -153,3 +153,49 @@ def test_specialist_route_rejects_hostile_string_subclasses():
     assert not route.is_well_formed()
     with pytest.raises(ValueError, match="invalid_specialist_route"):
         _ = route.route_id
+
+
+def test_evidence_rejects_noncanonical_strength_values():
+    import math
+    import pytest
+
+    for value in (True, False, float("nan"), float("inf"), float("-inf"), 10 ** 1000, "0.9", None):
+        item = Evidence("e-invalid", "source-a", "claim", value)
+        assert not item.is_well_formed(), repr(value)
+
+
+def test_domain_assessment_rejects_noncanonical_confidence_and_uncertainty():
+    import math
+
+    for field, value in (
+        ("confidence", True),
+        ("confidence", float("nan")),
+        ("confidence", float("inf")),
+        ("confidence", 10 ** 1000),
+        ("uncertainty", False),
+        ("uncertainty", float("nan")),
+        ("uncertainty", float("-inf")),
+        ("uncertainty", "0.2"),
+    ):
+        values = {
+            "domain": "science",
+            "conclusion": "bounded",
+            "evidence": evidence(),
+            "confidence": 0.5,
+            "uncertainty": 0.2,
+        }
+        values[field] = value
+        assert not DomainAssessment(**values).is_well_formed()
+
+
+def test_domain_assessment_rejects_derived_evidence_and_noncanonical_collections():
+    class DerivedEvidence(Evidence):
+        pass
+
+    derived = DerivedEvidence("e1", "source-a", "claim", 0.9)
+    assert not DomainAssessment(
+        "science", "bounded", (derived,), 0.9, 0.1,
+    ).is_well_formed()
+    assert not DomainAssessment(
+        "science", "bounded", list(evidence()), 0.9, 0.1,
+    ).is_well_formed()
