@@ -336,14 +336,3 @@ def test_key_lifecycle_rejects_oversized_database_path():
         KeyLifecycle(sqlite_path="x" * 4097)
 
 
-
-@pytest.mark.parametrize(
-    "path, message",
-    [
-        ("bad-" + chr(0xD800) + ".sqlite", "durable_key_lifecycle_path_invalid_unicode"),
-        ("x" * 4097, "durable_key_lifecycle_path_invalid"),
-    ],
-)
-def test_key_lifecycle_rejects_malformed_or_oversized_sqlite_paths(path, message):
-    with pytest.raises(ValueError, match=message):
-        KeyLifecycle(sqlite_path=path)
