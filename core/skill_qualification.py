@@ -42,10 +42,15 @@ class SkillQualificationRegistry:
         authorize_approver: Callable[[str, str, str, str], bool] | None = None,
         sqlite_path: str | None = None,
     ) -> None:
-        if sqlite_path is not None and (
-            type(sqlite_path) is not str or not sqlite_path.strip() or sqlite_path == ":memory:"
-        ):
-            raise ValueError("durable_skill_qualification_path_required")
+        if sqlite_path is not None:
+            if type(sqlite_path) is not str or not sqlite_path.strip() or sqlite_path == ":memory:":
+                raise ValueError("durable_skill_qualification_path_required")
+            try:
+                path_length = len(sqlite_path.encode("utf-8"))
+            except UnicodeEncodeError:
+                raise ValueError("durable_skill_qualification_path_invalid_unicode") from None
+            if path_length > 4096:
+                raise ValueError("durable_skill_qualification_path_invalid")
         self._authorize_approver = authorize_approver
         self._records: dict[tuple[str, str, str], SkillQualification] = {}
         self._lock = RLock()
