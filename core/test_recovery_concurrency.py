@@ -263,3 +263,10 @@ class RecoveryCrossControllerFenceTests(unittest.TestCase):
                 executor.run_if_normal(lambda: "must-not-run", expected_epoch=0)
             executor.close()
             responder.close()
+
+    @staticmethod
+    def _capture(errors, callback):
+        try:
+            callback()
+        except Exception as exc:
+            errors.append(exc)
