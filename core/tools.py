@@ -9,6 +9,7 @@ from .security import SecurityBoundary
 from .identity import AgentIdentity
 from .provider_resilience import ResilientProviderExecutor
 
+
 def provider_operation_id(execution_id: str, action_id: str) -> str:
     """Return the canonical stable ID shared by envelopes and provider dispatch."""
     if type(execution_id) is not str or not execution_id.strip():
@@ -21,11 +22,9 @@ def provider_operation_id(execution_id: str, action_id: str) -> str:
     except UnicodeEncodeError:
         raise ValueError("provider_operation_identity_invalid_unicode") from None
     return hashlib.sha256(
-        b"noryx7/provider-operation/v1\x00"
-        + execution_bytes + b"\x00" + action_bytes
+        b"noryx7/provider-operation/v1\\x00"
+        + execution_bytes + b"\\x00" + action_bytes
     ).hexdigest()
-
-
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,11 +153,12 @@ class ToolExecutor:
             else execution_id
         )
 
-        # Side-effecting/unknown capabilities cannot call an arbitrary handler
-        # directly. They must pass through the durable provider ledger and use
-        # the caller's stable action identity. The outer ActionGate remains the
-        # sole authorization boundary.
-        if metadata.effect_class in {"idempotent", "non_idempotent"}:
+        # Side-effecting and unknown-effect capabilities cannot invoke their
+        # raw handler. They must pass through the durable provider ledger and
+        # use the canonical stable action identity. The outer ActionGate stays
+        # the sole authorization boundary. Unknown effect is never treated as
+        # equivalent to pure execution.
+        if metadata.effect_class in {"idempotent", "non_idempotent", "unknown"}:
             if self.provider_executor is None or self.provider_executor.operation_ledger is None:
                 return None, VerificationResult(
                     False, "tool_policy", "provider_operation_ledger_required",
