@@ -542,3 +542,35 @@ def test_sqlite_key_authority_rolls_back_on_base_exception(tmp_path):
     assert registry._db.in_transaction is False
     assert registry.get_active("device-key-1", 1).principal_id == "principal:alice"
     registry.close()
+
+
+
+@pytest.mark.parametrize(
+    "path, message",
+    [
+        ("bad-" + chr(0xD800) + ".sqlite", "durable_principal_registry_path_invalid_unicode"),
+        ("x" * 4097, "durable_principal_registry_path_invalid"),
+    ],
+)
+def test_principal_key_registry_rejects_malformed_or_oversized_sqlite_paths(path, message):
+    with pytest.raises(ValueError, match=message):
+        PrincipalKeyRegistry(sqlite_path=path)
+
+
+@pytest.mark.parametrize(
+    "path, message",
+    [
+        ("bad-" + chr(0xD800) + ".sqlite", "durable_principal_challenge_path_invalid_unicode"),
+        ("x" * 4097, "durable_principal_challenge_path_invalid"),
+    ],
+)
+def test_principal_proof_authority_rejects_malformed_or_oversized_sqlite_paths(
+    tmp_path, path, message,
+):
+    registry_path = str(tmp_path / "principal-registry.sqlite")
+    registry = PrincipalKeyRegistry(sqlite_path=registry_path)
+    with pytest.raises(ValueError, match=message):
+        PrincipalProofAuthority(
+            registry, audience="noryx7-gateway", sqlite_path=path,
+        )
+    registry.close()
