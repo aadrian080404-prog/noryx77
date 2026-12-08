@@ -519,3 +519,24 @@ def test_provider_ledger_attempt_count_must_match_dispatch_event_history(tmp_pat
     with pytest.raises(RuntimeError, match="provider_operation_attempt_history_mismatch"):
         ledger.get("attempt-history")
     ledger.close()
+
+
+def test_provider_ledger_rolls_back_prepare_on_base_exception(tmp_path, monkeypatch):
+    ledger = ProviderOperationLedger(str(tmp_path / "prepare-base-exception.sqlite"))
+    def interrupt(*_args):
+        raise KeyboardInterrupt()
+    monkeypatch.setattr(ledger, "_append_event", interrupt)
+
+    with pytest.raises(KeyboardInterrupt):
+        ledger.prepare(
+            "base-exception-op", principal_id="principal", capability="payment",
+            logical_target="merchant:base-exception", payload={"amount": 1},
+        )
+
+    assert ledger._db.in_transaction is False
+    assert ledger._db.execute(
+        "SELECT COUNT(*) FROM provider_operations WHERE operation_id=?",
+        ("base-exception-op",),
+    ).fetchone()[0] == 0
+    assert ledger.get("base-exception-op") is None
+    ledger.close()
