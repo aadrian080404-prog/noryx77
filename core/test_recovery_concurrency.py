@@ -297,3 +297,16 @@ class RecoveryEpochInputValidationTests(unittest.TestCase):
         self.assertEqual(recovery.active_operations, 0)
         self.assertEqual(recovery.snapshot(), (RecoveryState.NORMAL, 0))
         recovery.close()
+
+
+
+@pytest.mark.parametrize(
+    "path, message",
+    [
+        ("bad-" + chr(0xD800) + ".sqlite", "durable_recovery_path_invalid_unicode"),
+        ("x" * 4097, "durable_recovery_path_invalid"),
+    ],
+)
+def test_recovery_controller_rejects_malformed_or_oversized_sqlite_paths(path, message):
+    with pytest.raises(ValueError, match=message):
+        RecoveryController(sqlite_path=path)
