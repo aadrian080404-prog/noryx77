@@ -133,7 +133,9 @@ class UniversalIntelligenceFabric:
 
     def route(self, task: TaskSpec) -> SpecialistRoute:
         """Select a bounded cognitive route; this changes cognition, never authority."""
-        if not isinstance(task, TaskSpec) or not task.is_well_formed():
+        # A TaskSpec subclass can override validation or field access. Routing
+        # consumes untrusted task data, so only the canonical contract is admitted.
+        if type(task) is not TaskSpec or not TaskSpec.is_well_formed(task):
             raise ValueError("invalid_task")
         objective = task.objective.lower()
         task_input = (task.input or "").lower()
@@ -198,7 +200,12 @@ class UniversalIntelligenceFabric:
                 independent_check = self.independent_verifier(task, assessments)
             except Exception:
                 independent_check = None
-            if (isinstance(independent_check, VerificationResult) and independent_check.is_well_formed() and independent_check.valid and independent_check.stage == "independent_semantic_verification"):
+            if (
+                type(independent_check) is VerificationResult
+                and VerificationResult.is_well_formed(independent_check)
+                and independent_check.valid is True
+                and independent_check.stage == "independent_semantic_verification"
+            ):
                 verification = VerificationResult(True, "universal_intelligence", "independent_semantic_verification_ok", (f"evidence_coverage={coverage:.3f}", f"budget={budget}", f"risk_high={high_risk}", f"high_uncertainty={high_uncertainty}"))
             else:
                 verification = VerificationResult(False, "universal_intelligence", "independent_semantic_verification_failed", (f"evidence_coverage={coverage:.3f}", f"budget={budget}", f"risk_high={high_risk}", f"high_uncertainty={high_uncertainty}"))
