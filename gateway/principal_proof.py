@@ -36,6 +36,18 @@ def _text(value: object, field: str) -> str:
     return value
 
 
+def _durable_sqlite_path(value: object, field: str) -> str:
+    if type(value) is not str or not value.strip() or value == ":memory:":
+        raise ValueError(f"{field}_required")
+    try:
+        encoded_length = len(value.encode("utf-8"))
+    except UnicodeEncodeError:
+        raise ValueError(f"{field}_invalid_unicode") from None
+    if encoded_length > 4096:
+        raise ValueError(f"{field}_invalid")
+    return value
+
+
 @dataclass(frozen=True, slots=True)
 class PrincipalKeyRecord:
     principal_id: str
@@ -90,10 +102,8 @@ class PrincipalKeyRegistry:
     """Explicit trust-anchor store; SQLite mode persists public-key enrollment and revocation."""
 
     def __init__(self, *, sqlite_path: str | None = None) -> None:
-        if sqlite_path is not None and (
-            type(sqlite_path) is not str or not sqlite_path.strip() or sqlite_path == ":memory:"
-        ):
-            raise ValueError("durable_principal_registry_path_required")
+        if sqlite_path is not None:
+            _durable_sqlite_path(sqlite_path, "durable_principal_registry_path")
         self._records: dict[tuple[str, int], PrincipalKeyRecord] = {}
         self._revoked: set[tuple[str, int]] = set()
         self._lock = threading.RLock()
@@ -329,10 +339,8 @@ class PrincipalProofAuthority:
             raise ValueError("invalid_challenge_capacity")
         self._ttl = challenge_ttl_seconds
         self._capacity = max_pending_challenges
-        if sqlite_path is not None and (
-            type(sqlite_path) is not str or not sqlite_path.strip() or sqlite_path == ":memory:"
-        ):
-            raise ValueError("durable_principal_challenge_path_required")
+        if sqlite_path is not None:
+            _durable_sqlite_path(sqlite_path, "durable_principal_challenge_path")
         self._pending: dict[str, PrincipalChallenge] = {}
         self._lock = threading.RLock()
         self._closed = False
