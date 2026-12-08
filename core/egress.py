@@ -131,8 +131,20 @@ class EgressPolicy:
         ):
             raise ValueError("invalid_host")
         try:
-            return str(ipaddress.ip_address(value))
-        except ValueError:
+            address = ipaddress.ip_address(value)
+            if (
+                isinstance(address, ipaddress.IPv6Address)
+                and address.ipv4_mapped is not None
+            ):
+                # IPv4-mapped IPv6 has a second textual identity for an IPv4
+                # endpoint. Reject the alias so policy keys cannot diverge
+                # from the address family used by the socket layer.
+                raise ValueError("invalid_host")
+            return str(address)
+        except ValueError as exc:
+            if str(exc) == "invalid_host":
+                raise
+
             # Treat this field as a DNS hostname, never as a URL, URI authority,
             # socket path, or resolver-specific shorthand.
             if (
