@@ -107,8 +107,8 @@ def test_browser_adapter_rejects_invalid_unicode_input():
 @pytest.mark.parametrize(
     ("client_id", "text", "execution_id", "reason"),
     [
-        ("\\ud800", "hello", "exec-7", "client_identity_invalid_unicode"),
-        ("client-1", "hello", "\\ud800", "invalid_execution_id"),
+        ("\ud800", "hello", "exec-7", "client_identity_invalid_unicode"),
+        ("client-1", "hello", "\ud800", "invalid_execution_id"),
     ],
 )
 def test_browser_adapter_rejects_malformed_unicode_identity_fields(client_id, text, execution_id, reason):
