@@ -282,9 +282,12 @@ class Hypersynth:
             except Exception:
                 return self._reject("allocation", routed_task, VerificationResult(False, "allocation", "qualification_snapshot_unavailable"))
             assignments.append((selected, child, step, qualification_snapshot, fabric))
-        qualification_snapshots = tuple(
-            snapshot for _, _, _, snapshot, _ in assignments if snapshot is not None
-        )
+        qualification_snapshot_by_key = {}
+        for _, _, _, snapshot, _ in assignments:
+            if snapshot is not None:
+                key = (snapshot.agent_id, snapshot.skill_name, snapshot.version)
+                qualification_snapshot_by_key[key] = snapshot
+        qualification_snapshots = tuple(qualification_snapshot_by_key.values())
         results = []
         for index, (agent, child, step, qualification_snapshot, fabric) in enumerate(assignments):
             timeout = self._deadline_rejection(routed_task, "execution", deadline_check)

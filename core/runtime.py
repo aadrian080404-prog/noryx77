@@ -708,15 +708,20 @@ class NORYXRuntime:
                         task.constraints.get("_noryx7_skill_version", "1")
                         if isinstance(task.constraints, dict) else "1"
                     )
+                    expected_bindings = {
+                        (getattr(item, "agent_id", None), task.task_type, required_version)
+                        for item in results
+                    }
+                    actual_bindings = {
+                        (getattr(snapshot, "agent_id", None),
+                         getattr(snapshot, "skill_name", None),
+                         getattr(snapshot, "version", None))
+                        for snapshot in snapshots
+                    } if type(snapshots) is tuple else set()
                     if (
                         type(snapshots) is not tuple
-                        or len(snapshots) != len(results)
-                        or any(
-                            snapshot.agent_id != getattr(item, "agent_id", None)
-                            or snapshot.skill_name != task.task_type
-                            or snapshot.version != required_version
-                            for snapshot, item in zip(snapshots, results)
-                        )
+                        or not snapshots
+                        or actual_bindings != expected_bindings
                     ):
                         raise PermissionError("qualification_commit_evidence_missing")
                     return qualification_registry.run_if_unchanged(

@@ -309,3 +309,37 @@ class HypersynthTests(unittest.TestCase):
 
 
 if __name__ == "__main__": unittest.main()
+
+
+def test_qualification_commit_snapshots_are_deduplicated_for_multi_step_plans():
+    qualifications = SkillQualificationRegistry(
+        authorize_approver=lambda actor, agent, skill, digest: actor == "reviewer",
+    )
+    agent_id = "deterministic"
+    qualifications.propose(agent_id, "research", "1", proposer_id="owner")
+    qualifications.transition(
+        agent_id, "research", "1", expected_status="proposed",
+        new_status="sandboxed", actor_id="sandbox", evidence_digest="a" * 64,
+    )
+    qualifications.transition(
+        agent_id, "research", "1", expected_status="sandboxed",
+        new_status="tested", actor_id="test-runner", evidence_digest="b" * 64,
+        tests_passed=True,
+    )
+    qualifications.transition(
+        agent_id, "research", "1", expected_status="tested",
+        new_status="approved", actor_id="reviewer", evidence_digest="a" * 64,
+    )
+    runtime = HypersynthRuntime(
+        self.verifier, self.router, qualification_registry=qualifications,
+    )
+    task = self.task(
+        task_id="qualified-multi-step",
+        constraints={"subtasks": ["one", "two", "three"]},
+    )
+    result = runtime.run(task)
+    self.assertEqual(result["status"], "completed_uncommitted")
+    snapshots = result["qualification_snapshots"]
+    self.assertEqual(len(snapshots), 1)
+    self.assertEqual(snapshots[0].agent_id, agent_id)
+    self.assertEqual(snapshots[0].skill_name, "research")
