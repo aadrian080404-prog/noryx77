@@ -540,3 +540,15 @@ def test_provider_ledger_rolls_back_prepare_on_base_exception(tmp_path, monkeypa
     ).fetchone()[0] == 0
     assert ledger.get("base-exception-op") is None
     ledger.close()
+
+
+
+def test_provider_ledger_rejects_derived_and_malformed_paths(tmp_path):
+    class DerivedPath(str):
+        def strip(self, *args, **kwargs):
+            raise AssertionError("hostile_path_method_called")
+
+    with pytest.raises(ValueError, match="durable_operation_ledger_path_required"):
+        ProviderOperationLedger(DerivedPath(str(tmp_path / "ledger.sqlite")))
+    with pytest.raises(ValueError, match="durable_operation_ledger_path_invalid_unicode"):
+        ProviderOperationLedger("bad-\\ud800.sqlite")
