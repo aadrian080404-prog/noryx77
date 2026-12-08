@@ -9,6 +9,16 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
+
+def _unit_interval(value: object) -> bool:
+    # bool is an int subclass but is not a meaningful confidence/strength.
+    if type(value) not in (int, float):
+        return False
+    try:
+        return 0 <= value <= 1
+    except (TypeError, ValueError, OverflowError):
+        return False
+
 from .contracts import TaskSpec, VerificationResult
 from .canonical_digest import canonical_sha256
 
@@ -22,10 +32,10 @@ class Evidence:
 
     def is_well_formed(self) -> bool:
         return (
-            isinstance(self.evidence_id, str) and bool(self.evidence_id.strip())
-            and isinstance(self.source, str) and bool(self.source.strip())
-            and isinstance(self.claim, str) and bool(self.claim.strip())
-            and isinstance(self.strength, (int, float)) and 0.0 <= float(self.strength) <= 1.0
+            type(self.evidence_id) is str and bool(self.evidence_id.strip())
+            and type(self.source) is str and bool(self.source.strip())
+            and type(self.claim) is str and bool(self.claim.strip())
+            and _unit_interval(self.strength)
         )
 
 
@@ -42,18 +52,17 @@ class DomainAssessment:
 
     def is_well_formed(self) -> bool:
         return (
-            isinstance(self.domain, str) and bool(self.domain.strip())
-            and isinstance(self.conclusion, str) and bool(self.conclusion.strip())
-            and isinstance(self.evidence, tuple)
-            and all(isinstance(item, Evidence) and item.is_well_formed() for item in self.evidence)
-            and isinstance(self.confidence, (int, float)) and 0.0 <= float(self.confidence) <= 1.0
-            and isinstance(self.uncertainty, (int, float)) and 0.0 <= float(self.uncertainty) <= 1.0
-            and isinstance(self.contradictions, tuple)
-            and all(isinstance(item, str) and bool(item.strip()) for item in self.contradictions)
-            and isinstance(self.risk_level, str) and bool(self.risk_level.strip())
-            and isinstance(self.strategy, str) and bool(self.strategy.strip())
+            type(self.domain) is str and bool(self.domain.strip())
+            and type(self.conclusion) is str and bool(self.conclusion.strip())
+            and type(self.evidence) is tuple
+            and all(type(item) is Evidence and item.is_well_formed() for item in self.evidence)
+            and _unit_interval(self.confidence)
+            and _unit_interval(self.uncertainty)
+            and type(self.contradictions) is tuple
+            and all(type(item) is str and bool(item.strip()) for item in self.contradictions)
+            and type(self.risk_level) is str and bool(self.risk_level.strip())
+            and type(self.strategy) is str and bool(self.strategy.strip())
         )
-
 
 @dataclass(frozen=True)
 class SpecialistRoute:
