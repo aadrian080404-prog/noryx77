@@ -228,9 +228,9 @@ class WorkerExecutionEnvelope:
 
 
     def validate_complete_runtime_bindings(
-        self, task, action, *, principal_id, context_snapshot=None,
-        capability_metadata=None, identity=None, identity_registry=None,
-        recovery_epoch=None, specialist_route=None,
+        self, task, action, *, principal_id, parent_task=None,
+        context_snapshot=None, capability_metadata=None, identity=None,
+        identity_registry=None, recovery_epoch=None, specialist_route=None,
         qualification_snapshot=None, qualification_registry=None,
     ) -> None:
         """Require every runtime authority/evidence binding before canonical dispatch.
@@ -259,6 +259,14 @@ class WorkerExecutionEnvelope:
         for present, reason in required:
             if not present:
                 raise ValueError(reason)
+
+        if (
+            type(parent_task) is not TaskSpec
+            or not parent_task.is_well_formed()
+            or parent_task.task_id != self.task_id
+            or parent_task.execution_id != self.execution_id
+        ):
+            raise ValueError("worker_parent_task_binding_mismatch")
 
         self.validate_runtime_bindings(
             task, action, principal_id=principal_id,
