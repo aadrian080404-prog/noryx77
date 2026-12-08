@@ -993,6 +993,7 @@ def test_canonical_worker_envelope_mode_rejects_qualification_change_after_dispa
     bindings = {
         "principal_id": principal.agent_id,
         "principal_registry": principal_registry,
+        "parent_task": parent_task(),
         "context_snapshot": context,
         "capability_metadata": CapabilityMetadata("search", "1.0.0", "pure", "normal"),
         "specialist_route": route,
@@ -1177,8 +1178,8 @@ def test_strict_worker_adapter_rejects_missing_parent_task_before_dispatch():
     from core.recovery import RecoveryController
 
     task, action = runtime_pair()
-    principal = AgentIdentity("principal-1", b"\\x0a" * 32)
-    worker = AgentIdentity("agent-1", b"\\x0b" * 32)
+    principal = AgentIdentity("principal-1", b"\x0a" * 32)
+    worker = AgentIdentity("agent-1", b"\x0b" * 32)
     principals, workers = IdentityRegistry(), IdentityRegistry()
     principals.register(principal)
     workers.register(worker)
