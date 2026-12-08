@@ -307,3 +307,19 @@ def test_key_lifecycle_refreshes_audit_snapshot_across_live_instances(tmp_path):
     assert [record.version for record in first.history()] == [1, 2]
     first.close()
     second.close()
+
+
+def test_key_lifecycle_rejects_noncontiguous_audit_sequence(tmp_path):
+    path = str(tmp_path / "key-audit-sequence-gap.sqlite3")
+    lifecycle = KeyLifecycle(sqlite_path=path)
+    lifecycle.register("signing")
+    lifecycle.rotate("signing")
+    with sqlite3.connect(path) as db:
+        db.execute(
+            "UPDATE key_lifecycle_events SET sequence=9 WHERE sequence=2"
+        )
+    with pytest.raises(RuntimeError, match="persisted_key_lifecycle_audit_invalid"):
+        lifecycle.history()
+    with pytest.raises(RuntimeError, match="persisted_key_lifecycle_audit_invalid"):
+        lifecycle.require_active("signing")
+    lifecycle.close()
