@@ -267,11 +267,23 @@ class StateJournal:
     def get(self, execution_id: str) -> StateCommit | None:
         with self._lock:
             self._ensure_open()
-            row = self._db.execute(
-                "SELECT execution_id,task_id,state_json,verification_stage,sequence,principal_id,principal_key_fingerprint,record_digest,schema_version "
-                "FROM state_commits WHERE execution_id=?", (execution_id,)
-            ).fetchone()
-            return None if row is None else self._from_row(row)
+            # A point lookup must not bless one intact row while another row
+            # makes the append-only journal globally inconsistent. Keep the
+            # full-chain check and selected read in one SQLite read snapshot.
+            self._db.execute("BEGIN")
+            try:
+                self.recover()
+                row = self._db.execute(
+                    "SELECT execution_id,task_id,state_json,verification_stage,sequence,principal_id,principal_key_fingerprint,record_digest,schema_version "
+                    "FROM state_commits WHERE execution_id=?", (execution_id,)
+                ).fetchone()
+                commit = None if row is None else self._from_row(row)
+                self._db.execute("COMMIT")
+                return commit
+            except BaseException:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
 
     def recover(self) -> dict[str, StateCommit]:
         with self._lock:
