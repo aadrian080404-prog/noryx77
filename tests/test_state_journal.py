@@ -535,3 +535,14 @@ def test_point_read_rejects_unrelated_tampered_journal_record(tmp_path):
         journal.get("intact-exec")
     assert journal._db.in_transaction is False
     journal.close()
+
+
+
+def test_state_journal_rejects_malformed_unicode_path_before_sqlite(tmp_path):
+    with pytest.raises(ValueError, match="journal_path_invalid_unicode"):
+        StateJournal(str(tmp_path / ("bad-" + chr(0xD800) + ".sqlite")))
+
+
+def test_state_journal_rejects_oversized_path_before_sqlite():
+    with pytest.raises(ValueError, match="journal_path_invalid"):
+        StateJournal("x" * 4097)
