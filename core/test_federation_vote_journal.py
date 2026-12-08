@@ -223,3 +223,32 @@ def test_evaluate_persisted_requires_membership_binding_for_existing_votes(tmp_p
     with pytest.raises(RuntimeError, match="persisted_federation_membership_unbound"):
         journal.evaluate_persisted(make_quorum(), epoch=12, proposal_digest=DIGEST)
     journal.close()
+
+
+def test_vote_journal_rejects_derived_quorum_and_vote_containers(tmp_path):
+    class DerivedQuorum(FederationQuorum):
+        def evaluate(self, votes, *, proposal_digest, epoch):
+            raise AssertionError("derived quorum must not execute")
+
+    class DerivedVotes(list):
+        pass
+
+    journal = FederationVoteJournal(str(tmp_path / "derived-inputs.sqlite"))
+    derived = DerivedQuorum(
+        ("node-a", "node-b", "node-c"), epoch=12,
+        verify_signature=lambda vote: vote.signature == b"valid",
+    )
+    with pytest.raises(TypeError, match="federation_quorum_required"):
+        journal.submit(derived, (), proposal_digest=DIGEST, epoch=12)
+    with pytest.raises(TypeError, match="vote_sequence_required"):
+        journal.submit(make_quorum(), DerivedVotes(), proposal_digest=DIGEST, epoch=12)
+    assert journal.votes(epoch=12, proposal_digest=DIGEST) == ()
+    journal.close()
+
+
+def test_vote_journal_rejects_string_subclass_path():
+    class DerivedPath(str):
+        pass
+
+    with pytest.raises(ValueError, match="durable_federation_vote_path_required"):
+        FederationVoteJournal(DerivedPath("/tmp/derived-votes.sqlite"))
