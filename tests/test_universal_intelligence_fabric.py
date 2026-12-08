@@ -261,3 +261,34 @@ def test_route_rejects_derived_task_even_when_override_claims_valid():
     )
     with pytest.raises(ValueError, match="invalid_task"):
         UniversalIntelligenceFabric().route(forged)
+
+
+
+def test_route_rejects_non_text_input_before_semantic_routing():
+    import pytest
+
+    malformed = TaskSpec(
+        task_id="uif-task", task_type="research", objective="bounded question",
+        input={"prompt": "question"}, constraints={},
+        verification_requirements=("universal_intelligence",),
+        risk_class="normal", execution_id="uif-exec",
+    )
+    with pytest.raises(ValueError, match="invalid_task"):
+        UniversalIntelligenceFabric().route(malformed)
+
+
+def test_route_rejects_hostile_task_scalar_subclasses():
+    import pytest
+
+    class HostileString(str):
+        def strip(self, *args, **kwargs):
+            raise AssertionError("hostile_task_method_called")
+
+    malformed = TaskSpec(
+        task_id="uif-task", task_type="research", objective=HostileString("question"),
+        input="question", constraints={},
+        verification_requirements=("universal_intelligence",),
+        risk_class="normal", execution_id="uif-exec",
+    )
+    with pytest.raises(ValueError, match="invalid_task"):
+        UniversalIntelligenceFabric().route(malformed)
