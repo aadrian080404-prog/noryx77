@@ -390,6 +390,7 @@ class Hypersynth:
                     envelope_bindings = {
                         "principal_id": authenticated_principal.agent_id,
                         "principal_registry": self.principal_registry,
+                        "parent_task": routed_task,
                         "context_snapshot": worker_context_snapshot,
                         "capability_metadata": capability_metadata,
                         "recovery_epoch": recovery_epoch,
