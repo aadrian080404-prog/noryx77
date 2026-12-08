@@ -1094,3 +1094,31 @@ def test_pure_worker_envelope_rejects_unexpected_provider_operation_identity():
     item = envelope(provider_operation_id="unexpected-operation")
     with pytest.raises(ValueError, match="worker_provider_operation_identity_unexpected"):
         item.validate_runtime_bindings(task, action, principal_id="principal-1")
+
+
+def test_principal_proof_result_is_not_coerced_into_worker_agent_identity():
+    from gateway.principal_proof import AuthenticatedPrincipal
+    from core.worker_execution import CanonicalWorkerAdapter
+
+    calls = []
+
+    class Gate:
+        def authorize_and_execute(self, *args, **kwargs):
+            calls.append("dispatch")
+            raise AssertionError("unverified principal proof must not reach dispatch")
+
+    class Agent:
+        agent_id = "agent-1"
+
+    task, action = runtime_pair()
+    proof = AuthenticatedPrincipal(
+        "principal-1", "device-key-1", 1, "challenge-1",
+        "noryx7-gateway", 100,
+    )
+    result = CanonicalWorkerAdapter(Gate()).execute(
+        Agent(), task, action, calls_used=0, execution_id="exec-1",
+        authenticated_principal=proof,
+    )
+    assert result.result is None
+    assert result.verification.reason == "worker_authenticated_principal_invalid"
+    assert calls == []
