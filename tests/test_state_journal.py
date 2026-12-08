@@ -487,3 +487,24 @@ def test_append_fails_closed_when_existing_journal_is_tampered(tmp_path):
     assert len(store) == 1
     assert journal._db.execute("SELECT COUNT(*) FROM state_commits").fetchone()[0] == 1
     journal.close()
+
+
+def test_state_journal_rolls_back_append_on_base_exception(tmp_path):
+    journal = StateJournal(str(tmp_path / "base-exception-rollback.db"))
+    store = StateStore()
+    commit = store.commit(
+        make_state(), execution_id="base-exception-exec", task_id="base-exception-task",
+        verification_valid=True, verification_stage="runtime_result",
+        principal_id="base-exception-principal", principal_key_fingerprint="f" * 64,
+    )
+
+    def interrupt_recovery():
+        raise KeyboardInterrupt()
+
+    journal.recover = interrupt_recovery
+    with pytest.raises(KeyboardInterrupt):
+        journal.append(commit)
+
+    assert journal._db.in_transaction is False
+    assert journal._db.execute("SELECT COUNT(*) FROM state_commits").fetchone()[0] == 0
+    journal.close()
