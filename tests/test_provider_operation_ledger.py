@@ -588,3 +588,9 @@ def test_provider_ledger_history_rejects_oversized_provider_identity_even_with_v
     with pytest.raises(RuntimeError, match="provider_operation_event_chain_integrity_failure"):
         ledger.history("oversized-event-provider")
     ledger.close()
+
+
+
+def test_provider_ledger_rejects_oversized_sqlite_path():
+    with pytest.raises(ValueError, match="durable_operation_ledger_path_invalid"):
+        ProviderOperationLedger("x" * 4097)
