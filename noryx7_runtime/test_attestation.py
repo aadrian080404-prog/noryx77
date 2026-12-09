@@ -206,3 +206,23 @@ def test_truthy_non_boolean_signature_verifier_is_rejected():
     assert verify_attestation(signed, TruthyVerifier()) is False
     chain_verifier = AttestationChainVerifier(TruthyVerifier())
     assert chain_verifier.verify_chain([signed]) is False
+
+
+def test_attestation_rejects_derived_bytes_signatures_at_every_boundary():
+    signer = Ed25519AttestationSigner.generate()
+    signed = signed_attestation(make_attestation(signer), signer)
+    verifier = Ed25519AttestationVerifier.from_public_key_bytes(signer.public_key_bytes)
+
+    class DerivedBytes(bytes):
+        pass
+
+    derived_signature = DerivedBytes(signed.signature)
+    assert verifier.verify(signed, derived_signature) is False
+    assert verify_attestation(dataclasses.replace(signed, signature=derived_signature), signer) is False
+
+    class DerivedBytesSigner:
+        def sign(self, attestation):
+            return derived_signature
+
+    with pytest.raises(ValueError):
+        signed_attestation(make_attestation(signer), DerivedBytesSigner())
