@@ -181,7 +181,7 @@ def test_gateway_session_endpoint_does_not_coerce_non_string_identity_fields():
         server.server_close()
 
 
-def _proof_gateway():
+def _proof_gateway(tmp_path):
     import base64
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -193,11 +193,12 @@ def _proof_gateway():
     public = private.public_key().public_bytes(
         serialization.Encoding.Raw, serialization.PublicFormat.Raw,
     )
-    registry = PrincipalKeyRegistry()
+    path = str(tmp_path / "principal-proof.sqlite3")
+    registry = PrincipalKeyRegistry(sqlite_path=path)
     registry.register(PrincipalKeyRecord(
         "principal:browser-user", "browser-key-1", 1, public, "test-enrollment",
     ))
-    authority = PrincipalProofAuthority(registry, audience="noryx7-gateway")
+    authority = PrincipalProofAuthority(registry, audience="noryx7-gateway", sqlite_path=path)
     gateway = NoryxGateway(
         runtime_adapter=RuntimeAdapter(FakeRuntime()),
         bootstrap_token="bootstrap-test",
@@ -207,12 +208,12 @@ def _proof_gateway():
     return gateway, private, authority
 
 
-def test_gateway_http_ed25519_challenge_issues_authenticated_session():
+def test_gateway_http_ed25519_challenge_issues_authenticated_session(tmp_path):
     import base64
 
     from http.server import ThreadingHTTPServer
 
-    gateway, private, authority = _proof_gateway()
+    gateway, private, authority = _proof_gateway(tmp_path)
     server = ThreadingHTTPServer(("127.0.0.1", 0), gateway.handler_class())
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -260,11 +261,11 @@ def test_gateway_http_ed25519_challenge_issues_authenticated_session():
         authority.close()
 
 
-def test_gateway_authenticated_profile_rejects_legacy_bootstrap_session():
+def test_gateway_authenticated_profile_rejects_legacy_bootstrap_session(tmp_path):
     import base64
     from http.server import ThreadingHTTPServer
 
-    gateway, _, authority = _proof_gateway()
+    gateway, _, authority = _proof_gateway(tmp_path)
     server = ThreadingHTTPServer(("127.0.0.1", 0), gateway.handler_class())
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -293,7 +294,7 @@ def test_gateway_authenticated_profile_rejects_legacy_bootstrap_session():
         authority.close()
 
 
-def test_gateway_rejects_duplicate_json_keys_before_challenge_issue():
+def test_gateway_rejects_duplicate_json_keys_before_challenge_issue(tmp_path):
     from http.server import ThreadingHTTPServer
 
     gateway, _, authority = _proof_gateway()
@@ -322,7 +323,7 @@ def test_gateway_rejects_duplicate_json_keys_before_challenge_issue():
         authority.close()
 
 
-def test_gateway_binds_authenticated_session_to_exact_raw_body_bytes():
+def test_gateway_binds_authenticated_session_to_exact_raw_body_bytes(tmp_path):
     import base64
     from http.server import ThreadingHTTPServer
 
