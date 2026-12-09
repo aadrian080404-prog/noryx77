@@ -1443,3 +1443,14 @@ All five gates can be developed concurrently as isolated, testable workstreams, 
 5. W10/W11: bind qualification approvals to verifiable authority and specify membership-change/finality semantics before any distributed-governance claim.
 
 A successful CI run verifies the tested repository state; it does not activate optional runtime configuration or prove external authorities, network controls, provider settlement, distributed consensus or production readiness.
+
+
+### Transaction ownership and read-snapshot hardening — W03/W04/W09/W10
+- W03: StateJournal.get() and recover() reuse an enclosing SQLite transaction and only commit/roll back a transaction they opened. Point reads continue to validate the journal in the same snapshot; a regression test proves a caller-owned transaction remains open after get().
+- W04: durable RecoveryController.run_if_normal() rejects entry when the caller already owns a SQLite transaction (recovery_transaction_already_active). It does not execute the guarded callback or absorb the caller's transaction; a regression test checks both properties and confirms the durable recovery state is unchanged.
+- W09: KeyLifecycle.require_active() now reuses a caller-owned transaction. get_version(), snapshot() and history() bind audit-chain validation and record reads to one SQLite snapshot, preserving caller ownership where applicable. Regression tests cover caller-owned authorization and atomic snapshot/history reads.
+- W10: SkillQualificationRegistry.run_if_unchanged() now reuses a caller-owned transaction and only commits or rolls back a transaction it owns. The qualification revision check and callback therefore remain inside an enclosing canonical commit boundary when one is supplied.
+- These changes address transaction ownership and intra-database snapshot consistency only. They do not provide cross-database atomic commit, distributed fencing, external key custody or signed reviewer attestations.
+- Exact code/test commits in this cycle: W03 1f871e5 / 2cb1ec4 / e51ba08; W04 1f871e5 / 2cb1ec4 / e51ba08; W09 ca6e141 / 2d11c48 / 713af31 / f69ac7c; W10 4797c95 / f6c8476.
+- CI must be checked against the exact current branch HEAD before treating this cycle as verified. Earlier successful workflows on preceding commits do not transfer to these changes.
+- W01/W02 remain the principal integration blocker: the gateway still issues label-only sessions, and strict WorkerExecutionEnvelope enforcement remains opt-in in the HYPERSYNTH path. Do not treat either as closed.
