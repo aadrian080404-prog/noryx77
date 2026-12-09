@@ -59,3 +59,48 @@ def test_state_journal_rejects_noncanonical_state_before_commit(tmp_path):
         assert len(store) == 0
 
     journal.close()
+
+
+def test_state_store_does_not_publish_commit_when_journal_append_fails(tmp_path, monkeypatch):
+    import pytest
+    import sqlite3
+
+    path = str(tmp_path / "state-append-rollback.db")
+    journal = StateJournal(path)
+    store = StateStore(journal=journal)
+    digest = hashlib.sha256(b"input").hexdigest()
+    state = NORYXState(input_digest=digest, goal="atomic publication", confidence=1.0)
+
+    def reject_append(_commit):
+        raise sqlite3.IntegrityError("injected_journal_append_failure")
+
+    monkeypatch.setattr(journal, "append", reject_append)
+    with pytest.raises(sqlite3.IntegrityError, match="injected_journal_append_failure"):
+        store.commit(
+            state,
+            execution_id="exec-atomic",
+            task_id="task-atomic",
+            verification_valid=True,
+            verification_stage="runtime_result",
+            principal_id="deterministic",
+            principal_key_fingerprint="b" * 64,
+        )
+
+    assert len(store) == 0
+    assert store.version == 0
+    assert journal.recover() == {}
+
+    monkeypatch.undo()
+    committed = store.commit(
+        state,
+        execution_id="exec-atomic",
+        task_id="task-atomic",
+        verification_valid=True,
+        verification_stage="runtime_result",
+        principal_id="deterministic",
+        principal_key_fingerprint="b" * 64,
+    )
+    assert committed.sequence == 1
+    assert store.version == 1
+    assert journal.get("exec-atomic") == committed
+    journal.close()
