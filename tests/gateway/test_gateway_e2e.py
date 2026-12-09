@@ -459,3 +459,75 @@ def test_authenticated_gateway_requires_protected_worker_envelope_runtime(tmp_pa
         assert str(exc) == "protected_worker_envelope_runtime_required"
     else:
         raise AssertionError("proof-authenticated gateway accepted a legacy runtime profile")
+
+
+
+def test_gateway_holds_principal_revocation_lease_through_runtime_dispatch(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    import threading
+
+    from gateway.auth import SessionError
+    from gateway.principal_proof import PrincipalKeyRegistry
+
+    gateway, private, authority = _proof_gateway(tmp_path)
+    body = b'{"client_id":"lease-dispatch-e2e"}'
+    challenge = authority.issue_challenge(
+        key_id="browser-key-1", key_version=1, method="POST",
+        target="/v1/session", body=body, session_client_id="lease-dispatch-e2e",
+    )
+    token = gateway.create_authenticated_session(
+        challenge_id=challenge.challenge_id, signature=private.sign(challenge.statement),
+        client_id="lease-dispatch-e2e", request_body=body,
+    )["session_token"]
+
+    other_registry = PrincipalKeyRegistry(
+        sqlite_path=str(tmp_path / "principal-proof.sqlite3"),
+    )
+    dispatch_entered = threading.Event()
+    release_dispatch = threading.Event()
+    revoke_started = threading.Event()
+    revoke_completed = threading.Event()
+    runtime_calls = []
+
+    def protected_runtime(**_kwargs):
+        runtime_calls.append("dispatch")
+        dispatch_entered.set()
+        if not release_dispatch.wait(timeout=5):
+            raise AssertionError("protected_dispatch_release_timeout")
+        return {"status": "completed", "result": "lease-held"}
+
+    def revoke():
+        revoke_started.set()
+        other_registry.revoke("browser-key-1", 1)
+        revoke_completed.set()
+
+    gateway.runtime.execute = protected_runtime
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            dispatch = pool.submit(
+                gateway.execute, session_token=token, text="protected operation",
+            )
+            assert dispatch_entered.wait(timeout=5)
+            revocation = pool.submit(revoke)
+            assert revoke_started.wait(timeout=5)
+            assert not revoke_completed.wait(timeout=0.1), (
+                "principal_revocation_must_wait_for_protected_dispatch"
+            )
+            release_dispatch.set()
+            result = dispatch.result(timeout=5)
+            revocation.result(timeout=5)
+
+        assert result["status"] == "completed"
+        assert result["result"] == "lease-held"
+        assert revoke_completed.is_set()
+        try:
+            gateway.execute(session_token=token, text="must now be rejected")
+        except SessionError as exc:
+            assert str(exc) == "authenticated_principal_revoked"
+        else:
+            raise AssertionError("revoked principal dispatched after lease release")
+        assert runtime_calls == ["dispatch"]
+    finally:
+        release_dispatch.set()
+        authority.close()
+        other_registry.close()
