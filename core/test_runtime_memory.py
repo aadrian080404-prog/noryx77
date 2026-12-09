@@ -56,6 +56,7 @@ class RuntimeEncryptedMemoryTests(unittest.TestCase):
     def test_runtime_commits_and_persists_memory_after_independent_verification(self):
         from .contracts import TaskSpec, VerificationResult
         from .memory import MemoryStore
+        from .universal_intelligence import independent_verification_binding
 
         observed = {}
 
@@ -64,6 +65,7 @@ class RuntimeEncryptedMemoryTests(unittest.TestCase):
             observed["uncertainty"] = assessments[0].uncertainty
             return VerificationResult(
                 True, "independent_semantic_verification", "test_external_verifier",
+                independent_verification_binding(task, assessments),
             )
 
         runtime = NORYXRuntime(independent_verifier=independent_verifier)
@@ -103,10 +105,12 @@ class RuntimeEncryptedMemoryTests(unittest.TestCase):
 
     def test_recovery_transition_between_verification_and_commit_blocks_commit(self):
         from .contracts import TaskSpec, VerificationResult
+        from .universal_intelligence import independent_verification_binding
 
         runtime = NORYXRuntime(
             independent_verifier=lambda _task, _assessments: VerificationResult(
                 True, "independent_semantic_verification", "test_external_verifier",
+                independent_verification_binding(_task, _assessments),
             )
         )
         canonical_run = runtime.hypersynth.run
