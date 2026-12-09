@@ -148,6 +148,24 @@ def test_authenticated_gateway_protected_runtime_never_commits_uncommitted_outpu
         assert session["status"] == "session_issued"
         assert session["identity_kind"] == "authenticated_user_principal"
 
+        # The HTTP boundary must preserve the single-use challenge contract,
+        # not merely rely on unit coverage of PrincipalProofAuthority.
+        replay_request = Request(
+            base_url + "/v1/session",
+            data=session_body,
+            headers={
+                "Content-Type": "application/json",
+                "X-NORYX7-Challenge-ID": challenge["challenge_id"],
+                "X-NORYX7-Signature": signature,
+            },
+            method="POST",
+        )
+        with pytest.raises(HTTPError) as replay:
+            urlopen(replay_request)
+        assert replay.value.code == 401
+        replay_payload = json.loads(replay.value.read().decode("utf-8"))
+        assert replay_payload["reason"] == "principal_challenge_unknown_or_replayed"
+
         execute_request = Request(
             base_url + "/v1/execute",
             data=json.dumps({
