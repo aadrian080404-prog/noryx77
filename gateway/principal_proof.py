@@ -1,8 +1,8 @@
 """Ed25519 principal proof primitives with optional durable SQLite state.
 
-Enrollment is an authority-controlled operation. This module deliberately does
-not enroll caller-supplied keys through a login endpoint and is not wired into
-the gateway/session issuance path yet.
+Enrollment remains authority-controlled; the HTTP gateway accepts only
+pre-enrolled keys and requires durable key and one-time challenge state when
+the authenticated session profile is enabled.
 """
 from __future__ import annotations
 
