@@ -585,3 +585,31 @@ def test_point_read_preserves_caller_owned_transaction(tmp_path):
             journal._db.execute("ROLLBACK")
     assert not journal._db.in_transaction
     journal.close()
+
+
+def test_append_preserves_caller_owned_transaction_and_rollback(tmp_path):
+    journal = StateJournal(str(tmp_path / "append-caller-owned-transaction.sqlite"))
+    store = StateStore()
+    commit = store.commit(
+        make_state(), execution_id="append-caller-owned-exec",
+        task_id="append-caller-owned-task", verification_valid=True,
+        verification_stage="runtime_result",
+        principal_id="append-caller-owned-principal",
+        principal_key_fingerprint="d" * 64,
+    )
+
+    journal._db.execute("BEGIN")
+    try:
+        journal.append(commit)
+        assert journal._db.in_transaction
+        assert journal.get("append-caller-owned-exec") == commit
+        assert journal._db.in_transaction
+        journal._db.execute("ROLLBACK")
+    except BaseException:
+        if journal._db.in_transaction:
+            journal._db.execute("ROLLBACK")
+        raise
+
+    assert not journal._db.in_transaction
+    assert journal.get("append-caller-owned-exec") is None
+    journal.close()
