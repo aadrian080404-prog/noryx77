@@ -92,6 +92,84 @@ class StateStore:
     def _valid_fingerprint(cls, value: str) -> bool:
         return cls._valid_digest(value)
 
+    @classmethod
+    def _valid_json_value(cls, value: object, *, depth: int = 0, seen: set[int] | None = None) -> bool:
+        """Accept only bounded-depth, exact built-in JSON values before snapshotting."""
+        if depth > 32:
+            return False
+        if value is None or type(value) is bool:
+            return True
+        if type(value) is str:
+            try:
+                return len(value.encode("utf-8")) <= 1_048_576
+            except UnicodeEncodeError:
+                return False
+        if type(value) is int:
+            return -(2 ** 63) <= value <= (2 ** 63) - 1
+        if type(value) is float:
+            return isfinite(value)
+        if type(value) not in (list, dict):
+            return False
+        if seen is None:
+            seen = set()
+        identity = id(value)
+        if identity in seen:
+            return False
+        seen.add(identity)
+        try:
+            if type(value) is list:
+                return all(cls._valid_json_value(item, depth=depth + 1, seen=seen) for item in value)
+            for key, item in value.items():
+                if type(key) is not str:
+                    return False
+                try:
+                    if len(key.encode("utf-8")) > 1_048_576:
+                        return False
+                except UnicodeEncodeError:
+                    return False
+                if not cls._valid_json_value(item, depth=depth + 1, seen=seen):
+                    return False
+            return True
+        finally:
+            seen.remove(identity)
+
+    @classmethod
+    def _valid_state_payload(cls, state: NORYXState) -> bool:
+        text_fields = (
+            state.user_input, state.input_digest, state.goal,
+            state.current_action, state.final_answer, state.status,
+        )
+        for value in text_fields:
+            if type(value) is not str:
+                return False
+            try:
+                value.encode("utf-8")
+            except UnicodeEncodeError:
+                return False
+
+        for field_name in (
+            "context", "subtasks", "available_tools", "selected_models", "hypotheses",
+        ):
+            values = getattr(state, field_name)
+            if type(values) is not list:
+                return False
+            for value in values:
+                if type(value) is not str:
+                    return False
+                try:
+                    value.encode("utf-8")
+                except UnicodeEncodeError:
+                    return False
+
+        for field_name in ("memory", "verification_results"):
+            values = getattr(state, field_name)
+            if type(values) is not list or any(
+                type(item) is not dict or not cls._valid_json_value(item)
+                for item in values
+            ):
+                return False
+        return True
+
     def commit(self, state: NORYXState, *, execution_id: str, task_id: str,
                verification_valid: bool, verification_stage: str,
                principal_id: str, principal_key_fingerprint: str | None = None) -> StateCommit:
@@ -99,6 +177,8 @@ class StateStore:
             raise TypeError("state_required")
         if not self._valid_id(execution_id, self.MAX_EXECUTION_ID_BYTES):
             raise ValueError("invalid_execution_id")
+        if not self._valid_state_payload(state):
+            raise ValueError("invalid_state_payload")
         if not self._valid_id(task_id, self.MAX_TASK_ID_BYTES):
             raise ValueError("invalid_task_id")
         if verification_valid is not True:
