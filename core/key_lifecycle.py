@@ -396,9 +396,21 @@ class KeyLifecycle:
         self._validate_key_id(key_id)
         with self._lock:
             self._ensure_open()
-            if self._db is not None:
-                self._validate_audit_chain()
-            record = self._records.get(key_id) if self._db is None else self._db_current(key_id)
+            if self._db is None:
+                record = self._records.get(key_id)
+            else:
+                # The audit chain and active-version lookup must share one
+                # SQLite snapshot; otherwise a concurrent rotation/revocation
+                # could interleave between validation and authorization.
+                self._db.execute("BEGIN")
+                try:
+                    self._validate_audit_chain()
+                    record = self._db_current(key_id)
+                    self._db.execute("COMMIT")
+                except BaseException:
+                    if self._db.in_transaction:
+                        self._db.execute("ROLLBACK")
+                    raise
             if record is None:
                 raise KeyError("unknown_key_id")
             self._records[key_id] = record
