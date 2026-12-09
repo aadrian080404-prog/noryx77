@@ -139,3 +139,21 @@ def test_state_store_accepts_payload_at_aggregate_limits():
     state.context = ["x" * 100]
     _commit(store, state)
     assert len(store) == 1
+
+
+def test_state_store_preflights_oversized_top_level_list_before_item_validation():
+    store = StateStore()
+    state = NORYXState(input_digest="a" * 64, confidence=0.5)
+    state.context = ["x"] * (StateStore.MAX_STATE_PAYLOAD_NODES + 1)
+    with pytest.raises(ValueError, match="invalid_state_payload"):
+        _commit(store, state)
+    assert len(store) == 0
+
+
+def test_state_store_preflights_oversized_nested_containers():
+    store = StateStore()
+    state = NORYXState(input_digest="a" * 64, confidence=0.5)
+    state.memory = [{"items": [None] * (StateStore.MAX_STATE_PAYLOAD_NODES + 1)}]
+    with pytest.raises(ValueError, match="invalid_state_payload"):
+        _commit(store, state)
+    assert len(store) == 0
