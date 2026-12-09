@@ -1619,3 +1619,11 @@ All six CI workflows, when green, establish only the tested repository state. Th
 - The protected profile is opt-in; deployment configuration must actually enable it and provide durable proof, qualification, provider and recovery authorities.
 - The user-principal object is a typed projection trusted only when it originates from the gateway path. It is not independently cryptographically verified by arbitrary in-process callers.
 - W03 cross-store atomic commit, W04 distributed fencing, W05 provider reconciliation, W06 production-grade independent semantic verification, W07 independent holdout calibration, W08 OS/socket egress enforcement, W09 external KMS/HSM, W10 independent attestations, W11 distributed consensus/membership and W12 financial finality remain separate closure gates.
+
+
+## 54. Foundation status correction for checkpoint 08f4fd2 (2026-12-09)
+
+- The Foundation Verification run associated with `08f4fd25be5962d0e2188b40f5e6a2592b33f887` was subsequently marked **cancelled** before GitHub created a job; the run reports zero jobs.
+- This is not a successful Android verification and must not be counted as one.
+- The other five workflows on that exact source/test SHA completed successfully; Tests and Core Verification each reported 1,455 passed and 34 subtests passed.
+- A fresh Foundation job must execute and complete the Android Browser step before this source/test checkpoint can be called six-workflow green.
