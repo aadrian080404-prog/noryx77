@@ -157,3 +157,12 @@ def test_state_store_preflights_oversized_nested_containers():
     with pytest.raises(ValueError, match="invalid_state_payload"):
         _commit(store, state)
     assert len(store) == 0
+
+
+def test_state_store_rejects_single_string_over_budget_before_encoding():
+    store = StateStore()
+    state = NORYXState(input_digest="a" * 64, confidence=0.5)
+    state.final_answer = "x" * (StateStore.MAX_STATE_PAYLOAD_BYTES + 1)
+    with pytest.raises(ValueError, match="invalid_state_payload"):
+        _commit(store, state)
+    assert len(store) == 0
