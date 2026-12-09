@@ -27,8 +27,11 @@ class NoryxGateway:
         self.runtime = runtime_adapter or RuntimeAdapter()
         if principal_proof_authority is not None:
             from .principal_proof import PrincipalProofAuthority
-            if type(principal_proof_authority) is not PrincipalProofAuthority:
-                raise ValueError("principal_proof_authority_invalid")
+            if (
+                type(principal_proof_authority) is not PrincipalProofAuthority
+                or not principal_proof_authority.durable
+            ):
+                raise ValueError("durable_principal_proof_authority_required")
         self.principal_proof_authority = principal_proof_authority
 
     def health(self) -> dict:
