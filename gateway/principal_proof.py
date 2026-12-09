@@ -412,6 +412,32 @@ class PrincipalProofAuthority:
         if record.principal_id != principal_id:
             raise PermissionError("principal_session_key_binding_mismatch")
 
+    @contextmanager
+    def active_principal_lease(self, *, principal_id: str, key_id: str, key_version: int):
+        """Hold revocation authority stable for the complete protected dispatch.
+
+        SQLite BEGIN IMMEDIATE serializes cross-process revocation with this
+        lease. In-memory mode is process-local and is not accepted by the
+        authenticated HTTP profile.
+        """
+        _text(principal_id, "principal_id")
+        with self._registry._lock:
+            self._registry._ensure_open()
+            database = self._registry._db
+            if database is not None:
+                database.execute("BEGIN IMMEDIATE")
+            try:
+                record = self._registry.get_active(key_id, key_version)
+                if record.principal_id != principal_id:
+                    raise PermissionError("principal_session_key_binding_mismatch")
+                yield record
+                if database is not None:
+                    database.execute("COMMIT")
+            except BaseException:
+                if database is not None and database.in_transaction:
+                    database.execute("ROLLBACK")
+                raise
+
     def close(self) -> None:
         with self._lock:
             if self._db is not None and not self._closed:
