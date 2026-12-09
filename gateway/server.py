@@ -79,11 +79,15 @@ class NoryxGateway:
             if self.principal_proof_authority is None:
                 raise SessionError("principal_proof_authority_unavailable")
             try:
-                self.principal_proof_authority.require_active_principal(
+                with self.principal_proof_authority.active_principal_lease(
                     principal_id=identity["principal_id"],
                     key_id=identity["key_id"],
                     key_version=identity["key_version"],
-                )
+                ):
+                    return self.runtime.execute(
+                        client_id=identity["client_id"], text=text,
+                        execution_id=execution_id,
+                    )
             except PermissionError as exc:
                 raise SessionError("authenticated_principal_revoked") from exc
         return self.runtime.execute(client_id=identity["client_id"], text=text, execution_id=execution_id)
