@@ -1627,3 +1627,30 @@ All six CI workflows, when green, establish only the tested repository state. Th
 - This is not a successful Android verification and must not be counted as one.
 - The other five workflows on that exact source/test SHA completed successfully; Tests and Core Verification each reported 1,455 passed and 34 subtests passed.
 - A fresh Foundation job must execute and complete the Android Browser step before this source/test checkpoint can be called six-workflow green.
+
+
+## 55. UIF verdict freshness binding and StateStore boundary hardening — W03/W06 (2026-12-09)
+
+### W06 — Bind independent semantic verdict to exact inputs
+- Added `independent_verification_binding(task, assessments)`, deriving canonical SHA-256 digests for the complete TaskSpec and the ordered DomainAssessment/evidence batch.
+- `UniversalIntelligenceFabric.assess()` now accepts a positive independent-verifier result only when its `VerificationResult.details` echoes both exact binding entries in addition to the required exact contract type, valid flag and independent stage.
+- A previously valid verdict cannot be replayed against a different task or substituted assessment/evidence batch.
+- This is a freshness/binding constraint, not a cryptographic signature and not proof that the verifier is operationally independent. The verifier callback remains an explicitly trusted dependency; absence, exception, malformed result or stale digest fails closed.
+- Regression tests cover task substitution and evidence-batch substitution. Runtime-memory verifier fixtures were updated to return the required binding details.
+
+### W03 — StateStore identity and confidence input hardening
+- `StateStore._valid_id` now accepts only exact built-in strings, catches malformed UTF-8/surrogate input and enforces byte bounds without invoking hostile subclass methods.
+- Digest/fingerprint validation requires exact built-in strings.
+- State commits reject derived `NORYXState` classes, non-exact verification-stage strings, and non-finite, boolean or unrepresentably large confidence values.
+- Regression tests verify malformed Unicode, hostile string subclasses, derived state contracts and huge integer confidence all fail without mutating the store.
+
+### Verification
+- Source/test HEAD: `8dc1c76b5933f20a57b143ac9319e75cc79dc149`.
+- NORYX7 Tests: **1,462 passed, 34 subtests passed**.
+- Core Verification: **1,462 passed, 34 subtests passed**.
+- JARVIS Polyglot, Runner Smoke and Source Secrecy: success.
+- Foundation Verification: pytest passed; Android Browser step was still running when this checkpoint was recorded. No Android success is claimed for this SHA until that step completes.
+- The later documentation-only commit records this exact source/test checkpoint and does not change code.
+
+### Remaining W06 boundary
+- A digest echo prevents accidental/stale cross-input verdict reuse but does not authenticate the verifier or make it independent. Production deployment still needs a separately governed verifier identity, isolation, provenance and calibration/holdout evidence.
