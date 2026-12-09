@@ -58,3 +58,58 @@ def test_state_store_accepts_canonical_commit_after_validation():
     assert commit.sequence == 1
     assert commit.state.status == "committed"
     assert store.get("execution-1") == commit
+
+
+def test_state_store_rejects_hostile_nested_containers_without_mutation():
+    class HostileList(list):
+        def __deepcopy__(self, memo):
+            raise AssertionError("hostile deepcopy must not execute")
+
+    class HostileDict(dict):
+        def items(self):
+            raise AssertionError("hostile items must not execute")
+
+    store = StateStore()
+    state = NORYXState(input_digest="a" * 64, confidence=0.5)
+    state.verification_results = HostileList([{"valid": True}])
+    with pytest.raises(ValueError, match="invalid_state_payload"):
+        _commit(store, state)
+    assert len(store) == 0
+
+    state = NORYXState(input_digest="a" * 64, confidence=0.5)
+    state.memory = [{"nested": HostileDict({"value": "x"})}]
+    with pytest.raises(ValueError, match="invalid_state_payload"):
+        _commit(store, state)
+    assert len(store) == 0
+
+
+def test_state_store_rejects_non_json_nested_values_and_cycles():
+    store = StateStore()
+    state = NORYXState(input_digest="a" * 64, confidence=0.5)
+    state.memory = [{"value": object()}]
+    with pytest.raises(ValueError, match="invalid_state_payload"):
+        _commit(store, state)
+    assert len(store) == 0
+
+    state = NORYXState(input_digest="a" * 64, confidence=0.5)
+    cyclic = []
+    cyclic.append(cyclic)
+    state.verification_results = [{"cycle": cyclic}]
+    with pytest.raises(ValueError, match="invalid_state_payload"):
+        _commit(store, state)
+    assert len(store) == 0
+
+
+def test_state_store_rejects_invalid_unicode_and_oversized_json_scalars():
+    store = StateStore()
+    state = NORYXState(input_digest="a" * 64, confidence=0.5)
+    state.context = ["invalid-" + chr(0xD800)]
+    with pytest.raises(ValueError, match="invalid_state_payload"):
+        _commit(store, state)
+    assert len(store) == 0
+
+    state = NORYXState(input_digest="a" * 64, confidence=0.5)
+    state.memory = [{"value": 2 ** 80}]
+    with pytest.raises(ValueError, match="invalid_state_payload"):
+        _commit(store, state)
+    assert len(store) == 0
