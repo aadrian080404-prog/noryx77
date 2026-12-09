@@ -297,7 +297,7 @@ def test_gateway_authenticated_profile_rejects_legacy_bootstrap_session(tmp_path
 def test_gateway_rejects_duplicate_json_keys_before_challenge_issue(tmp_path):
     from http.server import ThreadingHTTPServer
 
-    gateway, _, authority = _proof_gateway()
+    gateway, _, authority = _proof_gateway(tmp_path)
     server = ThreadingHTTPServer(("127.0.0.1", 0), gateway.handler_class())
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -327,7 +327,7 @@ def test_gateway_binds_authenticated_session_to_exact_raw_body_bytes(tmp_path):
     import base64
     from http.server import ThreadingHTTPServer
 
-    gateway, private, authority = _proof_gateway()
+    gateway, private, authority = _proof_gateway(tmp_path)
     server = ThreadingHTTPServer(("127.0.0.1", 0), gateway.handler_class())
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
