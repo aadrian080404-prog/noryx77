@@ -63,6 +63,38 @@ class MemoryStore:
                 raise MemoryError("memory_capacity_exceeded")
             self._items[item.memory_id] = isolated
 
+    def put_many(self, items: tuple[MemoryItem, ...] | list[MemoryItem]) -> None:
+        """Atomically publish a bounded batch of memory items."""
+        if type(items) not in (tuple, list) or not items:
+            raise ValueError("memory_batch_required")
+        prepared: dict[str, MemoryItem] = {}
+        for item in items:
+            if not isinstance(item, MemoryItem) or not self._valid_memory_id(item.memory_id):
+                raise ValueError("valid memory item with memory_id required")
+            if item.kind not in self.VALID_KINDS:
+                raise ValueError("unsupported memory kind")
+            if not isinstance(item.source, str):
+                raise ValueError("memory source must be text")
+            if not self._valid_execution_id(item.execution_id):
+                raise ValueError("invalid memory execution identity")
+            if isinstance(item.importance, bool) or not isinstance(item.importance, (int, float)):
+                raise ValueError("memory importance must be numeric")
+            if not isfinite(float(item.importance)) or not 0.0 <= float(item.importance) <= 1.0:
+                raise ValueError("memory importance must be between 0 and 1")
+            if item.memory_id in prepared:
+                raise ValueError("duplicate_memory_batch_id")
+            try:
+                prepared[item.memory_id] = deepcopy(item)
+            except Exception as exc:
+                raise ValueError("memory content must be copyable") from exc
+        with self._lock:
+            additions = sum(memory_id not in self._items for memory_id in prepared)
+            if len(self._items) + additions > self.max_items:
+                raise MemoryError("memory_capacity_exceeded")
+            updated = dict(self._items)
+            updated.update(prepared)
+            self._items = updated
+
     def get(self, memory_id: str, *, execution_id: str | None = None):
         if not self._valid_memory_id(memory_id):
             return None
