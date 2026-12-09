@@ -6,6 +6,8 @@ import json
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from core.contracts import AuthenticatedUserPrincipal
+
 from .auth import SessionAuthority, SessionError
 from .runtime_adapter import RuntimeAdapter
 
@@ -84,9 +86,25 @@ class NoryxGateway:
                     key_id=identity["key_id"],
                     key_version=identity["key_version"],
                 ):
+                    user_principal = AuthenticatedUserPrincipal(
+                        principal_id=identity["principal_id"],
+                        key_id=identity["key_id"],
+                        key_version=identity["key_version"],
+                        challenge_id=identity["challenge_id"],
+                        audience=identity["audience"],
+                        session_client_id=identity["client_id"],
+                        method=identity["request_method"],
+                        target=identity["request_target"],
+                        body_sha256=identity["request_body_sha256"],
+                        issued_at=identity["proof_issued_at"],
+                        expires_at=identity["proof_expires_at"],
+                    )
+                    if not user_principal.is_well_formed():
+                        raise SessionError("authenticated_principal_claims_malformed")
                     return self.runtime.execute(
                         client_id=identity["client_id"], text=text,
                         execution_id=execution_id,
+                        user_principal=user_principal,
                     )
             except PermissionError as exc:
                 if str(exc) in {
