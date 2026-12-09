@@ -402,13 +402,16 @@ class KeyLifecycle:
                 # The audit chain and active-version lookup must share one
                 # SQLite snapshot; otherwise a concurrent rotation/revocation
                 # could interleave between validation and authorization.
-                self._db.execute("BEGIN")
+                owns_transaction = not self._db.in_transaction
+                if owns_transaction:
+                    self._db.execute("BEGIN")
                 try:
                     self._validate_audit_chain()
                     record = self._db_current(key_id)
-                    self._db.execute("COMMIT")
+                    if owns_transaction:
+                        self._db.execute("COMMIT")
                 except BaseException:
-                    if self._db.in_transaction:
+                    if owns_transaction and self._db.in_transaction:
                         self._db.execute("ROLLBACK")
                     raise
             if record is None:
