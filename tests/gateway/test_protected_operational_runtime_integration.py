@@ -22,6 +22,27 @@ def test_authenticated_gateway_accepts_real_protected_operational_runtime(tmp_pa
         sqlite_path=str(tmp_path / "qualification.sqlite3"),
         authorize_approver=lambda actor, agent, skill, digest: actor == "independent-reviewer",
     )
+    evidence_digest = "c" * 64
+    for agent_id in OperationalNORYXRuntime.REQUIRED_AGENT_IDS:
+        qualification.propose(
+            agent_id, "browser_request", "1", proposer_id="qualification-bootstrap",
+        )
+        qualification.transition(
+            agent_id, "browser_request", "1", expected_status="proposed",
+            new_status="sandboxed", actor_id="sandbox-controller",
+            evidence_digest=evidence_digest,
+        )
+        qualification.transition(
+            agent_id, "browser_request", "1", expected_status="sandboxed",
+            new_status="tested", actor_id="test-runner",
+            evidence_digest=evidence_digest, tests_passed=True,
+        )
+        qualification.transition(
+            agent_id, "browser_request", "1", expected_status="tested",
+            new_status="approved", actor_id="independent-reviewer",
+            evidence_digest=evidence_digest,
+        )
+
     runtime = OperationalNORYXRuntime(
         model_fabric=ModelFabric(
             [_ProtectedProfileModel()],
