@@ -416,10 +416,8 @@ def test_skill_qualification_registry_rejects_malformed_or_oversized_paths(path,
 
 def test_get_reads_qualification_and_audit_chain_in_one_snapshot(tmp_path):
     registry = SkillQualificationRegistry(sqlite_path=str(tmp_path / "qualification-read-snapshot.sqlite"))
-    expected = registry.qualify(
-        agent_id="agent-snapshot", skill_name="skill-snapshot", version="1",
-        evidence_digest="a" * 64, actor_id="reviewer-snapshot",
-    )
+    qualify(registry, agent="agent-snapshot", skill="skill-snapshot")
+    expected = registry._records[("agent-snapshot", "skill-snapshot", "1")]
     original = registry._record_from_row
 
     def assert_snapshot(row):
