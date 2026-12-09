@@ -50,6 +50,8 @@ class StateStore:
     MAX_TASK_ID_BYTES = 256
     MAX_PRINCIPAL_ID_BYTES = 256
     MAX_DIGEST_LENGTH = 64
+    MAX_STATE_PAYLOAD_NODES = 10_000
+    MAX_STATE_PAYLOAD_BYTES = 4 * 1024 * 1024
 
     def __init__(self, max_commits: int = 10_000, *, journal: StateJournal | None = None):
         if isinstance(max_commits, bool) or not isinstance(max_commits, int) or max_commits < 1:
@@ -93,22 +95,39 @@ class StateStore:
         return cls._valid_digest(value)
 
     @classmethod
-    def _valid_json_value(cls, value: object, *, depth: int = 0, seen: set[int] | None = None) -> bool:
-        """Accept only bounded-depth, exact built-in JSON values before snapshotting."""
+    def _valid_json_value(
+        cls, value: object, *, depth: int = 0,
+        seen: set[int] | None = None, budget: list[int] | None = None,
+    ) -> bool:
+        """Accept exact JSON values under shared depth, node, and byte budgets."""
         if depth > 32:
             return False
+        if budget is None:
+            budget = [0, 0]
+
+        def account(byte_count: int) -> bool:
+            budget[0] += 1
+            budget[1] += byte_count
+            return (
+                budget[0] <= cls.MAX_STATE_PAYLOAD_NODES
+                and budget[1] <= cls.MAX_STATE_PAYLOAD_BYTES
+            )
+
         if value is None or type(value) is bool:
-            return True
+            return account(1)
         if type(value) is str:
             try:
-                return len(value.encode("utf-8")) <= 1_048_576
+                encoded_length = len(value.encode("utf-8"))
             except UnicodeEncodeError:
                 return False
+            return account(encoded_length)
         if type(value) is int:
-            return -(2 ** 63) <= value <= (2 ** 63) - 1
+            if not -(2 ** 63) <= value <= (2 ** 63) - 1:
+                return False
+            return account(8)
         if type(value) is float:
-            return isfinite(value)
-        if type(value) not in (list, dict):
+            return isfinite(value) and account(8)
+        if type(value) not in (list, dict) or not account(1):
             return False
         if seen is None:
             seen = set()
@@ -118,16 +137,22 @@ class StateStore:
         seen.add(identity)
         try:
             if type(value) is list:
-                return all(cls._valid_json_value(item, depth=depth + 1, seen=seen) for item in value)
+                return all(
+                    cls._valid_json_value(item, depth=depth + 1, seen=seen, budget=budget)
+                    for item in value
+                )
             for key, item in value.items():
                 if type(key) is not str:
                     return False
                 try:
-                    if len(key.encode("utf-8")) > 1_048_576:
-                        return False
+                    key_length = len(key.encode("utf-8"))
                 except UnicodeEncodeError:
                     return False
-                if not cls._valid_json_value(item, depth=depth + 1, seen=seen):
+                if not account(key_length):
+                    return False
+                if not cls._valid_json_value(
+                    item, depth=depth + 1, seen=seen, budget=budget,
+                ):
                     return False
             return True
         finally:
@@ -135,38 +160,29 @@ class StateStore:
 
     @classmethod
     def _valid_state_payload(cls, state: NORYXState) -> bool:
+        budget = [0, 0]
         text_fields = (
             state.user_input, state.input_digest, state.goal,
             state.current_action, state.final_answer, state.status,
         )
         for value in text_fields:
-            if type(value) is not str:
-                return False
-            try:
-                value.encode("utf-8")
-            except UnicodeEncodeError:
+            if type(value) is not str or not cls._valid_json_value(value, budget=budget):
                 return False
 
         for field_name in (
             "context", "subtasks", "available_tools", "selected_models", "hypotheses",
         ):
             values = getattr(state, field_name)
-            if type(values) is not list:
+            if type(values) is not list or any(type(value) is not str for value in values):
                 return False
-            for value in values:
-                if type(value) is not str:
-                    return False
-                try:
-                    value.encode("utf-8")
-                except UnicodeEncodeError:
-                    return False
+            if not cls._valid_json_value(values, budget=budget):
+                return False
 
         for field_name in ("memory", "verification_results"):
             values = getattr(state, field_name)
-            if type(values) is not list or any(
-                type(item) is not dict or not cls._valid_json_value(item)
-                for item in values
-            ):
+            if type(values) is not list or any(type(item) is not dict for item in values):
+                return False
+            if not cls._valid_json_value(values, budget=budget):
                 return False
         return True
 
