@@ -594,3 +594,23 @@ def test_provider_ledger_history_rejects_oversized_provider_identity_even_with_v
 def test_provider_ledger_rejects_oversized_sqlite_path():
     with pytest.raises(ValueError, match="durable_operation_ledger_path_invalid"):
         ProviderOperationLedger("x" * 4097)
+
+
+def test_provider_ledger_get_checks_record_and_events_in_one_read_transaction(tmp_path):
+    ledger = ProviderOperationLedger(str(tmp_path / "read-snapshot.sqlite"))
+    ledger.prepare(
+        "snapshot-op", principal_id="principal", capability="payment",
+        logical_target="merchant:snapshot", payload={"amount": 1},
+    )
+    original_history = ledger.history
+
+    def assert_snapshot(operation_id):
+        assert ledger._db.in_transaction
+        return original_history(operation_id)
+
+    ledger.history = assert_snapshot
+    record = ledger.get("snapshot-op")
+    assert record is not None
+    assert record.status == "prepared"
+    assert not ledger._db.in_transaction
+    ledger.close()
