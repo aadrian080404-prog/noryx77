@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from uuid import uuid4
 
-from core.contracts import TaskSpec, VerificationResult
+from core.contracts import AuthenticatedUserPrincipal, TaskSpec, VerificationResult
 from core.operational_runtime import OperationalNORYXRuntime
 
 
@@ -25,11 +25,18 @@ class RuntimeAdapter:
         client_id: str,
         text: str,
         execution_id: str | None = None,
+        user_principal: AuthenticatedUserPrincipal | None = None,
     ) -> dict:
         if type(client_id) is not str or not client_id.strip():
             raise PermissionError("client_identity_required")
         if _utf8_length(client_id, "client_identity_invalid_unicode") > 256:
             raise PermissionError("client_identity_invalid")
+        if user_principal is not None and (
+            type(user_principal) is not AuthenticatedUserPrincipal
+            or not user_principal.is_well_formed()
+            or user_principal.session_client_id != client_id
+        ):
+            raise PermissionError("authenticated_user_principal_binding_invalid")
         if type(text) is not str or not text.strip():
             raise ValueError("browser_input_required")
         input_size = _utf8_length(text, "browser_input_invalid_unicode")
@@ -60,6 +67,7 @@ class RuntimeAdapter:
         result = self.runtime.run_hypersynth(
             task,
             session_client_id=client_id,
+            authenticated_user_principal=user_principal,
         )
         if type(result) is not dict:
             raise RuntimeError("runtime_result_malformed")
