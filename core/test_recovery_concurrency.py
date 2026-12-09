@@ -336,4 +336,8 @@ class RecoveryTransactionOwnershipTests(unittest.TestCase):
                 if recovery._db.in_transaction:
                     recovery._db.execute("ROLLBACK")
                 recovery.close()
-            self.assertEqual(recovery.snapshot if False else executed, [])
+            reopened = RecoveryController(sqlite_path=str(Path(directory) / "recovery-owner.sqlite3"))
+            try:
+                self.assertEqual(reopened.snapshot(), (RecoveryState.NORMAL, 0))
+            finally:
+                reopened.close()
