@@ -366,3 +366,18 @@ def test_get_version_reads_audit_and_key_record_in_one_snapshot(tmp_path):
     assert lifecycle.get_version("version-snapshot", 1) == expected
     assert not lifecycle._db.in_transaction
     lifecycle.close()
+
+
+def test_require_active_preserves_caller_owned_transaction(tmp_path):
+    lifecycle = KeyLifecycle(sqlite_path=str(tmp_path / "key-caller-transaction.sqlite"))
+    expected = lifecycle.register("caller-owned-key")
+
+    lifecycle._db.execute("BEGIN")
+    try:
+        assert lifecycle.require_active("caller-owned-key") == expected
+        assert lifecycle._db.in_transaction
+    finally:
+        if lifecycle._db.in_transaction:
+            lifecycle._db.execute("ROLLBACK")
+    assert not lifecycle._db.in_transaction
+    lifecycle.close()
