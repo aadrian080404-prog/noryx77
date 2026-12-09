@@ -250,3 +250,59 @@ def test_runtime_identity_nonce_is_single_use_across_concurrent_instances(tmp_pa
     finally:
         first.close()
         second.close()
+
+
+def _bind_attestation_in_subprocess(path, barrier, result_queue):
+    identity = RuntimeIdentity(
+        verifier=AcceptingVerifier(), clock=lambda: 100, sqlite_path=path,
+    )
+    try:
+        barrier.wait(timeout=10)
+        attestation = Attestation(
+            "runtime-process-concurrent",
+            hashlib.sha256(b"process-concurrent-measurement").hexdigest(),
+            90, 110, "process-single-use-nonce",
+        )
+        try:
+            identity.bind(attestation)
+            result_queue.put("accepted")
+        except PermissionError as exc:
+            if str(exc) != "attestation_nonce_replayed":
+                result_queue.put("unexpected:" + str(exc))
+            else:
+                result_queue.put("rejected")
+    except BaseException as exc:
+        result_queue.put("error:" + type(exc).__name__ + ":" + str(exc))
+        raise
+    finally:
+        identity.close()
+
+
+def test_runtime_identity_nonce_is_single_use_across_os_processes(tmp_path):
+    import multiprocessing
+
+    context = multiprocessing.get_context("spawn")
+    path = str(tmp_path / "runtime-attestation-processes.sqlite")
+    barrier = context.Barrier(2)
+    result_queue = context.Queue()
+    processes = [
+        context.Process(
+            target=_bind_attestation_in_subprocess,
+            args=(path, barrier, result_queue),
+        )
+        for _ in range(2)
+    ]
+    try:
+        for process in processes:
+            process.start()
+        outcomes = [result_queue.get(timeout=20) for _ in processes]
+        for process in processes:
+            process.join(timeout=20)
+        assert all(process.exitcode == 0 for process in processes)
+        assert sorted(outcomes) == ["accepted", "rejected"]
+    finally:
+        for process in processes:
+            if process.is_alive():
+                process.terminate()
+                process.join(timeout=5)
+        result_queue.close()
