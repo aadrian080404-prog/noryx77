@@ -42,6 +42,7 @@ def verify_subtasks(route_set: SubtaskRouteSet, results: tuple[AgentResult, ...]
     if (
         type(route_set.task_id) is not str
         or not route_set.task_id.strip()
+        or len(route_set.task_id.encode("utf-8")) > 256
         or type(route_set.routes) is not tuple
         or not route_set.routes
         or type(route_set.verification) is not VerificationResult
@@ -63,7 +64,10 @@ def verify_subtasks(route_set: SubtaskRouteSet, results: tuple[AgentResult, ...]
         ):
             return _invalid("subtask_routes_invalid")
         try:
-            if len(route.subtask_id.encode("utf-8")) > 256:
+            if (
+                len(route.subtask_id.encode("utf-8")) > 256
+                or not route.subtask_id.startswith(route_set.task_id + ":")
+            ):
                 return _invalid("subtask_routes_invalid")
         except UnicodeEncodeError:
             return _invalid("subtask_routes_invalid")
@@ -84,6 +88,7 @@ def verify_subtasks(route_set: SubtaskRouteSet, results: tuple[AgentResult, ...]
             return _invalid("malformed_subtask_result", tuple(evidence))
         if (
             type(result.output) is not str
+            or not result.output.strip()
             or type(result.task_id) is not str
             or result.task_id not in expected
             or result.task_id in seen
