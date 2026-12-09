@@ -1,11 +1,24 @@
-from gateway.principal_proof import PrincipalKeyRegistry, PrincipalProofAuthority
-from core.contracts import AuthenticatedUserPrincipal
+import base64
+import json
+import threading
+from http.server import ThreadingHTTPServer
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from gateway.principal_proof import (
+    PrincipalKeyRecord,
+    PrincipalKeyRegistry,
+    PrincipalProofAuthority,
+)
 from gateway.runtime_adapter import RuntimeAdapter
 from gateway.server import NoryxGateway
 from core.operational_runtime import OperationalNORYXRuntime
 from core.skill_qualification import SkillQualificationRegistry
 from noryx7_runtime.model_fabric import ModelFabric
-import pytest
 
 
 class _ProtectedProfileModel:
@@ -54,11 +67,19 @@ def test_authenticated_gateway_protected_runtime_never_commits_uncommitted_outpu
     )
     proof_path = str(tmp_path / "principal-proof.sqlite3")
     key_registry = PrincipalKeyRegistry(sqlite_path=proof_path)
+    private_key = Ed25519PrivateKey.generate()
+    public_key = private_key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    key_registry.register(PrincipalKeyRecord(
+        "user:integration", "device-key", 1, public_key, "integration-enrollment",
+    ))
     authority = PrincipalProofAuthority(
         key_registry,
         audience="noryx7-gateway",
         sqlite_path=proof_path,
     )
+    server = None
     try:
         adapter = RuntimeAdapter(runtime)
         assert adapter.protected_profile_enabled is True
@@ -77,11 +98,6 @@ def test_authenticated_gateway_protected_runtime_never_commits_uncommitted_outpu
         )
         assert gateway.principal_proof_authority is authority
 
-        user_principal = AuthenticatedUserPrincipal(
-            "user:integration", "device-key", 1, "challenge-integration",
-            "noryx7-gateway", "browser-integration", "POST", "/v1/session",
-            "a" * 64, 1, 2,
-        )
         captured = {}
         original_run = runtime.run_hypersynth
 
@@ -92,20 +108,77 @@ def test_authenticated_gateway_protected_runtime_never_commits_uncommitted_outpu
             return captured["result"]
 
         runtime.run_hypersynth = capture_runtime_result
-        with pytest.raises(PermissionError, match="output_present"):
-            adapter.execute(
-                client_id="browser-integration",
-                text="Return the bounded integration verification response.",
-                execution_id="protected-runtime-integration-execution",
-                user_principal=user_principal,
-            )
+        server = ThreadingHTTPServer(("127.0.0.1", 0), gateway.handler_class())
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        base_url = f"http://127.0.0.1:{server.server_port}"
 
-        assert captured["user_principal"] is user_principal
+        session_body = json.dumps(
+            {"client_id": "browser-integration"}, separators=(",", ":"),
+        ).encode("utf-8")
+        challenge_body = json.dumps({
+            "key_id": "device-key",
+            "key_version": 1,
+            "session_body_b64": base64.b64encode(session_body).decode("ascii"),
+        }, separators=(",", ":")).encode("utf-8")
+        challenge_request = Request(
+            base_url + "/v1/session/challenge",
+            data=challenge_body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urlopen(challenge_request) as response:
+            challenge = json.loads(response.read().decode("utf-8"))
+
+        statement = base64.b64decode(challenge["statement_b64"], validate=True)
+        signature = base64.urlsafe_b64encode(private_key.sign(statement)).decode("ascii").rstrip("=")
+        session_request = Request(
+            base_url + "/v1/session",
+            data=session_body,
+            headers={
+                "Content-Type": "application/json",
+                "X-NORYX7-Challenge-ID": challenge["challenge_id"],
+                "X-NORYX7-Signature": signature,
+            },
+            method="POST",
+        )
+        with urlopen(session_request) as response:
+            session = json.loads(response.read().decode("utf-8"))
+
+        assert session["status"] == "session_issued"
+        assert session["identity_kind"] == "authenticated_user_principal"
+
+        execute_request = Request(
+            base_url + "/v1/execute",
+            data=json.dumps({
+                "input": "Return the bounded integration verification response.",
+                "execution_id": "protected-runtime-integration-execution",
+            }, separators=(",", ":")).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": "Bearer " + session["session_token"],
+            },
+            method="POST",
+        )
+        with pytest.raises(HTTPError) as rejected:
+            urlopen(execute_request)
+        assert rejected.value.code == 403
+        rejection = json.loads(rejected.value.read().decode("utf-8"))
+        assert rejection["reason"] == "output_present"
+
+        principal = captured["user_principal"]
+        assert principal.principal_id == "user:integration"
+        assert principal.key_id == "device-key"
+        assert principal.challenge_id == challenge["challenge_id"]
+        assert principal.session_client_id == "browser-integration"
         assert captured["session_client_id"] == "browser-integration"
         assert captured["result"]["status"] == "completed_uncommitted"
         assert captured["result"]["state_commit"] is None
         assert captured["result"]["memory_persisted"] is False
     finally:
+        if server is not None:
+            server.shutdown()
+            server.server_close()
         authority.close()
         runtime.close()
         qualification.close()
