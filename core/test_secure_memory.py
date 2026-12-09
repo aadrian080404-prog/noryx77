@@ -181,6 +181,16 @@ class EncryptedMemoryStoreTests(unittest.TestCase):
             self.store.list(execution_id="x" * 257)
         self.assertEqual(self.store.list(execution_id="exec-1")[0].memory_id, "valid-id")
 
+    def test_put_many_if_absent_is_idempotent_and_conflict_safe(self):
+        first = MemoryItem("same", {"value": "canonical"}, execution_id="exec-1")
+        second = MemoryItem("new", {"value": "new"}, execution_id="exec-1")
+        self.assertEqual(self.store.put_many_if_absent((first, second), key_id="memory-key"), 2)
+        self.assertEqual(self.store.put_many_if_absent((first, second), key_id="memory-key"), 0)
+        conflicting = MemoryItem("same", {"value": "replacement"}, execution_id="exec-1")
+        with self.assertRaisesRegex(ValueError, "encrypted_record_conflict"):
+            self.store.put_many_if_absent((conflicting,), key_id="memory-key")
+        self.assertEqual(self.store.get("same"), first)
+
     def test_capacity_is_enforced(self):
         self.store.put(MemoryItem("m1", 1), key_id="memory-key")
         self.store.put(MemoryItem("m2", 2), key_id="memory-key")

@@ -130,6 +130,20 @@ class RuntimeEncryptedMemoryTests(unittest.TestCase):
             )
             recovered.close()
 
+    def test_reconciliation_requires_atomic_insert_contract(self):
+        from .memory import MemoryStore
+        runtime = NORYXRuntime()
+        class LegacyMemory:
+            def get(self, memory_id):
+                return None
+            def put_many(self, items):
+                raise AssertionError("unsafe_fallback_must_not_run")
+        runtime.memory = LegacyMemory()
+        with self.assertRaisesRegex(RuntimeError, "memory_reconciliation_atomic_insert_contract_required"):
+            runtime.reconcile_committed_memory()
+        runtime.memory = MemoryStore()
+        runtime.close()
+
     def test_runtime_requires_cipher_and_key_for_durable_memory(self):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaises(TypeError):

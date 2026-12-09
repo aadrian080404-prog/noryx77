@@ -245,6 +245,102 @@ class EncryptedRecordStore:
                     self._db.execute("ROLLBACK")
                 raise
 
+    def put_many_if_absent(
+        self,
+        records: tuple[tuple[str, bytes, str], ...] | list[tuple[str, bytes, str]],
+    ) -> int:
+        """Atomically insert absent records; identical existing values are idempotent.
+
+        Existing ciphertext is authenticated and decrypted while the SQLite
+        write transaction is held, so concurrent connections cannot replace a
+        record between the existence check and publication.
+        """
+        self._ensure_open()
+        if type(records) not in (tuple, list) or not records:
+            raise ValueError("encrypted_record_batch_required")
+        prepared: dict[str, tuple[bytes, StoredCiphertext]] = {}
+        for entry in records:
+            if type(entry) is not tuple or len(entry) != 3:
+                raise ValueError("invalid_encrypted_record_batch_entry")
+            record_id, plaintext, key_id = entry
+            if not self._valid_id(record_id, self.MAX_RECORD_ID_BYTES):
+                raise ValueError("record_id_required")
+            if type(plaintext) is not bytes:
+                raise TypeError("plaintext_must_be_bytes")
+            if not self._valid_id(key_id, self.MAX_KEY_ID_BYTES):
+                raise ValueError("key_id_required")
+            if record_id in prepared:
+                raise ValueError("duplicate_encrypted_record_batch_id")
+            envelope = self.cipher.encrypt(
+                plaintext, key_id=key_id, aad=self._aad(record_id),
+            )
+            prepared[record_id] = (
+                plaintext, StoredCiphertext(record_id, envelope),
+            )
+
+        with self._lock:
+            self._ensure_open()
+            if self._db is None:
+                missing: dict[str, StoredCiphertext] = {}
+                for record_id, (plaintext, stored) in prepared.items():
+                    existing = self._records.get(record_id)
+                    if existing is None:
+                        missing[record_id] = stored
+                        continue
+                    envelope = existing.envelope
+                    if envelope.aad != self._aad(record_id):
+                        raise ValueError("storage_metadata_integrity_failed")
+                    if self.cipher.decrypt(envelope) != plaintext:
+                        raise ValueError("encrypted_record_conflict")
+                if len(self._records) + len(missing) > self.max_records:
+                    raise MemoryError("storage_capacity_exceeded")
+                updated = dict(self._records)
+                updated.update(missing)
+                self._records = updated
+                return len(missing)
+
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                missing: dict[str, StoredCiphertext] = {}
+                for record_id, (plaintext, stored) in prepared.items():
+                    row = self._db.execute(
+                        "SELECT key_id, nonce, ciphertext, aad, version, algorithm "
+                        "FROM encrypted_records WHERE namespace=? AND record_id=?",
+                        (self.namespace, record_id),
+                    ).fetchone()
+                    if row is None:
+                        missing[record_id] = stored
+                        continue
+                    envelope = self._envelope(row)
+                    if envelope.aad != self._aad(record_id):
+                        raise ValueError("storage_metadata_integrity_failed")
+                    if self.cipher.decrypt(envelope) != plaintext:
+                        raise ValueError("encrypted_record_conflict")
+
+                count = self._db.execute(
+                    "SELECT COUNT(*) FROM encrypted_records WHERE namespace=?",
+                    (self.namespace,),
+                ).fetchone()[0]
+                if count + len(missing) > self.max_records:
+                    raise MemoryError("storage_capacity_exceeded")
+                for record_id, stored in missing.items():
+                    envelope = stored.envelope
+                    self._db.execute(
+                        """
+                        INSERT INTO encrypted_records
+                        (namespace, record_id, key_id, nonce, ciphertext, aad, version, algorithm)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (self.namespace, record_id, envelope.key_id, envelope.nonce,
+                         envelope.ciphertext, envelope.aad, envelope.version, envelope.algorithm),
+                    )
+                self._db.execute("COMMIT")
+                return len(missing)
+            except BaseException:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
+
     def get(self, record_id: str) -> bytes | None:
         self._ensure_open()
         if not self._valid_id(record_id, self.MAX_RECORD_ID_BYTES):

@@ -86,3 +86,42 @@ def test_encrypted_memory_batch_persists_all_records(tmp_path):
         sorted(items, key=lambda item: item.memory_id)
     )
     store.close()
+
+
+
+def test_memory_store_put_many_if_absent_is_idempotent_and_conflict_atomic():
+    store = MemoryStore(max_items=2)
+    first, second = _items()
+    assert store.put_many_if_absent((first, second)) == 2
+    assert store.put_many_if_absent((first, second)) == 0
+    conflicting = MemoryItem(
+        first.memory_id, {"answer": "different"}, source="task",
+        importance=0.5, execution_id="batch",
+    )
+    with pytest.raises(ValueError, match="committed_memory_record_conflict"):
+        store.put_many_if_absent((conflicting, MemoryItem(
+            "must-not-appear", "x", execution_id="batch",
+        )))
+    assert store.get(first.memory_id) == first
+    assert store.get("must-not-appear") is None
+
+
+def test_encrypted_memory_put_many_if_absent_replays_and_conflicts_atomically(tmp_path):
+    database = os.path.join(tmp_path, "memory-insert-if-absent.sqlite")
+    store = EncryptedMemoryStore(
+        _cipher(), sqlite_path=database, key_id="batch-key",
+    )
+    first, second = _items()
+    assert store.put_many_if_absent((first, second)) == 2
+    assert store.put_many_if_absent((first, second)) == 0
+    conflicting = MemoryItem(
+        first.memory_id, {"answer": "different"}, source="task",
+        importance=0.5, execution_id="batch",
+    )
+    with pytest.raises(ValueError, match="encrypted_record_conflict"):
+        store.put_many_if_absent((conflicting, MemoryItem(
+            "must-not-appear", "x", execution_id="batch",
+        )))
+    assert store.get(first.memory_id) == first
+    assert store.get("must-not-appear") is None
+    store.close()

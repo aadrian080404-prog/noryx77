@@ -177,6 +177,27 @@ class EncryptedMemoryStore:
             records.append((item.memory_id, self._serialize(item), selected_key_id))
         self._store.put_many(tuple(records))
 
+    def put_many_if_absent(
+        self, items: tuple[MemoryItem, ...] | list[MemoryItem],
+        *, key_id: str | None = None,
+    ) -> int:
+        """Insert missing committed records without overwriting existing memory."""
+        selected_key_id = self._default_key_id if key_id is None else key_id
+        if type(selected_key_id) is not str or not selected_key_id.strip():
+            raise ValueError("memory_key_id_required")
+        if type(items) not in (tuple, list) or not items:
+            raise ValueError("memory_batch_required")
+        records = []
+        seen = set()
+        for item in items:
+            if type(item) is not MemoryItem:
+                raise ValueError("memory_item_required")
+            if item.memory_id in seen:
+                raise ValueError("duplicate_memory_batch_id")
+            seen.add(item.memory_id)
+            records.append((item.memory_id, self._serialize(item), selected_key_id))
+        return self._store.put_many_if_absent(tuple(records))
+
     def list(self, kind: str | None = None, *, execution_id: str | None = None) -> tuple[MemoryItem, ...]:
         """Return decrypted records using the MemoryStore read contract."""
         if kind is not None and (type(kind) is not str or kind not in _MEMORY_KINDS):

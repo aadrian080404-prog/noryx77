@@ -192,10 +192,9 @@ class NORYXRuntime:
         silently overwritten.
         """
         list_commits = getattr(self.state, "list_commits", None)
-        get_memory = getattr(self.memory, "get", None)
-        put_many = getattr(self.memory, "put_many", None)
-        if not callable(list_commits) or not callable(get_memory) or not callable(put_many):
-            raise RuntimeError("memory_reconciliation_contract_required")
+        put_many_if_absent = getattr(self.memory, "put_many_if_absent", None)
+        if not callable(list_commits) or not callable(put_many_if_absent):
+            raise RuntimeError("memory_reconciliation_atomic_insert_contract_required")
 
         commits = list_commits()
         checked = 0
@@ -227,20 +226,13 @@ class NORYXRuntime:
                     execution_id=commit.execution_id,
                 ),
             )
-            missing = []
-            for item in expected:
-                existing = get_memory(item.memory_id)
-                if existing is None:
-                    missing.append(item)
-                elif existing != item:
-                    raise RuntimeError("committed_memory_record_conflict")
-
             checked += 1
-            if not missing:
+            inserted = put_many_if_absent(expected)
+            if type(inserted) is not int or not 0 <= inserted <= len(expected):
+                raise RuntimeError("memory_reconciliation_insert_result_invalid")
+            if inserted == 0:
                 complete += 1
-                continue
-            put_many(tuple(missing))
-            repaired += len(missing)
+            repaired += inserted
 
         result = {
             "commits_checked": checked,

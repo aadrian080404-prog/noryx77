@@ -64,6 +64,59 @@ class EncryptedRecordStoreTests(unittest.TestCase):
                 store.snapshot_ciphertext()
             store.close()
 
+    def test_put_many_if_absent_is_idempotent_and_rejects_conflicts(self):
+        records = (("same", b"canonical", "k1"), ("new", b"new-value", "k1"))
+        self.assertEqual(self.store.put_many_if_absent(records), 2)
+        self.assertEqual(self.store.put_many_if_absent(records), 0)
+        self.assertEqual(self.store.get("same"), b"canonical")
+        with self.assertRaisesRegex(ValueError, "encrypted_record_conflict"):
+            self.store.put_many_if_absent((
+                ("same", b"replacement", "k1"),
+                ("third", b"must-not-publish", "k1"),
+            ))
+        self.assertIsNone(self.store.get("third"))
+        self.assertEqual(self.store.get("same"), b"canonical")
+
+    def test_sqlite_put_many_if_absent_is_atomic_across_connections(self):
+        import os
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            database = os.path.join(directory, "insert-if-absent.sqlite")
+            provider = InMemoryKeyProvider({"k1": b"K" * KEY_SIZE})
+            cipher = AuthenticatedCipher(provider)
+            first = EncryptedRecordStore(cipher, namespace="shared", sqlite_path=database)
+            second = EncryptedRecordStore(cipher, namespace="shared", sqlite_path=database)
+            from threading import Barrier, Thread
+            batch = (("shared-id", b"canonical", "k1"), ("second-id", b"second", "k1"))
+            barrier = Barrier(2)
+            results = []
+            failures = []
+
+            def publish(store):
+                try:
+                    barrier.wait()
+                    results.append(store.put_many_if_absent(batch))
+                except BaseException as exc:
+                    failures.append(exc)
+
+            threads = [Thread(target=publish, args=(store,)) for store in (first, second)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=10)
+            self.assertFalse(any(thread.is_alive() for thread in threads))
+            self.assertEqual(failures, [])
+            self.assertEqual(sorted(results), [0, 2])
+            with self.assertRaisesRegex(ValueError, "encrypted_record_conflict"):
+                second.put_many_if_absent((
+                    ("shared-id", b"conflicting", "k1"),
+                    ("third-id", b"must-not-appear", "k1"),
+                ))
+            self.assertIsNone(first.get("third-id"))
+            self.assertEqual(first.get("shared-id"), b"canonical")
+            first.close()
+            second.close()
+
     def test_capacity_is_enforced(self):
         self.store.put("one", b"1", key_id="k1")
         self.store.put("two", b"2", key_id="k1")
