@@ -9,6 +9,7 @@ from gateway.server import NoryxGateway
 class FakeRuntime:
     def __init__(self):
         self.session_client_ids = []
+        self.user_principals = []
 
     def heartbeat_agents(self):
         return {
@@ -17,10 +18,11 @@ class FakeRuntime:
             "noryx7-secondary": "ONLINE",
         }
 
-    def run_hypersynth(self, task, *, session_client_id=None):
+    def run_hypersynth(self, task, *, session_client_id=None, authenticated_user_principal=None):
         from core.contracts import VerificationResult
 
         self.session_client_ids.append(session_client_id)
+        self.user_principals.append(authenticated_user_principal)
         return {
             "status": "completed",
             "task_id": task.task_id,
@@ -255,6 +257,16 @@ def test_gateway_http_ed25519_challenge_issues_authenticated_session(tmp_path):
         assert claims["key_id"] == "browser-key-1"
         assert claims["client_id"] == "browser-proof-e2e"
         assert claims["request_body_sha256"] == challenge["body_sha256"]
+        execution = gateway.execute(
+            session_token=session["session_token"],
+            text="authenticated principal propagation",
+        )
+        assert execution["status"] == "completed"
+        user_binding = gateway.runtime.runtime.user_principals[-1]
+        assert user_binding.principal_id == "principal:browser-user"
+        assert user_binding.key_id == "browser-key-1"
+        assert user_binding.challenge_id == challenge["challenge_id"]
+        assert user_binding.session_client_id == "browser-proof-e2e"
     finally:
         server.shutdown()
         server.server_close()
