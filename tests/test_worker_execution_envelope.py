@@ -1363,3 +1363,67 @@ def test_authenticated_user_principal_rejects_malformed_claims(changes):
     }
     values.update(changes)
     assert not AuthenticatedUserPrincipal(**values).is_well_formed()
+
+
+def test_worker_envelope_requires_complete_user_identity_and_revalidates_it():
+    from core.contracts import AuthenticatedUserPrincipal
+    from core.context import ContextSnapshot
+    from core.evidence_digest import action_spec_digest, context_snapshot_digest
+    from core.identity import AgentIdentityAuthority, IdentityRegistry
+    from core.skill_qualification import SkillQualificationRegistry
+    from core.tools import CapabilityMetadata
+    from core.universal_intelligence import SpecialistRoute
+
+    with pytest.raises(ValueError, match="worker_user_principal_binding_invalid"):
+        envelope(user_principal_id="user:alice")
+
+    task, action = runtime_pair()
+    context = ContextSnapshot("root-task-1", {"objective": "find evidence"}, ("root-task-1",), 1)
+    route = SpecialistRoute("scientific_research", "eurelian", "specialist", "test route")
+    worker, _ = AgentIdentityAuthority.generate("agent-1")
+    registry = IdentityRegistry()
+    registry.register(worker)
+    qualifications, qualification = make_approved_qualification_registry()
+    user = AuthenticatedUserPrincipal(
+        "user:alice", "device-key-1", 1, "challenge-1",
+        "noryx7-gateway", "browser-1", "POST", "/v1/session",
+        "a" * 64, 100, 200,
+    )
+    item = envelope(
+        uif_route_id=route.route_id,
+        interaction_context_digest=context_snapshot_digest(context),
+        action_spec_digest=action_spec_digest(action),
+        user_principal_id=user.principal_id,
+        user_key_id=user.key_id,
+        user_key_version=user.key_version,
+        user_challenge_id=user.challenge_id,
+        user_session_client_id=user.session_client_id,
+    )
+    common = dict(
+        principal_id="agent-1",
+        parent_task=parent_task(),
+        context_snapshot=context,
+        capability_metadata=CapabilityMetadata("search", "1.0.0", "pure", "normal"),
+        identity=worker,
+        identity_registry=registry,
+        recovery_epoch=3,
+        specialist_route=route,
+        qualification_snapshot=qualification,
+        qualification_registry=qualifications,
+    )
+    with pytest.raises(ValueError, match="worker_user_principal_binding_mismatch"):
+        item.validate_complete_runtime_bindings(
+            task, action, user_principal_binding=None, **common,
+        )
+    substituted = AuthenticatedUserPrincipal(
+        "user:bob", "device-key-1", 1, "challenge-1",
+        "noryx7-gateway", "browser-1", "POST", "/v1/session",
+        "a" * 64, 100, 200,
+    )
+    with pytest.raises(ValueError, match="worker_user_principal_binding_mismatch"):
+        item.validate_complete_runtime_bindings(
+            task, action, user_principal_binding=substituted, **common,
+        )
+    item.validate_complete_runtime_bindings(
+        task, action, user_principal_binding=user, **common,
+    )
