@@ -10,7 +10,7 @@ import inspect
 import re
 from typing import ClassVar
 
-from .contracts import AgentResult, ActionSpec, TaskSpec, VerificationResult
+from .contracts import AuthenticatedUserPrincipal, AgentResult, ActionSpec, TaskSpec, VerificationResult
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,6 +40,11 @@ class WorkerExecutionEnvelope:
     capability_version: str
     effect_class: str
     provider_operation_id: str | None = None
+    user_principal_id: str | None = None
+    user_key_id: str | None = None
+    user_key_version: int | None = None
+    user_challenge_id: str | None = None
+    user_session_client_id: str | None = None
 
     VALID_EFFECT_CLASSES: ClassVar[frozenset[str]] = frozenset({
         "pure", "idempotent", "non_idempotent", "unknown",
@@ -80,6 +85,28 @@ class WorkerExecutionEnvelope:
             raise ValueError("invalid_recovery_epoch")
         if type(self.effect_class) is not str or self.effect_class not in self.VALID_EFFECT_CLASSES:
             raise ValueError("invalid_effect_class")
+
+        user_fields = (
+            self.user_principal_id, self.user_key_id, self.user_key_version,
+            self.user_challenge_id, self.user_session_client_id,
+        )
+        if any(value is not None for value in user_fields):
+            if (
+                type(self.user_principal_id) is not str or not self.user_principal_id.strip()
+                or type(self.user_key_id) is not str or not self.user_key_id.strip()
+                or type(self.user_key_version) is not int or self.user_key_version < 1
+                or type(self.user_challenge_id) is not str or not self.user_challenge_id.strip()
+                or type(self.user_session_client_id) is not str or not self.user_session_client_id.strip()
+            ):
+                raise ValueError("worker_user_principal_binding_invalid")
+            for name in ("user_principal_id", "user_key_id", "user_challenge_id", "user_session_client_id"):
+                value = getattr(self, name)
+                try:
+                    size = len(value.encode("utf-8"))
+                except UnicodeEncodeError:
+                    raise ValueError("worker_user_principal_binding_invalid_unicode") from None
+                if size > self.MAX_TEXT_BYTES:
+                    raise ValueError("worker_user_principal_binding_too_long")
 
         if self.effect_class != "pure":
             operation_id = self.provider_operation_id
@@ -232,6 +259,7 @@ class WorkerExecutionEnvelope:
         context_snapshot=None, capability_metadata=None, identity=None,
         identity_registry=None, recovery_epoch=None, specialist_route=None,
         qualification_snapshot=None, qualification_registry=None,
+        user_principal_binding=None,
     ) -> None:
         """Require every runtime authority/evidence binding before canonical dispatch.
 
@@ -267,6 +295,21 @@ class WorkerExecutionEnvelope:
             or parent_task.execution_id != self.execution_id
         ):
             raise ValueError("worker_parent_task_binding_mismatch")
+
+        has_user_binding = self.user_principal_id is not None
+        if has_user_binding:
+            if (
+                type(user_principal_binding) is not AuthenticatedUserPrincipal
+                or not user_principal_binding.is_well_formed()
+                or user_principal_binding.principal_id != self.user_principal_id
+                or user_principal_binding.key_id != self.user_key_id
+                or user_principal_binding.key_version != self.user_key_version
+                or user_principal_binding.challenge_id != self.user_challenge_id
+                or user_principal_binding.session_client_id != self.user_session_client_id
+            ):
+                raise ValueError("worker_user_principal_binding_mismatch")
+        elif user_principal_binding is not None:
+            raise ValueError("worker_user_principal_binding_unexpected")
 
         self.validate_runtime_bindings(
             task, action, principal_id=principal_id,
@@ -393,6 +436,7 @@ class CanonicalWorkerAdapter:
                     specialist_route=current_bindings.get("specialist_route"),
                     qualification_snapshot=current_bindings.get("qualification_snapshot"),
                     qualification_registry=current_bindings.get("qualification_registry"),
+                    user_principal_binding=current_bindings.get("user_principal_binding"),
                 )
             try:
                 validate_envelope_bindings()
