@@ -162,7 +162,9 @@ def test_authenticated_gateway_protected_runtime_never_commits_uncommitted_outpu
         )
         with pytest.raises(HTTPError) as replay:
             urlopen(replay_request)
-        assert replay.value.code == 401
+        # The proof authority raises PermissionError for a consumed
+        # challenge; the HTTP gateway deliberately maps that to 403.
+        assert replay.value.code == 403
         replay_payload = json.loads(replay.value.read().decode("utf-8"))
         assert replay_payload["reason"] == "principal_challenge_unknown_or_replayed"
 
