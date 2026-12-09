@@ -66,7 +66,7 @@ class RuntimeIdentity:
         self._closed = False
 
     def bind(self, attestation: Attestation) -> None:
-        if not isinstance(attestation, Attestation):
+        if type(attestation) is not Attestation:
             raise TypeError("attestation_required")
         if not all(type(v) is str and v.strip() for v in (attestation.runtime_id, attestation.measurement, attestation.nonce)):
             raise ValueError("invalid_attestation_identity")
@@ -81,7 +81,12 @@ class RuntimeIdentity:
             raise ValueError("invalid_attestation_nonce")
         if len(attestation.measurement) != 64 or any(c not in "0123456789abcdef" for c in attestation.measurement):
             raise ValueError("invalid_measurement")
-        if isinstance(attestation.issued_at, bool) or isinstance(attestation.expires_at, bool) or not isinstance(attestation.issued_at, int) or not isinstance(attestation.expires_at, int) or attestation.expires_at <= attestation.issued_at:
+        if (
+            type(attestation.issued_at) is not int
+            or type(attestation.expires_at) is not int
+            or attestation.issued_at < 0
+            or attestation.expires_at <= attestation.issued_at
+        ):
             raise ValueError("invalid_attestation_window")
         with self._lock:
             if self._closed:
