@@ -1399,6 +1399,11 @@ def test_worker_envelope_requires_complete_user_identity_and_revalidates_it():
         user_challenge_id=user.challenge_id,
         user_session_client_id=user.session_client_id,
         user_request_body_sha256=user.body_sha256,
+        user_audience=user.audience,
+        user_method=user.method,
+        user_target=user.target,
+        user_issued_at=user.issued_at,
+        user_expires_at=user.expires_at,
     )
     common = dict(
         principal_id="principal-1",
@@ -1437,6 +1442,39 @@ def test_worker_envelope_requires_complete_user_identity_and_revalidates_it():
     item.validate_complete_runtime_bindings(
         task, action, user_principal_binding=user, **common,
     )
+
+    claim_substitutions = (
+        AuthenticatedUserPrincipal(
+            "user:alice", "device-key-1", 1, "challenge-1",
+            "other-audience", "browser-1", "POST", "/v1/session",
+            "a" * 64, 100, 200,
+        ),
+        AuthenticatedUserPrincipal(
+            "user:alice", "device-key-1", 1, "challenge-1",
+            "noryx7-gateway", "browser-1", "PUT", "/v1/session",
+            "a" * 64, 100, 200,
+        ),
+        AuthenticatedUserPrincipal(
+            "user:alice", "device-key-1", 1, "challenge-1",
+            "noryx7-gateway", "browser-1", "POST", "/v1/other",
+            "a" * 64, 100, 200,
+        ),
+        AuthenticatedUserPrincipal(
+            "user:alice", "device-key-1", 1, "challenge-1",
+            "noryx7-gateway", "browser-1", "POST", "/v1/session",
+            "a" * 64, 101, 200,
+        ),
+        AuthenticatedUserPrincipal(
+            "user:alice", "device-key-1", 1, "challenge-1",
+            "noryx7-gateway", "browser-1", "POST", "/v1/session",
+            "a" * 64, 100, 201,
+        ),
+    )
+    for substituted_claims in claim_substitutions:
+        with pytest.raises(ValueError, match="worker_user_principal_binding_mismatch"):
+            item.validate_complete_runtime_bindings(
+                task, action, user_principal_binding=substituted_claims, **common,
+            )
 
 
 @pytest.mark.parametrize("digest", [None, 7, [], "A" * 64, "g" * 64])
