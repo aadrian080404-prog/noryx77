@@ -1400,3 +1400,46 @@ All five gates can be developed concurrently as isolated, testable workstreams, 
 ### Repository protection
 - Continue only on `integration/postit-inventory-2026-12-02` and PR #213.
 - Do not merge, force-push, modify `main`, or modify `architecture-freeze-2026-09-06`.
+
+
+## 47. Concurrent integration checkpoint — live branch audit (2026-12-09)
+
+### Exact-head verification
+- PR #213 head observed from GitHub: `d01e7b4060e4314c30cccd37f2915f41d51c2241`.
+- All six workflows associated with this exact PR head completed with conclusion `success`: NORYX7 Tests, Core Verification, Foundation Verification, JARVIS Polyglot Verification, Runner Smoke and Source Secrecy.
+- This checkpoint supersedes the earlier pending Android/Foundation observation for prior commit `8ed11b7fc360d8e643f1251eb0f12d0d182bec8e`. No test count is copied forward; exact counts must be taken from the current run logs.
+- The latest commit on PR #213 is a W02 test-fixture correction in `tests/test_worker_execution_envelope.py`; it changes hostile-input test construction to populate `TaskSpec.constraints` rather than the separate input field.
+- PR #213 remains open, draft and unmerged. The work remains on `integration/postit-inventory-2026-12-02`; `main` and the frozen architecture baseline are not modified.
+
+### W01 — principal proof is not yet a gateway session authority
+- `gateway/principal_proof.py` implements Ed25519 challenge issuance/completion, request method/target/body/audience binding, one-time challenge consumption, key-version lookup and revocation checks. Its module contract explicitly describes these as proof primitives, not the gateway/session issuance path.
+- `gateway/auth.py` still issues and verifies a session whose identity kind is `untrusted_client_label`; its claims contain `client_id`, not an authenticated principal.
+- `gateway/server.py` still creates sessions through `SessionAuthority.issue()` and forwards the verified client label to `RuntimeAdapter`. The principal-proof authority is not invoked by this route.
+- `gateway/runtime_adapter.py` explicitly treats `client_id` as a label, not a principal. It forwards the label as `session_client_id`, which is a binding check, not principal authentication.
+- Therefore Ed25519 proof verification must not yet be described as authentication of the browser session or of the runtime `client_id`. Required next gate: connect enrollment/key authority → challenge → signature verification → authenticated session claims → runtime principal object, preserving audience, method, target, body digest, client binding, expiry, one-time use and revocation. A session must not be issued as authenticated if any link is absent.
+
+### W02 — envelope exists and has a strict adapter gate, but deployment activation is not established
+- `core/worker_execution.py` defines a frozen, slot-backed `WorkerExecutionEnvelope`, a complete runtime-binding validator, and a `CanonicalWorkerAdapter.execute()` path that rejects missing or mismatched principal, context, capability, trusted identity, recovery epoch, UIF route and qualification evidence before dispatch.
+- `core/hypersynth.py` constructs and passes the envelope only when `require_worker_envelope=True`; the constructor default remains `False`.
+- The live source audit found no `require_worker_envelope` wiring in `core/operational_runtime.py`. Strict-envelope tests prove opt-in construction in the separate `HypersynthRuntime` test path; they do not prove that the deployed gateway composition enables the strict gate.
+- Required next gate: make strict-mode activation an explicit validated runtime configuration, bind it to the authenticated session principal from W01, expose no fallback to label-only identity in protected execution profiles, and prove the real gateway → operational runtime → HYPERSYNTH path with positive and fail-closed E2E tests.
+
+### Concurrent W03–W12 status and next actions
+- W03: SQLite StateJournal and encrypted memory primitives exist. StateJournal encryption remains configurable; production profiles must require authenticated encryption and an external key authority. Cross-store atomicity with provider ledger and memory remains unproven.
+- W04: HYPERSYNTH still executes its canonical plan loop sequentially. The separate coordinator's parallel path is not a substitute for canonical ToolExecutor, recovery, identity and side-effect boundaries.
+- W05/W12: provider operation ledger and conservative indeterminate-effect handling exist, but the ledger is not universally wired into every provider entrypoint. Provider status reconciliation, signed receipts and settlement finality remain open.
+- W06: current result verification includes structural and identity checks; independent semantic verification and externally verifiable evidence remain open. The existing UIF commit hold must remain fail-closed.
+- W07: FINCH rejects malformed and duplicate observations and protects local graph mutation. Forecast scores remain heuristic severity aggregates; trusted independent holdout provenance and calibrated forecasting are not established.
+- W08: EgressPolicy persists application-level rules and leases. It is not OS firewall, DNS/IP pinning, redirect/socket enforcement or physical radio control.
+- W09: KeyLifecycle persists key metadata and an audit chain, but does not custody key material. External KMS/HSM integration, key rotation/revocation authority and disaster recovery remain open.
+- W10: qualification records and dispatch/result gates exist, but approval is not yet a signed external reviewer attestation or federated governance authority.
+- W11: fixed-epoch quorum evaluation and durable vote journaling exist; distributed consensus, membership reconfiguration, authenticated transport and replicated state remain open.
+
+### Parallel work plan — no premature promotion
+1. W01/W02: finish the proof-to-session-to-runtime principal chain and activate strict envelope enforcement in the protected operational profile. Reject label-only sessions before protected execution.
+2. W03/W05/W12: bind stable operation reservation, durable state transition, provider reconciliation and post-commit memory ordering; exercise crash/restart at each boundary.
+3. W04/W06: preserve sequential canonical execution until recovery fencing, independent verification, cancellation and deterministic aggregation are demonstrated together.
+4. W07/W08/W09: continue independent calibration provenance, actual network-boundary enforcement and external key authority work.
+5. W10/W11: bind qualification approvals to verifiable authority and specify membership-change/finality semantics before any distributed-governance claim.
+
+A successful CI run verifies the tested repository state; it does not activate optional runtime configuration or prove external authorities, network controls, provider settlement, distributed consensus or production readiness.
