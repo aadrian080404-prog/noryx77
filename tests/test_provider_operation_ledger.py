@@ -614,3 +614,49 @@ def test_provider_ledger_get_checks_record_and_events_in_one_read_transaction(tm
     assert record.status == "prepared"
     assert not ledger._db.in_transaction
     ledger.close()
+
+
+@pytest.mark.parametrize("operation", ["begin_attempt", "finish"])
+def test_provider_ledger_transition_rolls_back_record_and_event_on_append_failure(
+    tmp_path, monkeypatch, operation,
+):
+    ledger = ProviderOperationLedger(str(tmp_path / f"transition-{operation}-rollback.sqlite"))
+    ledger.prepare(
+        "rollback-transition", principal_id="principal", capability="payment",
+        logical_target="merchant:rollback", payload={"amount": 7},
+    )
+    if operation == "finish":
+        ledger.begin_attempt("rollback-transition", "provider-a")
+
+    before_record = ledger._db.execute(
+        "SELECT status,attempt_count,provider,receipt_digest,reconciler_id "
+        "FROM provider_operations WHERE operation_id=?", ("rollback-transition",),
+    ).fetchone()
+    before_events = ledger._db.execute(
+        "SELECT event_sequence,status,provider,receipt_digest,reconciler_id,event_digest "
+        "FROM provider_operation_events WHERE operation_id=? ORDER BY event_sequence",
+        ("rollback-transition",),
+    ).fetchall()
+
+    def reject_append(*_args):
+        raise sqlite3.IntegrityError("provider_event_append_rejected")
+
+    monkeypatch.setattr(ledger, "_append_event", reject_append)
+    with pytest.raises(sqlite3.IntegrityError, match="provider_event_append_rejected"):
+        if operation == "begin_attempt":
+            ledger.begin_attempt("rollback-transition", "provider-a")
+        else:
+            ledger.finish("rollback-transition", "succeeded", provider="provider-a")
+
+    assert ledger._db.in_transaction is False
+    assert ledger._db.execute(
+        "SELECT status,attempt_count,provider,receipt_digest,reconciler_id "
+        "FROM provider_operations WHERE operation_id=?", ("rollback-transition",),
+    ).fetchone() == before_record
+    assert ledger._db.execute(
+        "SELECT event_sequence,status,provider,receipt_digest,reconciler_id,event_digest "
+        "FROM provider_operation_events WHERE operation_id=? ORDER BY event_sequence",
+        ("rollback-transition",),
+    ).fetchall() == before_events
+    assert ledger.get("rollback-transition").status == before_record[0]
+    ledger.close()
