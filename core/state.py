@@ -129,6 +129,12 @@ class StateStore:
             return isfinite(value) and account(8)
         if type(value) not in (list, dict) or not account(1):
             return False
+        # Reject oversized containers before iterating or allocating recursive work.
+        remaining_nodes = cls.MAX_STATE_PAYLOAD_NODES - budget[0]
+        if type(value) is list and len(value) > remaining_nodes:
+            return False
+        if type(value) is dict and len(value) > remaining_nodes // 2:
+            return False
         if seen is None:
             seen = set()
         identity = id(value)
@@ -173,14 +179,18 @@ class StateStore:
             "context", "subtasks", "available_tools", "selected_models", "hypotheses",
         ):
             values = getattr(state, field_name)
-            if type(values) is not list or any(type(value) is not str for value in values):
+            if type(values) is not list or len(values) > cls.MAX_STATE_PAYLOAD_NODES - budget[0]:
+                return False
+            if any(type(value) is not str for value in values):
                 return False
             if not cls._valid_json_value(values, budget=budget):
                 return False
 
         for field_name in ("memory", "verification_results"):
             values = getattr(state, field_name)
-            if type(values) is not list or any(type(item) is not dict for item in values):
+            if type(values) is not list or len(values) > cls.MAX_STATE_PAYLOAD_NODES - budget[0]:
+                return False
+            if any(type(item) is not dict for item in values):
                 return False
             if not cls._valid_json_value(values, budget=budget):
                 return False
