@@ -15,6 +15,37 @@ class RejectingVerifier(AttestationVerifier):
         return False
 
 
+def test_runtime_identity_rejects_derived_attestation_objects():
+    class DerivedAttestation(Attestation):
+        pass
+
+    identity = RuntimeIdentity(verifier=AcceptingVerifier(), clock=lambda: 100)
+    derived = DerivedAttestation(
+        "runtime-a", hashlib.sha256(b"measurement").hexdigest(), 90, 110, "derived-attestation"
+    )
+    with pytest.raises(TypeError, match="attestation_required"):
+        identity.bind(derived)
+    assert not identity.is_bound()
+
+
+def test_runtime_identity_rejects_derived_integer_attestation_timestamps():
+    class DerivedInt(int):
+        pass
+
+    identity = RuntimeIdentity(verifier=AcceptingVerifier(), clock=lambda: 100)
+    measurement = hashlib.sha256(b"measurement").hexdigest()
+    for issued_at, expires_at in (
+        (DerivedInt(90), 110),
+        (90, DerivedInt(110)),
+    ):
+        with pytest.raises(ValueError, match="invalid_attestation_window"):
+            identity.bind(Attestation(
+                "runtime-a", measurement, issued_at, expires_at,
+                f"derived-timestamp-{issued_at}-{expires_at}",
+            ))
+    assert not identity.is_bound()
+
+
 def test_runtime_identity_requires_valid_external_attestation():
     identity = RuntimeIdentity(verifier=AcceptingVerifier(), clock=lambda: 100)
     attestation = Attestation("runtime-a", hashlib.sha256(b"measurement").hexdigest(), 90, 110, "nonce-a")
