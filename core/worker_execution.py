@@ -45,6 +45,7 @@ class WorkerExecutionEnvelope:
     user_key_version: int | None = None
     user_challenge_id: str | None = None
     user_session_client_id: str | None = None
+    user_request_body_sha256: str | None = None
 
     VALID_EFFECT_CLASSES: ClassVar[frozenset[str]] = frozenset({
         "pure", "idempotent", "non_idempotent", "unknown",
@@ -89,6 +90,7 @@ class WorkerExecutionEnvelope:
         user_fields = (
             self.user_principal_id, self.user_key_id, self.user_key_version,
             self.user_challenge_id, self.user_session_client_id,
+            self.user_request_body_sha256,
         )
         if any(value is not None for value in user_fields):
             if (
@@ -99,6 +101,8 @@ class WorkerExecutionEnvelope:
                 or type(self.user_session_client_id) is not str or not self.user_session_client_id.strip()
             ):
                 raise ValueError("worker_user_principal_binding_invalid")
+            if re.fullmatch(r"[0-9a-f]{64}", self.user_request_body_sha256) is None:
+                raise ValueError("worker_user_principal_body_digest_invalid")
             for name in ("user_principal_id", "user_key_id", "user_challenge_id", "user_session_client_id"):
                 value = getattr(self, name)
                 try:
@@ -306,6 +310,7 @@ class WorkerExecutionEnvelope:
                 or user_principal_binding.key_version != self.user_key_version
                 or user_principal_binding.challenge_id != self.user_challenge_id
                 or user_principal_binding.session_client_id != self.user_session_client_id
+                or user_principal_binding.body_sha256 != self.user_request_body_sha256
             ):
                 raise ValueError("worker_user_principal_binding_mismatch")
         elif user_principal_binding is not None:
