@@ -62,6 +62,10 @@ def test_authenticated_gateway_accepts_real_protected_operational_runtime(tmp_pa
         adapter = RuntimeAdapter(runtime)
         assert adapter.protected_profile_enabled is True
         assert runtime.hypersynth.kernel.require_worker_envelope is True
+        assert (
+            runtime.hypersynth.kernel.tool_executor.capabilities
+            .metadata("agent_collaboration").effect_class == "pure"
+        )
         assert runtime.runtime_principal_registry is not runtime.identity_registry
 
         gateway = NoryxGateway(
