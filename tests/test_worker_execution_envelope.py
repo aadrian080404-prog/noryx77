@@ -1437,3 +1437,17 @@ def test_worker_envelope_requires_complete_user_identity_and_revalidates_it():
     item.validate_complete_runtime_bindings(
         task, action, user_principal_binding=user, **common,
     )
+
+
+@pytest.mark.parametrize("digest", [None, 7, [], "A" * 64, "g" * 64])
+def test_worker_envelope_rejects_malformed_user_body_digest_without_type_error(digest):
+    user_fields = {
+        "user_principal_id": "user:alice",
+        "user_key_id": "device-key-1",
+        "user_key_version": 1,
+        "user_challenge_id": "challenge-1",
+        "user_session_client_id": "browser-1",
+        "user_request_body_sha256": digest,
+    }
+    with pytest.raises(ValueError, match="worker_user_principal_body_digest_invalid"):
+        envelope(**user_fields)
