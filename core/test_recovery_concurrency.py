@@ -311,3 +311,29 @@ class RecoveryEpochInputValidationTests(unittest.TestCase):
 def test_recovery_controller_rejects_malformed_or_oversized_sqlite_paths(path, message):
     with pytest.raises(ValueError, match=message):
         RecoveryController(sqlite_path=path)
+
+
+class RecoveryTransactionOwnershipTests(unittest.TestCase):
+    def test_durable_execution_rejects_and_preserves_caller_transaction(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            recovery = RecoveryController(sqlite_path=str(Path(directory) / "recovery-owner.sqlite3"))
+            executed = []
+            recovery._db.execute("BEGIN")
+            try:
+                with self.assertRaisesRegex(
+                    PermissionError, "recovery_transaction_already_active",
+                ):
+                    recovery.run_if_normal(
+                        lambda: executed.append("must-not-run"),
+                        expected_epoch=0,
+                    )
+                self.assertTrue(recovery._db.in_transaction)
+                self.assertEqual(executed, [])
+            finally:
+                if recovery._db.in_transaction:
+                    recovery._db.execute("ROLLBACK")
+                recovery.close()
+            self.assertEqual(recovery.snapshot if False else executed, [])
