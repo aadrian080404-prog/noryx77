@@ -125,3 +125,46 @@ def test_encrypted_memory_put_many_if_absent_replays_and_conflicts_atomically(tm
     assert store.get(first.memory_id) == first
     assert store.get("must-not-appear") is None
     store.close()
+
+
+
+def test_encrypted_memory_put_many_if_absent_serializes_two_runtime_connections(tmp_path):
+    from threading import Barrier, Thread
+
+    database = os.path.join(tmp_path, "shared-runtime-memory.sqlite")
+    first = EncryptedMemoryStore(
+        _cipher(), sqlite_path=database, key_id="batch-key",
+    )
+    second = EncryptedMemoryStore(
+        _cipher(), sqlite_path=database, key_id="batch-key",
+    )
+    items = _items()
+    barrier = Barrier(2)
+    results = []
+    failures = []
+
+    def reconcile(store):
+        try:
+            barrier.wait(timeout=5)
+            results.append(store.put_many_if_absent(items))
+        except BaseException as exc:
+            failures.append(exc)
+
+    threads = [
+        Thread(target=reconcile, args=(first,)),
+        Thread(target=reconcile, args=(second,)),
+    ]
+    try:
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=10)
+        assert not any(thread.is_alive() for thread in threads)
+        assert failures == []
+        assert sorted(results) == [0, 2]
+        assert tuple(sorted(first.list(execution_id="batch"), key=lambda x: x.memory_id)) == tuple(
+            sorted(items, key=lambda x: x.memory_id)
+        )
+    finally:
+        first.close()
+        second.close()
