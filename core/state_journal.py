@@ -283,7 +283,9 @@ class StateJournal:
             # A point lookup must not bless one intact row while another row
             # makes the append-only journal globally inconsistent. Keep the
             # full-chain check and selected read in one SQLite read snapshot.
-            self._db.execute("BEGIN")
+            owns_transaction = not self._db.in_transaction
+            if owns_transaction:
+                self._db.execute("BEGIN")
             try:
                 self.recover()
                 row = self._db.execute(
@@ -291,10 +293,11 @@ class StateJournal:
                     "FROM state_commits WHERE execution_id=?", (execution_id,)
                 ).fetchone()
                 commit = None if row is None else self._from_row(row)
-                self._db.execute("COMMIT")
+                if owns_transaction:
+                    self._db.execute("COMMIT")
                 return commit
             except BaseException:
-                if self._db.in_transaction:
+                if owns_transaction and self._db.in_transaction:
                     self._db.execute("ROLLBACK")
                 raise
 
