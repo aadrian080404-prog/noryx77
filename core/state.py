@@ -252,6 +252,20 @@ class StateStore:
             self._sequence = sequence
             return deepcopy(commit)
 
+    def list_commits(self) -> tuple[StateCommit, ...]:
+        """Return an immutable, sequence-ordered snapshot of committed states."""
+        with self._lock:
+            try:
+                return tuple(
+                    deepcopy(commit)
+                    for commit in sorted(
+                        self._commits.values(),
+                        key=lambda item: item.sequence,
+                    )
+                )
+            except Exception as exc:
+                raise RuntimeError("state_commit_snapshot_failed") from exc
+
     def get(self, execution_id: str) -> StateCommit | None:
         if not self._valid_id(execution_id, self.MAX_EXECUTION_ID_BYTES):
             return None
