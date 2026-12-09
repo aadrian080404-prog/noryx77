@@ -32,7 +32,11 @@ def _finite_number(value: object) -> bool:
 def _text(value: str, limit: int = MAX_TEXT) -> str:
     if type(value) is not str or not value.strip():
         raise ValueError("invalid_text")
-    if len(value.encode("utf-8")) > limit:
+    try:
+        encoded_length = len(value.encode("utf-8"))
+    except UnicodeEncodeError:
+        raise ValueError("invalid_text_unicode") from None
+    if encoded_length > limit:
         raise ValueError("text_size_exceeded")
     return value
 
