@@ -89,7 +89,12 @@ class NoryxGateway:
                         execution_id=execution_id,
                     )
             except PermissionError as exc:
-                raise SessionError("authenticated_principal_revoked") from exc
+                if str(exc) in {
+                    "principal_key_not_active",
+                    "principal_session_key_binding_mismatch",
+                }:
+                    raise SessionError("authenticated_principal_revoked") from exc
+                raise
         return self.runtime.execute(client_id=identity["client_id"], text=text, execution_id=execution_id)
 
     def handler_class(self):
