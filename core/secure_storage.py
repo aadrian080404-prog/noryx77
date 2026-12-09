@@ -171,6 +171,80 @@ class EncryptedRecordStore:
                 self._db.execute("ROLLBACK")
                 raise
 
+    def put_many(self, records: tuple[tuple[str, bytes, str], ...] | list[tuple[str, bytes, str]]) -> None:
+        """Encrypt and publish a batch atomically in memory or SQLite."""
+        self._ensure_open()
+        if type(records) not in (tuple, list) or not records:
+            raise ValueError("encrypted_record_batch_required")
+        prepared: dict[str, StoredCiphertext] = {}
+        for entry in records:
+            if type(entry) is not tuple or len(entry) != 3:
+                raise ValueError("invalid_encrypted_record_batch_entry")
+            record_id, plaintext, key_id = entry
+            if not self._valid_id(record_id, self.MAX_RECORD_ID_BYTES):
+                raise ValueError("record_id_required")
+            if type(plaintext) is not bytes:
+                raise TypeError("plaintext_must_be_bytes")
+            if not self._valid_id(key_id, self.MAX_KEY_ID_BYTES):
+                raise ValueError("key_id_required")
+            if record_id in prepared:
+                raise ValueError("duplicate_encrypted_record_batch_id")
+            envelope = self.cipher.encrypt(
+                plaintext, key_id=key_id, aad=self._aad(record_id),
+            )
+            prepared[record_id] = StoredCiphertext(record_id, envelope)
+
+        with self._lock:
+            self._ensure_open()
+            if self._db is None:
+                additions = sum(record_id not in self._records for record_id in prepared)
+                if len(self._records) + additions > self.max_records:
+                    raise MemoryError("storage_capacity_exceeded")
+                updated = dict(self._records)
+                updated.update(prepared)
+                self._records = updated
+                return
+
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                existing = set()
+                for record_id in prepared:
+                    row = self._db.execute(
+                        "SELECT 1 FROM encrypted_records WHERE namespace=? AND record_id=?",
+                        (self.namespace, record_id),
+                    ).fetchone()
+                    if row is not None:
+                        existing.add(record_id)
+                count = self._db.execute(
+                    "SELECT COUNT(*) FROM encrypted_records WHERE namespace=?",
+                    (self.namespace,),
+                ).fetchone()[0]
+                if count + sum(record_id not in existing for record_id in prepared) > self.max_records:
+                    raise MemoryError("storage_capacity_exceeded")
+                for record_id, stored in prepared.items():
+                    envelope = stored.envelope
+                    self._db.execute(
+                        """
+                        INSERT INTO encrypted_records
+                        (namespace, record_id, key_id, nonce, ciphertext, aad, version, algorithm)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        ON CONFLICT(namespace, record_id) DO UPDATE SET
+                            key_id=excluded.key_id,
+                            nonce=excluded.nonce,
+                            ciphertext=excluded.ciphertext,
+                            aad=excluded.aad,
+                            version=excluded.version,
+                            algorithm=excluded.algorithm
+                        """,
+                        (self.namespace, record_id, envelope.key_id, envelope.nonce,
+                         envelope.ciphertext, envelope.aad, envelope.version, envelope.algorithm),
+                    )
+                self._db.execute("COMMIT")
+            except BaseException:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
+
     def get(self, record_id: str) -> bytes | None:
         self._ensure_open()
         if not self._valid_id(record_id, self.MAX_RECORD_ID_BYTES):
