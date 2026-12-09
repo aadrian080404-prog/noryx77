@@ -144,6 +144,7 @@ def test_authenticated_session_consumes_ed25519_proof_and_preserves_request_bind
     token = sessions.issue_authenticated(
         proof, challenge_id=challenge.challenge_id,
         signature=private.sign(challenge.statement), client_id="browser-1",
+        request_body=b'{"client_id":"browser-1"}',
     )
     claims = sessions.verify(token)
 
@@ -203,6 +204,7 @@ def test_authenticated_session_rejects_wrong_request_target(monkeypatch):
         authority().issue_authenticated(
             proof, challenge_id=challenge.challenge_id,
             signature=private.sign(challenge.statement), client_id="browser-1",
+            request_body=b'{"client_id":"browser-1"}',
         )
     proof.close()
     registry.close()
