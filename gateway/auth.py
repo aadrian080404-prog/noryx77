@@ -79,42 +79,119 @@ class SessionAuthority:
 
         return encoded + "." + self._sign(encoded)
 
+    def issue_authenticated(self, principal, *, client_id: str) -> str:
+        """Issue a user-principal session only from a complete verified proof.
+
+        This method is an issuance primitive, not an HTTP endpoint. The caller
+        must pass the exact AuthenticatedPrincipal returned by
+        PrincipalProofAuthority.verify_and_consume; client_id remains a label
+        and must match the label covered by that proof.
+        """
+        from .principal_proof import AuthenticatedPrincipal
+
+        if type(principal) is not AuthenticatedPrincipal or not principal.is_well_formed():
+            raise SessionError("authenticated_principal_required")
+        if type(client_id) is not str or not client_id.strip():
+            raise SessionError("client_identity_required")
+        if (
+            principal.session_client_id != client_id
+            or principal.method != "POST"
+            or principal.target != "/v1/session"
+            or principal.audience != "noryx7-gateway"
+        ):
+            raise SessionError("authenticated_principal_request_binding_mismatch")
+        now = int(time.time())
+        if now < principal.authenticated_at or now >= principal.expires_at:
+            raise SessionError("authenticated_principal_expired")
+        expires_at = min(now + self._ttl, principal.expires_at)
+        payload = {
+            "client_id": client_id,
+            "identity_kind": "authenticated_user_principal",
+            "principal_id": principal.principal_id,
+            "key_id": principal.key_id,
+            "key_version": principal.key_version,
+            "challenge_id": principal.challenge_id,
+            "audience": principal.audience,
+            "authenticated_at": principal.authenticated_at,
+            "request_method": principal.method,
+            "request_target": principal.target,
+            "request_body_sha256": principal.body_sha256,
+            "proof_issued_at": principal.issued_at,
+            "proof_expires_at": principal.expires_at,
+            "exp": expires_at,
+            "nonce": secrets.token_urlsafe(18),
+        }
+        encoded = self._b64(
+            json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        )
+        return encoded + "." + self._sign(encoded)
+
     def verify(self, token: str) -> dict:
         if type(token) is not str or "." not in token:
             raise SessionError("session_token_required")
 
         encoded, signature = token.split(".", 1)
-
-        if not hmac.compare_digest(
-            signature,
-            self._sign(encoded),
-        ):
+        if not hmac.compare_digest(signature, self._sign(encoded)):
             raise SessionError("session_token_invalid")
 
         try:
             payload = json.loads(self._unb64(encoded).decode("utf-8"))
         except Exception as exc:
             raise SessionError("session_token_malformed") from exc
-
-        if not isinstance(payload, dict):
+        if type(payload) is not dict:
             raise SessionError("session_token_malformed")
 
-        if set(payload) != {"client_id", "identity_kind", "exp", "nonce"}:
-            raise SessionError("session_token_malformed")
-
-        exp = payload.get("exp")
-        client_id = payload.get("client_id")
-        nonce = payload.get("nonce")
         identity_kind = payload.get("identity_kind")
-        if type(identity_kind) is not str or identity_kind != "untrusted_client_label":
+        if identity_kind == "untrusted_client_label":
+            expected = {"client_id", "identity_kind", "exp", "nonce"}
+            if set(payload) != expected:
+                raise SessionError("session_token_malformed")
+            client_id = payload.get("client_id")
+            nonce = payload.get("nonce")
+            exp = payload.get("exp")
+            if (
+                type(client_id) is not str or not client_id.strip()
+                or type(nonce) is not str or not nonce
+                or type(exp) is not int
+            ):
+                raise SessionError("session_token_malformed")
+        elif identity_kind == "authenticated_user_principal":
+            expected = {
+                "client_id", "identity_kind", "principal_id", "key_id",
+                "key_version", "challenge_id", "audience", "authenticated_at",
+                "request_method", "request_target", "request_body_sha256",
+                "proof_issued_at", "proof_expires_at", "exp", "nonce",
+            }
+            if set(payload) != expected:
+                raise SessionError("session_token_malformed")
+            text_fields = (
+                "client_id", "principal_id", "key_id", "challenge_id",
+                "audience", "request_method", "request_target",
+                "request_body_sha256", "nonce",
+            )
+            if any(type(payload.get(field)) is not str or not payload[field] for field in text_fields):
+                raise SessionError("session_token_malformed")
+            integer_fields = (
+                "key_version", "authenticated_at", "proof_issued_at",
+                "proof_expires_at", "exp",
+            )
+            if any(type(payload.get(field)) is not int for field in integer_fields):
+                raise SessionError("session_token_malformed")
+            if (
+                payload["key_version"] <= 0
+                or payload["request_method"] != "POST"
+                or payload["request_target"] != "/v1/session"
+                or payload["audience"] != "noryx7-gateway"
+                or len(payload["request_body_sha256"]) != 64
+                or any(char not in "0123456789abcdef" for char in payload["request_body_sha256"])
+                or payload["proof_expires_at"] <= payload["proof_issued_at"]
+                or not payload["proof_issued_at"] <= payload["authenticated_at"] < payload["proof_expires_at"]
+                or payload["exp"] > payload["proof_expires_at"]
+            ):
+                raise SessionError("session_token_malformed")
+        else:
             raise SessionError("session_token_malformed")
-        if type(exp) is not int:
-            raise SessionError("session_token_malformed")
-        if type(client_id) is not str or not client_id.strip():
-            raise SessionError("session_identity_invalid")
-        if type(nonce) is not str or not nonce:
-            raise SessionError("session_token_malformed")
+
         if exp <= int(time.time()):
             raise SessionError("session_token_expired")
-
         return payload
