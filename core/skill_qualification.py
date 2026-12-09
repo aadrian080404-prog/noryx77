@@ -370,7 +370,9 @@ class SkillQualificationRegistry:
             if self._db is not None:
                 # The audit chain and qualification row are one authorization
                 # snapshot; a concurrent transition cannot split the read.
-                self._db.execute("BEGIN")
+                owns_transaction = not self._db.in_transaction
+                if owns_transaction:
+                    self._db.execute("BEGIN")
                 try:
                     self._validate_audit_chain()
                     row = self._db.execute(
@@ -379,9 +381,10 @@ class SkillQualificationRegistry:
                         key,
                     ).fetchone()
                     record = None if row is None else self._record_from_row(row)
-                    self._db.execute("COMMIT")
+                    if owns_transaction:
+                        self._db.execute("COMMIT")
                 except BaseException:
-                    if self._db.in_transaction:
+                    if owns_transaction and self._db.in_transaction:
                         self._db.execute("ROLLBACK")
                     raise
                 if record is None:
