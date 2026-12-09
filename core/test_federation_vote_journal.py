@@ -285,3 +285,20 @@ def test_federation_vote_journal_rejects_malformed_unicode_database_path():
 def test_federation_vote_journal_rejects_oversized_database_path():
     with pytest.raises(ValueError, match="durable_federation_vote_path_invalid"):
         FederationVoteJournal("x" * 4097)
+
+
+def test_evaluate_persisted_reads_membership_and_votes_in_one_snapshot(tmp_path):
+    journal = FederationVoteJournal(str(tmp_path / "votes-read-snapshot.sqlite"))
+    quorum = make_quorum()
+    journal.submit(quorum, (make_vote("node-a"),), proposal_digest=DIGEST, epoch=12)
+    original = journal._load
+
+    def assert_snapshot(epoch, proposal_digest):
+        assert journal._db.in_transaction
+        return original(epoch, proposal_digest)
+
+    journal._load = assert_snapshot
+    result = journal.evaluate_persisted(quorum, epoch=12, proposal_digest=DIGEST)
+    assert result.status == "no_quorum"
+    assert not journal._db.in_transaction
+    journal.close()
