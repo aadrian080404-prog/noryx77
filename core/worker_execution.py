@@ -18,9 +18,12 @@ class WorkerExecutionEnvelope:
     """Bound execution identity and immutable references for one worker step.
 
     Mutable runtime objects are represented by stable identifiers/digests rather
-    than embedded references. Registries must re-resolve and revalidate these
-    bindings at dispatch and result admission; this object is not an authority
-    token and does not itself prove that any referenced evidence is trusted.
+    than embedded references. `principal_id` identifies the trusted runtime
+    execution principal, `agent_id` identifies the worker, and the optional
+    `user_*` fields bind the distinct authenticated end-user session. These
+    identities must never be coerced into one another. Registries must re-resolve
+    and revalidate bindings at dispatch and result admission; this object is not
+    an authority token and does not itself prove that referenced evidence is trusted.
     """
 
     task_id: str
