@@ -467,30 +467,41 @@ class ProviderOperationLedger:
         operation_id = self._text(operation_id, "operation_id", 128)
         with self._lock:
             self._ensure_open()
-            row = self._db.execute(
-                "SELECT operation_id, principal_id, capability, logical_target, request_digest, "
-                "status, attempt_count, provider, receipt_digest, reconciler_id "
-                "FROM provider_operations WHERE operation_id=?", (operation_id,),
-            ).fetchone()
-            record = None if row is None else self._record(row)
-            events = self.history(operation_id)
-            if record is None:
-                if events:
+            # Read the current record and its append-only event chain from one
+            # SQLite snapshot. Without an explicit read transaction, another
+            # process could commit between these queries and create a mixed view.
+            self._db.execute("BEGIN")
+            try:
+                row = self._db.execute(
+                    "SELECT operation_id, principal_id, capability, logical_target, request_digest, "
+                    "status, attempt_count, provider, receipt_digest, reconciler_id "
+                    "FROM provider_operations WHERE operation_id=?", (operation_id,),
+                ).fetchone()
+                record = None if row is None else self._record(row)
+                events = self.history(operation_id)
+                if record is None:
+                    if events:
+                        raise RuntimeError("provider_operation_event_state_mismatch")
+                    self._db.execute("COMMIT")
+                    return None
+                if not events:
+                    raise RuntimeError("provider_operation_event_chain_missing")
+                tail = events[-1]
+                if (
+                    tail["status"], tail["provider"], tail["receipt_digest"], tail["reconciler_id"]
+                ) != (
+                    record.status, record.provider, record.receipt_digest, record.reconciler_id
+                ):
                     raise RuntimeError("provider_operation_event_state_mismatch")
-                return None
-            if not events:
-                raise RuntimeError("provider_operation_event_chain_missing")
-            tail = events[-1]
-            if (
-                tail["status"], tail["provider"], tail["receipt_digest"], tail["reconciler_id"]
-            ) != (
-                record.status, record.provider, record.receipt_digest, record.reconciler_id
-            ):
-                raise RuntimeError("provider_operation_event_state_mismatch")
-            dispatch_events = sum(event["status"] == "dispatched" for event in events)
-            if dispatch_events != record.attempt_count:
-                raise RuntimeError("provider_operation_attempt_history_mismatch")
-            return record
+                dispatch_events = sum(event["status"] == "dispatched" for event in events)
+                if dispatch_events != record.attempt_count:
+                    raise RuntimeError("provider_operation_attempt_history_mismatch")
+                self._db.execute("COMMIT")
+                return record
+            except BaseException:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
 
     def close(self) -> None:
         with self._lock:
