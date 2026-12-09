@@ -302,7 +302,7 @@ class NORYXRuntime:
                         if isinstance(produced, bytes)
                         else str(produced)
                     )
-                    self.memory.put(
+                    memory_items = (
                         MemoryItem(
                             "task:" + execution_spec.execution_id + ":" + task_id,
                             final_text,
@@ -310,9 +310,7 @@ class NORYXRuntime:
                             source=task_id,
                             importance=0.5,
                             execution_id=execution_spec.execution_id,
-                        )
-                    )
-                    self.memory.put(
+                        ),
                         MemoryItem(
                             "execution:" + execution_spec.execution_id + ":final",
                             final_text,
@@ -320,8 +318,14 @@ class NORYXRuntime:
                             source=task_id,
                             importance=0.7,
                             execution_id=execution_spec.execution_id,
-                        )
+                        ),
                     )
+                    put_many = getattr(self.memory, "put_many", None)
+                    if callable(put_many):
+                        put_many(memory_items)
+                    else:
+                        for memory_item in memory_items:
+                            self.memory.put(memory_item)
                 except Exception as memory_error:
                     committed["memory_persisted"] = False
                     self.audit.record(
@@ -773,7 +777,7 @@ class NORYXRuntime:
             # Memory is updated only after the durable state commit has succeeded.
             memory_persisted = True
             try:
-                self.memory.put(
+                memory_items = (
                     MemoryItem(
                         "task:" + execution_id + ":" + task_id,
                         final_answer,
@@ -781,9 +785,7 @@ class NORYXRuntime:
                         source=task_id,
                         importance=0.5,
                         execution_id=execution_id,
-                    )
-                )
-                self.memory.put(
+                    ),
                     MemoryItem(
                         "execution:" + execution_id + ":final",
                         final_answer,
@@ -791,8 +793,14 @@ class NORYXRuntime:
                         source=task_id,
                         importance=0.7,
                         execution_id=execution_id,
-                    )
+                    ),
                 )
+                put_many = getattr(self.memory, "put_many", None)
+                if callable(put_many):
+                    put_many(memory_items)
+                else:
+                    for memory_item in memory_items:
+                        self.memory.put(memory_item)
             except Exception as memory_error:
                 memory_persisted = False
                 self.audit.record(
