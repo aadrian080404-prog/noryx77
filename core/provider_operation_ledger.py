@@ -349,10 +349,9 @@ class ProviderOperationLedger:
                         raise RuntimeError("provider_operation_event_state_mismatch")
                     if row[1:5] != (principal_id, capability, logical_target, digest):
                         raise ValueError("provider_operation_id_payload_conflict")
-                if owns_transaction:
-                    self._db.execute("COMMIT")
+                self._db.execute("COMMIT")
             except BaseException:
-                if owns_transaction and self._db.in_transaction:
+                if self._db.in_transaction:
                     self._db.execute("ROLLBACK")
                 raise
             return self.get(operation_id)
