@@ -176,7 +176,9 @@ class FederationVoteJournal:
             self._ensure_open()
             # Membership binding and the durable vote set form one decision.
             # Pin both reads to one SQLite snapshot across concurrent writers.
-            self._db.execute("BEGIN")
+            owns_transaction = not self._db.in_transaction
+            if owns_transaction:
+                self._db.execute("BEGIN")
             try:
                 membership = self._db.execute(
                     "SELECT membership_digest FROM federation_epoch_memberships WHERE epoch=?", (epoch,),
@@ -198,10 +200,11 @@ class FederationVoteJournal:
                     raise PermissionError("federation_membership_changed_within_epoch")
                 persisted = self._load(epoch, proposal_digest)
                 result = quorum.evaluate(persisted, proposal_digest=proposal_digest, epoch=epoch)
-                self._db.execute("COMMIT")
+                if owns_transaction:
+                    self._db.execute("COMMIT")
                 return result
             except BaseException:
-                if self._db.in_transaction:
+                if owns_transaction and self._db.in_transaction:
                     self._db.execute("ROLLBACK")
                 raise
 
