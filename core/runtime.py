@@ -26,7 +26,7 @@ from .policy import PolicyEngine
 from .recovery import RecoveryController
 from .router import ResourceRouter
 from .security import SecurityBoundary
-from .state import NORYXState, StateStore
+from .state import NORYXState, StateCommit, StateStore
 from .state_journal import StateJournal
 from .verification import VerificationEngine
 from .skill_qualification import SkillQualificationRegistry
@@ -182,6 +182,73 @@ class NORYXRuntime:
             self.state_journal.close()
         if isinstance(self.memory, EncryptedMemoryStore):
             self.memory.close()
+
+    def reconcile_committed_memory(self) -> dict[str, int]:
+        """Repair post-commit memory gaps from the durable state journal.
+
+        State commitment remains authoritative. Each execution's deterministic
+        memory records are reconstructed from its committed final_answer and
+        published as one atomic batch. Existing conflicting records are never
+        silently overwritten.
+        """
+        list_commits = getattr(self.state, "list_commits", None)
+        get_memory = getattr(self.memory, "get", None)
+        put_many = getattr(self.memory, "put_many", None)
+        if not callable(list_commits) or not callable(get_memory) or not callable(put_many):
+            raise RuntimeError("memory_reconciliation_contract_required")
+
+        commits = list_commits()
+        checked = 0
+        complete = 0
+        repaired = 0
+        for commit in commits:
+            if type(commit) is not StateCommit:
+                raise RuntimeError("persisted_state_commit_malformed")
+            if commit.verification_stage != "runtime_result":
+                raise RuntimeError("persisted_state_commit_unverified")
+            if type(commit.state.final_answer) is not str or not commit.state.final_answer:
+                raise RuntimeError("committed_final_answer_unavailable")
+
+            expected = (
+                MemoryItem(
+                    "task:" + commit.execution_id + ":" + commit.task_id,
+                    commit.state.final_answer,
+                    kind="working",
+                    source=commit.task_id,
+                    importance=0.5,
+                    execution_id=commit.execution_id,
+                ),
+                MemoryItem(
+                    "execution:" + commit.execution_id + ":final",
+                    commit.state.final_answer,
+                    kind="working",
+                    source=commit.task_id,
+                    importance=0.7,
+                    execution_id=commit.execution_id,
+                ),
+            )
+            missing = []
+            for item in expected:
+                existing = get_memory(item.memory_id)
+                if existing is None:
+                    missing.append(item)
+                elif existing != item:
+                    raise RuntimeError("committed_memory_record_conflict")
+
+            checked += 1
+            if not missing:
+                complete += 1
+                continue
+            put_many(tuple(missing))
+            repaired += len(missing)
+
+        result = {
+            "commits_checked": checked,
+            "commits_complete": complete,
+            "records_repaired": repaired,
+        }
+        self.audit.record("committed_memory_reconciliation_completed", **result)
+        return result
 
     def install_offline_snapshot(self, snapshot: OfflineSnapshot) -> None:
         if self._offline is None:
