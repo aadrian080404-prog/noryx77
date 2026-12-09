@@ -90,12 +90,52 @@ class PrincipalChallenge:
 
 @dataclass(frozen=True, slots=True)
 class AuthenticatedPrincipal:
+    """Authority-derived user identity plus the exact request proof it completed.
+
+    This is deliberately distinct from worker AgentIdentity. The request
+    bindings let a session issuer validate what was signed instead of treating
+    a successful signature as an unscoped login assertion.
+    """
+
     principal_id: str
     key_id: str
     key_version: int
     challenge_id: str
     audience: str
     authenticated_at: int
+    session_client_id: str | None = None
+    method: str | None = None
+    target: str | None = None
+    body_sha256: str | None = None
+    issued_at: int | None = None
+    expires_at: int | None = None
+
+    def is_well_formed(self) -> bool:
+        try:
+            _text(self.principal_id, "principal_id")
+            _text(self.key_id, "key_id")
+            _text(self.challenge_id, "challenge_id")
+            _text(self.audience, "audience")
+            if self.session_client_id is not None:
+                _text(self.session_client_id, "session_client_id")
+            _text(self.method, "method")
+            _text(self.target, "target")
+        except (TypeError, ValueError):
+            return False
+        return (
+            type(self.key_version) is int and self.key_version > 0
+            and type(self.authenticated_at) is int and self.authenticated_at > 0
+            and type(self.issued_at) is int and self.issued_at > 0
+            and type(self.expires_at) is int and self.expires_at > self.issued_at
+            and type(self.method) is str and self.method.isascii()
+            and self.method.isalpha() and self.method.upper() == self.method
+            and type(self.target) is str and self.target.startswith("/")
+            and not self.target.startswith("//") and "#" not in self.target
+            and not any(ord(char) <= 32 or ord(char) == 127 for char in self.target)
+            and type(self.body_sha256) is str
+            and len(self.body_sha256) == 64
+            and all(char in "0123456789abcdef" for char in self.body_sha256)
+        )
 
 
 class PrincipalKeyRegistry:
@@ -579,10 +619,15 @@ class PrincipalProofAuthority:
                 )
             except (InvalidSignature, ValueError, TypeError) as exc:
                 raise PermissionError("principal_proof_invalid") from exc
-            return AuthenticatedPrincipal(
+            principal = AuthenticatedPrincipal(
                 record.principal_id, record.key_id, record.key_version,
                 challenge.challenge_id, challenge.audience, verified_at,
+                challenge.session_client_id, challenge.method, challenge.target,
+                challenge.body_sha256, challenge.issued_at, challenge.expires_at,
             )
+            if not principal.is_well_formed():
+                raise PermissionError("principal_proof_claims_malformed")
+            return principal
 
         return self._registry.with_active_key(
             challenge.key_id, challenge.key_version, verify,
