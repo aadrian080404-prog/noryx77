@@ -411,3 +411,49 @@ def test_history_reads_audit_and_records_in_one_transaction(tmp_path):
     assert lifecycle.history()
     assert not lifecycle._db.in_transaction
     lifecycle.close()
+
+
+@pytest.mark.parametrize("operation", ["retire", "revoke"])
+def test_sqlite_key_state_change_rolls_back_when_audit_append_fails(tmp_path, operation):
+    path = str(tmp_path / f"key-{operation}-audit-rollback.sqlite3")
+    lifecycle = KeyLifecycle(sqlite_path=path)
+    lifecycle.register("signing")
+    lifecycle._db.execute(
+        "CREATE TRIGGER reject_key_audit BEFORE INSERT ON key_lifecycle_events "
+        "BEGIN SELECT RAISE(ABORT, 'audit_write_rejected'); END"
+    )
+
+    with pytest.raises(sqlite3.IntegrityError, match="audit_write_rejected"):
+        getattr(lifecycle, operation)("signing")
+
+    assert lifecycle._db.in_transaction is False
+    assert lifecycle._db.execute(
+        "SELECT state FROM key_lifecycle_records WHERE key_id='signing' AND version=1"
+    ).fetchone() == ("active",)
+    assert lifecycle._db.execute(
+        "SELECT state FROM key_lifecycle_current c JOIN key_lifecycle_records r "
+        "ON r.key_id=c.key_id AND r.version=c.current_version WHERE c.key_id='signing'"
+    ).fetchone() == ("active",)
+    assert lifecycle._db.execute(
+        "SELECT COUNT(*) FROM key_lifecycle_events"
+    ).fetchone()[0] == 1
+    lifecycle.close()
+
+
+@pytest.mark.parametrize("operation", ["retire", "revoke"])
+def test_sqlite_key_state_change_fails_closed_on_tampered_audit_chain(tmp_path, operation):
+    path = str(tmp_path / f"key-{operation}-audit-tamper.sqlite3")
+    lifecycle = KeyLifecycle(sqlite_path=path)
+    lifecycle.register("signing")
+    with sqlite3.connect(path) as db:
+        db.execute(
+            "UPDATE key_lifecycle_events SET action='revoke' WHERE sequence=1"
+        )
+
+    with pytest.raises(RuntimeError, match="persisted_key_lifecycle_audit_invalid"):
+        getattr(lifecycle, operation)("signing")
+
+    assert lifecycle._db.execute(
+        "SELECT state FROM key_lifecycle_records WHERE key_id='signing' AND version=1"
+    ).fetchone() == ("active",)
+    lifecycle.close()
