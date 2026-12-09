@@ -713,3 +713,89 @@ def test_provider_ledger_serializes_competing_dispatches_across_connections(tmp_
     ]
     first.close()
     second.close()
+
+
+def test_transactional_reconciler_authority_shares_revocation_order_with_transition(tmp_path):
+    import sqlite3
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    path = str(tmp_path / "transactional-reconciler-authority.sqlite")
+    setup = sqlite3.connect(path)
+    setup.execute(
+        "CREATE TABLE reconciler_authority (actor_id TEXT PRIMARY KEY, active INTEGER NOT NULL)"
+    )
+    setup.execute("INSERT INTO reconciler_authority VALUES ('auditor', 1)")
+    setup.commit()
+    setup.close()
+
+    entered = threading.Event()
+    release = threading.Event()
+
+    def authorize(db, actor, _operation):
+        row = db.execute(
+            "SELECT active FROM reconciler_authority WHERE actor_id=?", (actor,),
+        ).fetchone()
+        entered.set()
+        assert release.wait(timeout=5)
+        return row == (1,)
+
+    ledger = ProviderOperationLedger(
+        path, authorize_reconciler_transaction=authorize,
+    )
+    ledger.prepare(
+        "op-atomic-revoke", principal_id="principal", capability="payment",
+        logical_target="merchant:atomic", payload={"amount": 5},
+    )
+    ledger.begin_attempt("op-atomic-revoke", "primary")
+    ledger.finish("op-atomic-revoke", "indeterminate", provider="primary")
+
+    def reconcile():
+        return ledger.reconcile(
+            "op-atomic-revoke", actor_id="auditor",
+            outcome="applied", receipt_digest=_receipt("atomic-receipt"),
+        )
+
+    def revoke():
+        assert entered.wait(timeout=5)
+        db = sqlite3.connect(path, timeout=5, isolation_level=None)
+        try:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("UPDATE reconciler_authority SET active=0 WHERE actor_id='auditor'")
+            db.execute("COMMIT")
+        finally:
+            db.close()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        reconciliation = pool.submit(reconcile)
+        revocation = pool.submit(revoke)
+        assert entered.wait(timeout=5)
+        release.set()
+        result = reconciliation.result(timeout=5)
+        revocation.result(timeout=5)
+
+    assert result.status == "reconciled_applied"
+    assert ledger.get("op-atomic-revoke").status == "reconciled_applied"
+    ledger.close()
+
+    # A subsequent reconciliation observes the committed revocation.
+    reopened = ProviderOperationLedger(
+        path,
+        authorize_reconciler_transaction=lambda db, actor, _operation: (
+            db.execute(
+                "SELECT active FROM reconciler_authority WHERE actor_id=?", (actor,),
+            ).fetchone() == (1,)
+        ),
+    )
+    reopened.prepare(
+        "op-revoked", principal_id="principal", capability="payment",
+        logical_target="merchant:revoked", payload={"amount": 6},
+    )
+    reopened.begin_attempt("op-revoked", "primary")
+    reopened.finish("op-revoked", "indeterminate", provider="primary")
+    with pytest.raises(PermissionError, match="provider_reconciliation_not_authorized"):
+        reopened.reconcile(
+            "op-revoked", actor_id="auditor", outcome="not_applied",
+            receipt_digest=_receipt("revoked-receipt"),
+        )
+    reopened.close()
