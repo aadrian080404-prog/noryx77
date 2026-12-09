@@ -291,3 +291,82 @@ def test_gateway_authenticated_profile_rejects_legacy_bootstrap_session():
         server.shutdown()
         server.server_close()
         authority.close()
+
+
+def test_gateway_rejects_duplicate_json_keys_before_challenge_issue():
+    from http.server import ThreadingHTTPServer
+
+    gateway, _, authority = _proof_gateway()
+    server = ThreadingHTTPServer(("127.0.0.1", 0), gateway.handler_class())
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_port}"
+    try:
+        request = Request(
+            base + "/v1/session/challenge",
+            data=b'{"key_id":"browser-key-1","key_id":"attacker-key","key_version":1,"session_body_b64":"e30="}',
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            urlopen(request)
+        except Exception as exc:
+            assert getattr(exc, "code", None) == 400
+            payload = json.loads(exc.read().decode())
+            assert payload["reason"] == "invalid_json_body"
+        else:
+            raise AssertionError("duplicate JSON key was accepted")
+    finally:
+        server.shutdown()
+        server.server_close()
+        authority.close()
+
+
+def test_gateway_binds_authenticated_session_to_exact_raw_body_bytes():
+    import base64
+    from http.server import ThreadingHTTPServer
+
+    gateway, private, authority = _proof_gateway()
+    server = ThreadingHTTPServer(("127.0.0.1", 0), gateway.handler_class())
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_port}"
+    signed_body = b'{"client_id":"browser-proof-e2e"}'
+    altered_body = b'{ "client_id":"browser-proof-e2e"}'
+    try:
+        challenge_request = Request(
+            base + "/v1/session/challenge",
+            data=json.dumps({
+                "key_id": "browser-key-1",
+                "key_version": 1,
+                "session_body_b64": base64.b64encode(signed_body).decode("ascii"),
+            }).encode(),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urlopen(challenge_request) as response:
+            challenge = json.loads(response.read().decode())
+        statement = base64.b64decode(challenge["statement_b64"], validate=True)
+        signature = base64.urlsafe_b64encode(private.sign(statement)).decode("ascii").rstrip("=")
+        request = Request(
+            base + "/v1/session",
+            data=altered_body,
+            headers={
+                "Content-Type": "application/json",
+                "X-NORYX7-Challenge-ID": challenge["challenge_id"],
+                "X-NORYX7-Signature": signature,
+            },
+            method="POST",
+        )
+        try:
+            urlopen(request)
+        except Exception as exc:
+            assert getattr(exc, "code", None) == 401
+            payload = json.loads(exc.read().decode())
+            assert payload["reason"] == "authenticated_principal_request_binding_mismatch"
+        else:
+            raise AssertionError("modified raw request body was accepted")
+    finally:
+        server.shutdown()
+        server.server_close()
+        authority.close()
