@@ -1560,3 +1560,14 @@ All six CI workflows, when green, establish only the tested repository state. Th
 ### Verification record
 - On code/test HEAD `2fe4bd8d4f504ff7888ecb9f16355dafc2796398`, NORYX7 Tests, Core Verification, Runner Smoke, Source Secrecy and JARVIS Polyglot completed successfully. Foundation was cancelled by the workflow runner; it is not counted as green.
 - A follow-up gateway error-propagation test was added after that HEAD. The latest code/test HEAD must be checked independently before claiming a complete CI pass.
+
+
+## 51. Revocation lease validation checkpoint — code/test HEAD 801736c (2026-12-09)
+
+- Fixed the missing `contextmanager` import discovered by CI during the first lease test collection. The failure was a test-collection NameError, not a behavioral test failure.
+- Tightened gateway exception mapping so runtime/worker `PermissionError` is propagated unchanged; only the principal-key inactive/mismatch failures become `authenticated_principal_revoked`.
+- Added an E2E regression test proving that a worker authorization denial is not misclassified as a revoked user principal.
+- Exact code/test HEAD: `801736c1de254c0d8b39827aba282aafacd41ced`.
+- On that exact HEAD, NORYX7 Tests and Core Verification each completed with **1,438 passed and 34 subtests passed**. JARVIS Python/Rust/Go, Runner Smoke and Source Secrecy succeeded.
+- Foundation Verification was cancelled by the runner before Android Browser verification. Its job was explicitly re-requested for the same code/test HEAD; until that rerun completes successfully, this checkpoint is not a six-workflow green state.
+- The following documentation-only checkpoint records this result; it does not change the tested source code.
