@@ -42,13 +42,18 @@ def verify_subtasks(route_set: SubtaskRouteSet, results: tuple[AgentResult, ...]
     if (
         type(route_set.task_id) is not str
         or not route_set.task_id.strip()
-        or len(route_set.task_id.encode("utf-8")) > 256
         or type(route_set.routes) is not tuple
         or not route_set.routes
         or type(route_set.verification) is not VerificationResult
         or not route_set.verification.is_well_formed()
         or not route_set.verification.valid
     ):
+        return _invalid("subtask_routes_invalid")
+
+    try:
+        if len(route_set.task_id.encode("utf-8")) > 256:
+            return _invalid("subtask_routes_invalid")
+    except UnicodeEncodeError:
         return _invalid("subtask_routes_invalid")
 
     expected_list: list[str] = []
