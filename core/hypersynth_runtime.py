@@ -5,7 +5,7 @@ import time
 from .actions import ActionGate
 from .audit import AuditLog
 from .collaboration import AgentCollaboration
-from .contracts import TaskSpec, VerificationResult
+from .contracts import AuthenticatedUserPrincipal, TaskSpec, VerificationResult
 from .hypersynth import Hypersynth
 from .interaction_context import InteractionContext
 from .limits import RuntimeLimits
@@ -119,6 +119,7 @@ class HypersynthRuntime:
         preferred_agent=None,
         session_client_id: str | None = None,
         authenticated_principal=None,
+        authenticated_user_principal: AuthenticatedUserPrincipal | None = None,
     ):
         task_id = getattr(task, "task_id", None)
         constraints = getattr(task, "constraints", {})
@@ -126,6 +127,18 @@ class HypersynthRuntime:
             isinstance(constraints, dict)
             and constraints.get("_noryx7_origin") == "noryx-browser"
         )
+        if authenticated_user_principal is not None and (
+            type(authenticated_user_principal) is not AuthenticatedUserPrincipal
+            or not authenticated_user_principal.is_well_formed()
+            or authenticated_user_principal.session_client_id != session_client_id
+        ):
+            check = VerificationResult(False, "identity", "authenticated_user_principal_invalid")
+            self.audit.record("hypersynth_rejected", task_id=task_id, phase="identity", reason=check.reason)
+            return {"status": "rejected", "phase": "identity", "verification": check, "audit": self.audit.snapshot()}
+        if browser_origin and self.require_worker_envelope and authenticated_user_principal is None:
+            check = VerificationResult(False, "identity", "authenticated_user_principal_required")
+            self.audit.record("hypersynth_rejected", task_id=task_id, phase="identity", reason=check.reason)
+            return {"status": "rejected", "phase": "identity", "verification": check, "audit": self.audit.snapshot()}
         if authenticated_principal is not None:
             from .identity import AgentIdentity
             if (
@@ -220,6 +233,11 @@ class HypersynthRuntime:
                 kernel_kwargs["session_client_id"] = session_client_id
             if kernel_accepts_principal and authenticated_principal is not None:
                 kernel_kwargs["authenticated_principal"] = authenticated_principal
+            kernel_accepts_user_principal = (
+                "authenticated_user_principal" in kernel_parameters or accepts_kwargs
+            )
+            if kernel_accepts_user_principal and authenticated_user_principal is not None:
+                kernel_kwargs["authenticated_user_principal"] = authenticated_user_principal
             result = self.kernel.run(task, **kernel_kwargs)
             if not isinstance(result, dict):
                 check = VerificationResult(False, "runtime", "malformed_kernel_result")
