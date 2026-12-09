@@ -56,5 +56,78 @@ class SubtaskVerificationTests(unittest.TestCase):
         self.assertEqual(gate.verification.reason, "subtask_routes_invalid")
 
 
+    def test_derived_route_and_result_contracts_are_rejected(self):
+        class DerivedRoute(SubtaskRoute):
+            def is_well_formed(self):
+                return True
+
+        class DerivedRouteSet(SubtaskRouteSet):
+            pass
+
+        class DerivedAgentResult(AgentResult):
+            def is_well_formed(self):
+                return True
+
+        first = self.routes.routes[0]
+        derived_route = DerivedRoute(first.subtask_id, first.route, False)
+        route_set = SubtaskRouteSet(
+            self.routes.task_id,
+            (derived_route,) + self.routes.routes[1:],
+            self.routes.verification,
+        )
+        gate = verify_subtasks(
+            route_set, (self.result("compound:0"), self.result("compound:1")),
+        )
+        self.assertFalse(gate.commit_eligible)
+        self.assertEqual(gate.verification.reason, "subtask_routes_invalid")
+
+        derived_set = DerivedRouteSet(
+            self.routes.task_id, self.routes.routes, self.routes.verification,
+        )
+        gate = verify_subtasks(
+            derived_set, (self.result("compound:0"), self.result("compound:1")),
+        )
+        self.assertFalse(gate.commit_eligible)
+        self.assertEqual(gate.verification.reason, "subtask_routes_invalid")
+
+        normal = self.result("compound:0")
+        derived_result = DerivedAgentResult(
+            normal.agent_id, normal.task_id, normal.status, normal.output,
+            normal.verification, normal.execution_id,
+        )
+        gate = verify_subtasks(
+            self.routes, (derived_result, self.result("compound:1")),
+        )
+        self.assertFalse(gate.commit_eligible)
+        self.assertEqual(gate.verification.reason, "malformed_subtask_result")
+
+    def test_subtask_gate_rejects_non_string_output_without_stringifying(self):
+        class HostileOutput:
+            def __str__(self):
+                raise AssertionError("untrusted_output_stringified")
+
+        result = self.result("compound:0")
+        malformed = AgentResult(
+            result.agent_id, result.task_id, result.status, HostileOutput(),
+            result.verification, result.execution_id,
+        )
+        gate = verify_subtasks(
+            self.routes, (malformed, self.result("compound:1")),
+        )
+        self.assertFalse(gate.commit_eligible)
+        self.assertEqual(gate.verification.reason, "subtask_result_identity_invalid")
+
+    def test_subtask_gate_rejects_noncanonical_result_container(self):
+        class DerivedTuple(tuple):
+            pass
+
+        gate = verify_subtasks(
+            self.routes,
+            DerivedTuple((self.result("compound:0"), self.result("compound:1"))),
+        )
+        self.assertFalse(gate.commit_eligible)
+        self.assertEqual(gate.verification.reason, "subtask_results_missing")
+
+
 if __name__ == "__main__":
     unittest.main()
