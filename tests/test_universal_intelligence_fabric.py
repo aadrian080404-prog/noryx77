@@ -1,5 +1,5 @@
 from core.contracts import TaskSpec
-from core.universal_intelligence import DomainAssessment, Evidence, UniversalIntelligenceFabric
+from core.universal_intelligence import DomainAssessment, Evidence, UniversalIntelligenceFabric, independent_verification_binding
 from core.contracts import AgentResult, VerificationResult
 
 
@@ -69,7 +69,7 @@ def test_specialists_have_no_authorization_or_commit_surface():
 
 def test_fabric_requires_explicit_independent_semantic_verifier():
     def verifier(_task, _assessments):
-        return VerificationResult(True, "independent_semantic_verification", "independent_check_passed")
+        return VerificationResult(True, "independent_semantic_verification", "independent_check_passed", independent_verification_binding(_task, _assessments))
 
     result = UniversalIntelligenceFabric(independent_verifier=verifier).assess(
         task(),
@@ -88,6 +88,7 @@ def test_independent_verifier_must_explicitly_clear_high_uncertainty():
         observed["uncertainty"] = assessments[0].uncertainty
         return VerificationResult(
             True, "independent_semantic_verification", "external_uncertainty_reviewed",
+            independent_verification_binding(_task, assessments),
         )
 
     result = UniversalIntelligenceFabric(independent_verifier=verifier).assess(
@@ -388,3 +389,48 @@ def test_agent_result_rejects_malformed_unicode_identity_text():
             verification=verification,
         )
         assert not result.is_well_formed()
+
+
+def test_independent_verifier_verdict_cannot_be_replayed_for_another_task():
+    first_task = task()
+    first_assessments = (
+        DomainAssessment("scientific", "conclusion A", evidence(), 0.9, 0.1),
+    )
+    stale_details = independent_verification_binding(first_task, first_assessments)
+
+    def stale_verifier(_task, _assessments):
+        return VerificationResult(
+            True, "independent_semantic_verification", "stale_verdict", stale_details,
+        )
+
+    second_task = TaskSpec(
+        "different-task", "research", "different objective", "different input",
+        {}, (), "normal", "different-execution",
+    )
+    result = UniversalIntelligenceFabric(independent_verifier=stale_verifier).assess(
+        second_task,
+        first_assessments,
+    )
+    assert not result.commit_eligible
+    assert result.verification.reason == "independent_semantic_verification_failed"
+
+
+def test_independent_verifier_must_bind_exact_evidence_batch():
+    original = (
+        DomainAssessment("scientific", "conclusion A", evidence(), 0.9, 0.1),
+    )
+    substituted = (
+        DomainAssessment("scientific", "conclusion B", evidence(), 0.9, 0.1),
+    )
+    stale_details = independent_verification_binding(task(), original)
+
+    def stale_verifier(_task, _assessments):
+        return VerificationResult(
+            True, "independent_semantic_verification", "stale_evidence", stale_details,
+        )
+
+    result = UniversalIntelligenceFabric(independent_verifier=stale_verifier).assess(
+        task(), substituted,
+    )
+    assert not result.commit_eligible
+    assert result.verification.reason == "independent_semantic_verification_failed"
