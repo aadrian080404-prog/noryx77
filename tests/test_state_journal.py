@@ -546,3 +546,8 @@ def test_state_journal_rejects_malformed_unicode_path_before_sqlite(tmp_path):
 def test_state_journal_rejects_oversized_path_before_sqlite():
     with pytest.raises(ValueError, match="journal_path_invalid"):
         StateJournal("x" * 4097)
+
+
+def test_state_journal_rejects_in_memory_database_for_durable_journal_contract():
+    with pytest.raises(ValueError, match="journal_path_must_be_durable"):
+        StateJournal(":memory:")
