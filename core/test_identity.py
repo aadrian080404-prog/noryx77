@@ -106,13 +106,13 @@ class AgentIdentityTests(unittest.TestCase):
 
     def test_identity_rejects_invalid_unicode_agent_ids(self):
         identity, _ = AgentIdentityAuthority.generate("agent-a")
-        malformed = replace(identity, agent_id="agent-\\ud800")
+        malformed = replace(identity, agent_id="agent-\ud800")
         self.assertFalse(malformed.is_well_formed())
         self.assertFalse(AgentIdentityAuthority.verify_identity(malformed))
         with self.assertRaisesRegex(ValueError, "invalid_agent_identity"):
             IdentityRegistry().register(malformed)
         with self.assertRaisesRegex(ValueError, "invalid_agent_id"):
-            AgentIdentityAuthority.generate("agent-\\ud800")
+            AgentIdentityAuthority.generate("agent-\ud800")
 
     def test_identity_rejects_boolean_version(self):
         identity, _ = AgentIdentityAuthority.generate("agent-a")
