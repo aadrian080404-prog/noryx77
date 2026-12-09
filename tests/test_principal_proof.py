@@ -629,3 +629,65 @@ def test_authenticated_principal_rejects_malformed_request_bindings(field, value
     }
     values[field] = value
     assert not AuthenticatedPrincipal(**values).is_well_formed()
+
+
+def test_active_principal_lease_serializes_cross_connection_revocation(tmp_path):
+    import threading
+    import time
+
+    path = str(tmp_path / "principal-revocation-lease.sqlite3")
+    private = Ed25519PrivateKey.generate()
+    public = private.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    registry = PrincipalKeyRegistry(sqlite_path=path)
+    registry.register(PrincipalKeyRecord(
+        "principal:alice", "device-key-1", 1, public, "admin-enrollment-1",
+    ))
+    authority = PrincipalProofAuthority(
+        registry, audience="noryx7-gateway", sqlite_path=path,
+    )
+    other_registry = PrincipalKeyRegistry(sqlite_path=path)
+    entered = threading.Event()
+    release = threading.Event()
+    revoked = threading.Event()
+    failures = []
+
+    def protected_dispatch():
+        try:
+            with authority.active_principal_lease(
+                principal_id="principal:alice",
+                key_id="device-key-1",
+                key_version=1,
+            ):
+                entered.set()
+                assert release.wait(timeout=3)
+        except BaseException as exc:
+            failures.append(exc)
+
+    def revoke():
+        try:
+            other_registry.revoke("device-key-1", 1)
+            revoked.set()
+        except BaseException as exc:
+            failures.append(exc)
+
+    dispatch_thread = threading.Thread(target=protected_dispatch)
+    dispatch_thread.start()
+    assert entered.wait(timeout=3)
+    revoke_thread = threading.Thread(target=revoke)
+    revoke_thread.start()
+    time.sleep(0.1)
+    assert not revoked.is_set(), "revocation must wait for protected dispatch lease"
+    release.set()
+    dispatch_thread.join(timeout=3)
+    revoke_thread.join(timeout=3)
+    assert not dispatch_thread.is_alive()
+    assert not revoke_thread.is_alive()
+    assert not failures
+    assert revoked.is_set()
+    with pytest.raises(PermissionError, match="principal_key_not_active"):
+        registry.get_active("device-key-1", 1)
+    other_registry.close()
+    authority.close()
+    registry.close()
