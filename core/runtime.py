@@ -51,6 +51,7 @@ class NORYXRuntime:
         qualification_registry: SkillQualificationRegistry | None = None,
         provider_executor=None,
         independent_verifier=None,
+        require_worker_envelope: bool = False,
     ):
         self.limits = limits or RuntimeLimits()
         if type(state_journal_require_encryption) is not bool:
@@ -116,6 +117,8 @@ class NORYXRuntime:
             )
 
         self.decomposer = TaskDecomposer()
+        if type(require_worker_envelope) is not bool:
+            raise ValueError("invalid_worker_envelope_policy")
         self.hypersynth = HypersynthRuntime(
             verifier=self.verifier,
             router=self.router,
@@ -126,6 +129,8 @@ class NORYXRuntime:
             qualification_registry=self.qualification_registry,
             provider_executor=provider_executor,
             independent_verifier=independent_verifier,
+            require_worker_envelope=require_worker_envelope,
+            principal_registry=self.identity_registry,
         )
         self.capability_registry = self.hypersynth.tool_executor.capabilities
         self.tool_executor = self.hypersynth.tool_executor
@@ -350,6 +355,7 @@ class NORYXRuntime:
         interaction_context: InteractionContext | None = None,
         *,
         session_client_id: str | None = None,
+        authenticated_user_principal=None,
     ):
         if session_client_id is not None and (
             type(session_client_id) is not str
@@ -444,6 +450,7 @@ class NORYXRuntime:
                     else None
                 ),
                 session_client_id=session_client_id,
+                authenticated_user_principal=authenticated_user_principal,
             )
 
             if not isinstance(result, dict):
