@@ -7,7 +7,8 @@ from gateway.server import NoryxGateway
 
 
 class FakeRuntime:
-    def __init__(self):
+    def __init__(self, *, protected_profile_enabled=False):
+        self.protected_profile_enabled = protected_profile_enabled
         self.session_client_ids = []
         self.user_principals = []
 
@@ -183,7 +184,7 @@ def test_gateway_session_endpoint_does_not_coerce_non_string_identity_fields():
         server.server_close()
 
 
-def _proof_gateway(tmp_path):
+def _proof_gateway(tmp_path, *, protected_profile_enabled=True):
     import base64
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -202,7 +203,9 @@ def _proof_gateway(tmp_path):
     ))
     authority = PrincipalProofAuthority(registry, audience="noryx7-gateway", sqlite_path=path)
     gateway = NoryxGateway(
-        runtime_adapter=RuntimeAdapter(FakeRuntime()),
+        runtime_adapter=RuntimeAdapter(FakeRuntime(
+            protected_profile_enabled=protected_profile_enabled,
+        )),
         bootstrap_token="bootstrap-test",
         signing_secret="signing-test",
         principal_proof_authority=authority,
@@ -447,3 +450,12 @@ def test_principal_lease_does_not_relabel_runtime_permission_errors(tmp_path):
             raise AssertionError("runtime permission denial was swallowed")
     finally:
         authority.close()
+
+
+def test_authenticated_gateway_requires_protected_worker_envelope_runtime(tmp_path):
+    try:
+        _proof_gateway(tmp_path, protected_profile_enabled=False)
+    except ValueError as exc:
+        assert str(exc) == "protected_worker_envelope_runtime_required"
+    else:
+        raise AssertionError("proof-authenticated gateway accepted a legacy runtime profile")
