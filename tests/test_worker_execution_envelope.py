@@ -447,7 +447,7 @@ def test_runtime_bindings_require_live_trusted_agent_identity_when_requested():
 
 
 def test_runtime_bindings_reject_identity_without_registry():
-    from core.identity import AgentIdentity
+    from core.identity import AgentIdentity, AgentIdentityAuthority
 
     task, action = runtime_pair()
     item = envelope(agent_id="agent-1", principal_id="principal-1")
