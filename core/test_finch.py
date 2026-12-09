@@ -136,10 +136,6 @@ class MachineInspiredTests(unittest.TestCase):
         self.assertEqual(graph.snapshot(), before)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
     def test_observation_rejects_malformed_unicode_with_stable_error(self):
         with self.assertRaisesRegex(ValueError, "invalid_text_unicode"):
             Observation(
@@ -150,3 +146,7 @@ if __name__ == "__main__":
                 signal="event",
                 severity=0.1,
             )
+
+
+if __name__ == "__main__":
+    unittest.main()
