@@ -435,6 +435,26 @@ class Hypersynth:
                             authenticated_user_principal.body_sha256
                             if authenticated_user_principal is not None else None
                         ),
+                        user_audience=(
+                            authenticated_user_principal.audience
+                            if authenticated_user_principal is not None else None
+                        ),
+                        user_method=(
+                            authenticated_user_principal.method
+                            if authenticated_user_principal is not None else None
+                        ),
+                        user_target=(
+                            authenticated_user_principal.target
+                            if authenticated_user_principal is not None else None
+                        ),
+                        user_issued_at=(
+                            authenticated_user_principal.issued_at
+                            if authenticated_user_principal is not None else None
+                        ),
+                        user_expires_at=(
+                            authenticated_user_principal.expires_at
+                            if authenticated_user_principal is not None else None
+                        ),
                     )
                     envelope_bindings = {
                         "principal_id": authenticated_principal.agent_id,
