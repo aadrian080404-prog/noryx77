@@ -18,7 +18,12 @@ class OperationalNORYXRuntime(NORYXRuntime):
         state_journal_key_id=None, state_journal_require_encryption: bool = True,
         memory_store_path=None, memory_store_cipher=None, memory_store_key_id=None,
         model_fabric=None, qualification_registry: SkillQualificationRegistry | None = None,
+        require_worker_envelope: bool = False,
     ):
+        if type(require_worker_envelope) is not bool:
+            raise ValueError("invalid_worker_envelope_policy")
+        if require_worker_envelope and qualification_registry is None:
+            raise ValueError("qualification_registry_required_for_protected_profile")
         if model_fabric is None:
             raise ValueError("model_fabric_required_for_operational_agents")
         if qualification_registry is not None and not isinstance(qualification_registry, SkillQualificationRegistry):
@@ -33,6 +38,8 @@ class OperationalNORYXRuntime(NORYXRuntime):
             memory_store_cipher=memory_store_cipher,
             memory_store_key_id=memory_store_key_id,
             model_fabric=model_fabric,
+            qualification_registry=qualification_registry,
+            require_worker_envelope=require_worker_envelope,
         )
         self.agent_runtime = AgentRuntime(self.router, self.identity_registry)
         self.agent_fabric = OperationalAgentFabric(
