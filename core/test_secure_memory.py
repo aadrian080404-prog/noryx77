@@ -187,7 +187,7 @@ class EncryptedMemoryStoreTests(unittest.TestCase):
         self.assertEqual(self.store.put_many_if_absent((first, second), key_id="memory-key"), 2)
         self.assertEqual(self.store.put_many_if_absent((first, second), key_id="memory-key"), 0)
         conflicting = MemoryItem("same", {"value": "replacement"}, execution_id="exec-1")
-        with self.assertRaisesRegex(ValueError, "encrypted_record_conflict"):
+        with self.assertRaisesRegex(ValueError, "committed_memory_record_conflict"):
             self.store.put_many_if_absent((conflicting,), key_id="memory-key")
         self.assertEqual(self.store.get("same"), first)
 
