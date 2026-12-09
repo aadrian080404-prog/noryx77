@@ -196,7 +196,12 @@ class EncryptedMemoryStore:
                 raise ValueError("duplicate_memory_batch_id")
             seen.add(item.memory_id)
             records.append((item.memory_id, self._serialize(item), selected_key_id))
-        return self._store.put_many_if_absent(tuple(records))
+        try:
+            return self._store.put_many_if_absent(tuple(records))
+        except ValueError as exc:
+            if str(exc) == "encrypted_record_conflict":
+                raise ValueError("committed_memory_record_conflict") from None
+            raise
 
     def list(self, kind: str | None = None, *, execution_id: str | None = None) -> tuple[MemoryItem, ...]:
         """Return decrypted records using the MemoryStore read contract."""

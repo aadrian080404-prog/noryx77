@@ -118,7 +118,7 @@ def test_encrypted_memory_put_many_if_absent_replays_and_conflicts_atomically(tm
         first.memory_id, {"answer": "different"}, source="task",
         importance=0.5, execution_id="batch",
     )
-    with pytest.raises(ValueError, match="encrypted_record_conflict"):
+    with pytest.raises(ValueError, match="committed_memory_record_conflict"):
         store.put_many_if_absent((conflicting, MemoryItem(
             "must-not-appear", "x", execution_id="batch",
         )))
