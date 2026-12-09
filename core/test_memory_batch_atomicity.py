@@ -81,5 +81,8 @@ def test_encrypted_memory_batch_persists_all_records(tmp_path):
     )
     items = _items()
     store.put_many(items)
-    assert store.list(execution_id="batch") == items
+    actual = store.list(execution_id="batch")
+    assert tuple(sorted(actual, key=lambda item: item.memory_id)) == tuple(
+        sorted(items, key=lambda item: item.memory_id)
+    )
     store.close()
