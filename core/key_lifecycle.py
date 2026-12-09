@@ -459,13 +459,23 @@ class KeyLifecycle:
             self._ensure_open()
             if self._db is None:
                 return tuple(self._records[key] for key in sorted(self._records))
-            self._validate_audit_chain()
-            rows = self._db.execute(
-                "SELECT r.key_id, r.version, r.state FROM key_lifecycle_current c "
-                "JOIN key_lifecycle_records r ON r.key_id=c.key_id AND r.version=c.current_version "
-                "ORDER BY r.key_id"
-            ).fetchall()
-            records = tuple(self._record_from_row(row) for row in rows)
+            owns_transaction = not self._db.in_transaction
+            if owns_transaction:
+                self._db.execute("BEGIN")
+            try:
+                self._validate_audit_chain()
+                rows = self._db.execute(
+                    "SELECT r.key_id, r.version, r.state FROM key_lifecycle_current c "
+                    "JOIN key_lifecycle_records r ON r.key_id=c.key_id AND r.version=c.current_version "
+                    "ORDER BY r.key_id"
+                ).fetchall()
+                records = tuple(self._record_from_row(row) for row in rows)
+                if owns_transaction:
+                    self._db.execute("COMMIT")
+            except BaseException:
+                if owns_transaction and self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
             self._records = {record.key_id: record for record in records}
             return records
 
@@ -478,10 +488,20 @@ class KeyLifecycle:
                     self._history[key]
                     for key in sorted(self._history, key=lambda item: (item[0], item[1]))
                 )
-            self._validate_audit_chain()
-            rows = self._db.execute(
-                "SELECT key_id, version, state FROM key_lifecycle_records ORDER BY key_id, version"
-            ).fetchall()
-            records = tuple(self._record_from_row(row) for row in rows)
+            owns_transaction = not self._db.in_transaction
+            if owns_transaction:
+                self._db.execute("BEGIN")
+            try:
+                self._validate_audit_chain()
+                rows = self._db.execute(
+                    "SELECT key_id, version, state FROM key_lifecycle_records ORDER BY key_id, version"
+                ).fetchall()
+                records = tuple(self._record_from_row(row) for row in rows)
+                if owns_transaction:
+                    self._db.execute("COMMIT")
+            except BaseException:
+                if owns_transaction and self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
             self._history = {(record.key_id, record.version): record for record in records}
             return records
