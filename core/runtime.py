@@ -119,6 +119,16 @@ class NORYXRuntime:
         self.decomposer = TaskDecomposer()
         if type(require_worker_envelope) is not bool:
             raise ValueError("invalid_worker_envelope_policy")
+        # In the protected profile, the service/runtime principal is a distinct
+        # authority from both the user principal and worker AgentIdentity.
+        self.runtime_principal_registry = None
+        self.runtime_principal_identity = None
+        if require_worker_envelope:
+            self.runtime_principal_registry = IdentityRegistry()
+            self.runtime_principal_identity, _ = AgentIdentityAuthority.generate(
+                "noryx7-runtime-principal",
+            )
+            self.runtime_principal_registry.register(self.runtime_principal_identity)
         self.hypersynth = HypersynthRuntime(
             verifier=self.verifier,
             router=self.router,
@@ -130,7 +140,10 @@ class NORYXRuntime:
             provider_executor=provider_executor,
             independent_verifier=independent_verifier,
             require_worker_envelope=require_worker_envelope,
-            principal_registry=self.identity_registry,
+            principal_registry=(
+                self.runtime_principal_registry
+                if require_worker_envelope else self.identity_registry
+            ),
         )
         self.capability_registry = self.hypersynth.tool_executor.capabilities
         self.tool_executor = self.hypersynth.tool_executor
@@ -450,6 +463,7 @@ class NORYXRuntime:
                     else None
                 ),
                 session_client_id=session_client_id,
+                authenticated_principal=self.runtime_principal_identity,
                 authenticated_user_principal=authenticated_user_principal,
             )
 
