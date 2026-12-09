@@ -49,6 +49,11 @@ class WorkerExecutionEnvelope:
     user_challenge_id: str | None = None
     user_session_client_id: str | None = None
     user_request_body_sha256: str | None = None
+    user_audience: str | None = None
+    user_method: str | None = None
+    user_target: str | None = None
+    user_issued_at: int | None = None
+    user_expires_at: int | None = None
 
     VALID_EFFECT_CLASSES: ClassVar[frozenset[str]] = frozenset({
         "pure", "idempotent", "non_idempotent", "unknown",
@@ -93,7 +98,8 @@ class WorkerExecutionEnvelope:
         user_fields = (
             self.user_principal_id, self.user_key_id, self.user_key_version,
             self.user_challenge_id, self.user_session_client_id,
-            self.user_request_body_sha256,
+            self.user_request_body_sha256, self.user_audience, self.user_method,
+            self.user_target, self.user_issued_at, self.user_expires_at,
         )
         if any(value is not None for value in user_fields):
             if (
@@ -109,6 +115,25 @@ class WorkerExecutionEnvelope:
                 or re.fullmatch(r"[0-9a-f]{64}", self.user_request_body_sha256) is None
             ):
                 raise ValueError("worker_user_principal_body_digest_invalid")
+            if (
+                type(self.user_audience) is not str or not self.user_audience.strip()
+                or type(self.user_method) is not str or not self.user_method.isascii()
+                or not self.user_method.isalpha() or self.user_method != self.user_method.upper()
+                or type(self.user_target) is not str or not self.user_target.startswith("/")
+                or self.user_target.startswith("//")
+                or type(self.user_issued_at) is not int
+                or type(self.user_expires_at) is not int
+                or self.user_issued_at < 1 or self.user_expires_at <= self.user_issued_at
+            ):
+                raise ValueError("worker_user_principal_request_binding_invalid")
+            for name in ("user_audience", "user_method", "user_target"):
+                value = getattr(self, name)
+                try:
+                    size = len(value.encode("utf-8"))
+                except UnicodeEncodeError:
+                    raise ValueError("worker_user_principal_binding_invalid_unicode") from None
+                if size > self.MAX_TEXT_BYTES:
+                    raise ValueError("worker_user_principal_binding_too_long")
             for name in ("user_principal_id", "user_key_id", "user_challenge_id", "user_session_client_id"):
                 value = getattr(self, name)
                 try:
@@ -317,6 +342,11 @@ class WorkerExecutionEnvelope:
                 or user_principal_binding.challenge_id != self.user_challenge_id
                 or user_principal_binding.session_client_id != self.user_session_client_id
                 or user_principal_binding.body_sha256 != self.user_request_body_sha256
+                or user_principal_binding.audience != self.user_audience
+                or user_principal_binding.method != self.user_method
+                or user_principal_binding.target != self.user_target
+                or user_principal_binding.issued_at != self.user_issued_at
+                or user_principal_binding.expires_at != self.user_expires_at
             ):
                 raise ValueError("worker_user_principal_binding_mismatch")
         elif user_principal_binding is not None:
