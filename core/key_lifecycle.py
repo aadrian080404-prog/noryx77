@@ -342,6 +342,7 @@ class KeyLifecycle:
                 return record
             self._db.execute("BEGIN IMMEDIATE")
             try:
+                self._validate_audit_chain()
                 current = self._db_current(key_id)
                 if current is None:
                     raise KeyError("unknown_key_id")
@@ -355,7 +356,8 @@ class KeyLifecycle:
                 self._append_audit_event(record, "retire")
                 self._db.execute("COMMIT")
             except BaseException:
-                self._db.execute("ROLLBACK")
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
                 raise
             self._records[key_id] = record
             self._history[(key_id, current.version)] = record
@@ -375,6 +377,7 @@ class KeyLifecycle:
                 return record
             self._db.execute("BEGIN IMMEDIATE")
             try:
+                self._validate_audit_chain()
                 current = self._db_current(key_id)
                 if current is None:
                     raise KeyError("unknown_key_id")
@@ -386,7 +389,8 @@ class KeyLifecycle:
                 self._append_audit_event(record, "revoke")
                 self._db.execute("COMMIT")
             except BaseException:
-                self._db.execute("ROLLBACK")
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
                 raise
             self._records[key_id] = record
             self._history[(key_id, current.version)] = record
