@@ -108,8 +108,23 @@ class NoryxGateway:
 
             @staticmethod
             def _decode_json(raw: bytes) -> dict:
+                def unique_object(pairs):
+                    result = {}
+                    for key, value in pairs:
+                        if key in result:
+                            raise ValueError("duplicate_json_key")
+                        result[key] = value
+                    return result
+
+                def reject_constant(_value):
+                    raise ValueError("non_finite_json_number")
+
                 try:
-                    body = json.loads(raw.decode("utf-8"))
+                    body = json.loads(
+                        raw.decode("utf-8"),
+                        object_pairs_hook=unique_object,
+                        parse_constant=reject_constant,
+                    )
                     if type(body) is not dict:
                         raise ValueError("invalid_json_body")
                     return body
