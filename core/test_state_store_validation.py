@@ -113,3 +113,29 @@ def test_state_store_rejects_invalid_unicode_and_oversized_json_scalars():
     with pytest.raises(ValueError, match="invalid_state_payload"):
         _commit(store, state)
     assert len(store) == 0
+
+
+def test_state_store_rejects_aggregate_json_node_budget_without_mutation():
+    store = StateStore()
+    state = NORYXState(input_digest="a" * 64, confidence=0.5)
+    state.memory = [{"values": [True] * StateStore.MAX_STATE_PAYLOAD_NODES}]
+    with pytest.raises(ValueError, match="invalid_state_payload"):
+        _commit(store, state)
+    assert len(store) == 0
+
+
+def test_state_store_rejects_aggregate_json_byte_budget_without_mutation():
+    store = StateStore()
+    state = NORYXState(input_digest="a" * 64, confidence=0.5)
+    state.context = ["x" * 900_000 for _ in range(5)]
+    with pytest.raises(ValueError, match="invalid_state_payload"):
+        _commit(store, state)
+    assert len(store) == 0
+
+
+def test_state_store_accepts_payload_at_aggregate_limits():
+    store = StateStore()
+    state = NORYXState(input_digest="a" * 64, confidence=0.5)
+    state.context = ["x" * 100]
+    _commit(store, state)
+    assert len(store) == 1
