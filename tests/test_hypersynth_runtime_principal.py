@@ -84,6 +84,7 @@ def test_runtime_forwards_distinct_authenticated_user_principal_to_kernel():
 
 def test_strict_browser_profile_rejects_missing_authenticated_user_principal():
     from core.identity import IdentityRegistry
+    from core.router import ResourceRouter
     from core.skill_qualification import SkillQualificationRegistry
 
     worker_registry = IdentityRegistry()
