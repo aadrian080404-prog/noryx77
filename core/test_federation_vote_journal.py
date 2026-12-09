@@ -302,3 +302,20 @@ def test_evaluate_persisted_reads_membership_and_votes_in_one_snapshot(tmp_path)
     assert result.status == "no_quorum"
     assert not journal._db.in_transaction
     journal.close()
+
+
+def test_evaluate_persisted_preserves_caller_owned_transaction(tmp_path):
+    journal = FederationVoteJournal(str(tmp_path / "votes-caller-transaction.sqlite"))
+    quorum = make_quorum()
+    journal.submit(quorum, (make_vote("node-a"),), proposal_digest=DIGEST, epoch=12)
+
+    journal._db.execute("BEGIN")
+    try:
+        result = journal.evaluate_persisted(quorum, epoch=12, proposal_digest=DIGEST)
+        assert result.status == "no_quorum"
+        assert journal._db.in_transaction
+    finally:
+        if journal._db.in_transaction:
+            journal._db.execute("ROLLBACK")
+    assert not journal._db.in_transaction
+    journal.close()
