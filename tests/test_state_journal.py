@@ -551,3 +551,17 @@ def test_state_journal_rejects_oversized_path_before_sqlite():
 def test_state_journal_rejects_in_memory_database_for_durable_journal_contract():
     with pytest.raises(ValueError, match="journal_path_must_be_durable"):
         StateJournal(":memory:")
+
+
+def test_state_journal_standalone_recovery_uses_one_read_transaction(tmp_path):
+    journal = StateJournal(str(tmp_path / "recovery-snapshot.sqlite"))
+    original = journal._from_row
+
+    def assert_snapshot(row):
+        assert journal._db.in_transaction
+        return original(row)
+
+    journal._from_row = assert_snapshot
+    assert journal.recover() == {}
+    assert not journal._db.in_transaction
+    journal.close()
