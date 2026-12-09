@@ -470,7 +470,9 @@ class ProviderOperationLedger:
             # Read the current record and its append-only event chain from one
             # SQLite snapshot. Without an explicit read transaction, another
             # process could commit between these queries and create a mixed view.
-            self._db.execute("BEGIN")
+            owns_transaction = not self._db.in_transaction
+            if owns_transaction:
+                self._db.execute("BEGIN")
             try:
                 row = self._db.execute(
                     "SELECT operation_id, principal_id, capability, logical_target, request_digest, "
@@ -482,7 +484,8 @@ class ProviderOperationLedger:
                 if record is None:
                     if events:
                         raise RuntimeError("provider_operation_event_state_mismatch")
-                    self._db.execute("COMMIT")
+                    if owns_transaction:
+                        self._db.execute("COMMIT")
                     return None
                 if not events:
                     raise RuntimeError("provider_operation_event_chain_missing")
@@ -496,10 +499,11 @@ class ProviderOperationLedger:
                 dispatch_events = sum(event["status"] == "dispatched" for event in events)
                 if dispatch_events != record.attempt_count:
                     raise RuntimeError("provider_operation_attempt_history_mismatch")
-                self._db.execute("COMMIT")
+                if owns_transaction:
+                    self._db.execute("COMMIT")
                 return record
             except BaseException:
-                if self._db.in_transaction:
+                if owns_transaction and self._db.in_transaction:
                     self._db.execute("ROLLBACK")
                 raise
 
