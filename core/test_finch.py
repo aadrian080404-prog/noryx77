@@ -138,3 +138,15 @@ class MachineInspiredTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_observation_rejects_malformed_unicode_with_stable_error(self):
+        with self.assertRaisesRegex(ValueError, "invalid_text_unicode"):
+            Observation(
+                observation_id="bad-" + chr(0xD800),
+                timestamp=1.0,
+                source="sensor",
+                subject="system",
+                signal="event",
+                severity=0.1,
+            )
