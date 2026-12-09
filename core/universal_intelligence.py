@@ -121,6 +121,52 @@ class FabricResult:
     metadata: Mapping[str, Any] = field(default_factory=dict)
 
 
+def independent_verification_binding(task: TaskSpec, assessments: tuple[DomainAssessment, ...]) -> tuple[str, str]:
+    """Return canonical task/assessment digests an independent verdict must echo.
+
+    A verifier verdict is admissible only for the exact task and exact evidence
+    batch supplied to that verifier invocation. The digest is a freshness and
+    binding check, not a signature or proof of verifier independence.
+    """
+    if not _canonical_task(task) or type(assessments) is not tuple:
+        raise ValueError("independent_verification_input_invalid")
+    task_digest = canonical_sha256({
+        "schema": "noryx7/uif-task/v1",
+        "task_id": task.task_id,
+        "task_type": task.task_type,
+        "objective": task.objective,
+        "input": task.input,
+        "constraints": task.constraints,
+        "verification_requirements": task.verification_requirements,
+        "risk_class": task.risk_class,
+        "execution_id": task.execution_id,
+    })
+    assessment_payload = []
+    for item in assessments:
+        if type(item) is not DomainAssessment or not item.is_well_formed():
+            raise ValueError("independent_verification_input_invalid")
+        assessment_payload.append({
+            "domain": item.domain,
+            "conclusion": item.conclusion,
+            "evidence": tuple({
+                "evidence_id": evidence.evidence_id,
+                "source": evidence.source,
+                "claim": evidence.claim,
+                "strength": evidence.strength,
+            } for evidence in item.evidence),
+            "confidence": item.confidence,
+            "uncertainty": item.uncertainty,
+            "contradictions": item.contradictions,
+            "risk_level": item.risk_level,
+            "strategy": item.strategy,
+        })
+    assessment_digest = canonical_sha256({
+        "schema": "noryx7/uif-assessments/v1",
+        "assessments": tuple(assessment_payload),
+    })
+    return (f"task_sha256={task_digest}", f"assessments_sha256={assessment_digest}")
+
+
 class UniversalIntelligenceFabric:
     """Coordinate bounded domain assessment and deterministic specialist routing."""
 
@@ -215,14 +261,20 @@ class UniversalIntelligenceFabric:
             # than silently converted into either a pass or an unconditional
             # denial. Only its explicit, well-formed semantic verdict can clear it.
             try:
+                expected_binding = independent_verification_binding(task, assessments)
                 independent_check = self.independent_verifier(task, assessments)
             except Exception:
+                expected_binding = None
                 independent_check = None
             if (
-                type(independent_check) is VerificationResult
+                expected_binding is not None
+                and type(independent_check) is VerificationResult
                 and VerificationResult.is_well_formed(independent_check)
                 and independent_check.valid is True
                 and independent_check.stage == "independent_semantic_verification"
+                and type(independent_check.details) is tuple
+                and all(type(item) is str for item in independent_check.details)
+                and all(item in independent_check.details for item in expected_binding)
             ):
                 verification = VerificationResult(True, "universal_intelligence", "independent_semantic_verification_ok", (f"evidence_coverage={coverage:.3f}", f"budget={budget}", f"risk_high={high_risk}", f"high_uncertainty={high_uncertainty}"))
             else:
