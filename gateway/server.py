@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -17,11 +19,17 @@ class NoryxGateway:
         runtime_adapter: RuntimeAdapter | None = None,
         bootstrap_token: str | None = None,
         signing_secret: str | None = None,
+        principal_proof_authority=None,
     ):
         bootstrap_token = bootstrap_token if bootstrap_token is not None else os.environ.get("NORYX_GATEWAY_BOOTSTRAP_TOKEN", "")
         signing_secret = signing_secret if signing_secret is not None else os.environ.get("NORYX_GATEWAY_SIGNING_SECRET", "")
         self.auth = SessionAuthority(bootstrap_token=bootstrap_token, signing_secret=signing_secret)
         self.runtime = runtime_adapter or RuntimeAdapter()
+        if principal_proof_authority is not None:
+            from .principal_proof import PrincipalProofAuthority
+            if type(principal_proof_authority) is not PrincipalProofAuthority:
+                raise ValueError("principal_proof_authority_invalid")
+        self.principal_proof_authority = principal_proof_authority
 
     def health(self) -> dict:
         statuses = self.runtime.runtime.heartbeat_agents()
@@ -37,8 +45,30 @@ class NoryxGateway:
         }
 
     def create_session(self, *, bootstrap_token: str, client_id: str) -> dict:
+        if self.principal_proof_authority is not None:
+            raise SessionError("authenticated_session_proof_required")
         token = self.auth.issue(bootstrap_token, client_id)
         return {"status": "session_issued", "client_id": client_id, "identity_kind": "untrusted_client_label", "session_token": token}
+
+    def create_authenticated_session(
+        self, *, challenge_id: str, signature: bytes,
+        client_id: str, request_body: bytes,
+    ) -> dict:
+        if self.principal_proof_authority is None:
+            raise SessionError("principal_proof_authority_unavailable")
+        token = self.auth.issue_authenticated(
+            self.principal_proof_authority,
+            challenge_id=challenge_id,
+            signature=signature,
+            client_id=client_id,
+            request_body=request_body,
+        )
+        return {
+            "status": "session_issued",
+            "client_id": client_id,
+            "identity_kind": "authenticated_user_principal",
+            "session_token": token,
+        }
 
     def execute(self, *, session_token: str, text: str, execution_id: str | None = None) -> dict:
         identity = self.auth.verify(session_token)
@@ -59,21 +89,49 @@ class NoryxGateway:
                 self.end_headers()
                 self.wfile.write(data)
 
-            def _body(self):
+            def _raw_body(self) -> bytes:
                 try:
-                    length = int(self.headers.get("Content-Length", "0"))
+                    raw_length = self.headers.get("Content-Length", "")
+                    if not raw_length or not raw_length.isascii() or not raw_length.isdecimal():
+                        raise ValueError("invalid_json_body")
+                    length = int(raw_length)
                     if length <= 0 or length > 16384:
                         raise ValueError("invalid_json_body")
-                    body = json.loads(self.rfile.read(length).decode("utf-8"))
-                    if not isinstance(body, dict):
+                    data = self.rfile.read(length)
+                    if len(data) != length:
+                        raise ValueError("invalid_json_body")
+                    return data
+                except ValueError:
+                    raise
+                except Exception as exc:
+                    raise ValueError("invalid_json_body") from exc
+
+            @staticmethod
+            def _decode_json(raw: bytes) -> dict:
+                try:
+                    body = json.loads(raw.decode("utf-8"))
+                    if type(body) is not dict:
                         raise ValueError("invalid_json_body")
                     return body
-                except ValueError as exc:
+                except (UnicodeError, ValueError, TypeError) as exc:
                     if str(exc) == "invalid_json_body":
                         raise
                     raise ValueError("invalid_json_body") from exc
-                except Exception as exc:
-                    raise ValueError("invalid_json_body") from exc
+
+            @staticmethod
+            def _decode_signature(value: str) -> bytes:
+                if type(value) is not str or not value or any(
+                    char not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+                    for char in value
+                ):
+                    raise SessionError("principal_proof_invalid")
+                try:
+                    decoded = base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+                except (ValueError, binascii.Error):
+                    raise SessionError("principal_proof_invalid") from None
+                if base64.urlsafe_b64encode(decoded).decode("ascii").rstrip("=") != value:
+                    raise SessionError("principal_proof_invalid")
+                return decoded
 
             def do_GET(self):
                 if self.path == "/v1/health":
@@ -86,12 +144,62 @@ class NoryxGateway:
 
             def do_POST(self):
                 try:
-                    body = self._body()
-                    if self.path == "/v1/session":
-                        result = gateway.create_session(
-                            bootstrap_token=body.get("bootstrap_token", ""),
-                            client_id=body.get("client_id", ""),
+                    raw = self._raw_body()
+                    body = self._decode_json(raw)
+
+                    if self.path == "/v1/session/challenge":
+                        authority = gateway.principal_proof_authority
+                        if authority is None:
+                            raise SessionError("principal_proof_authority_unavailable")
+                        encoded_body = body.get("session_body_b64")
+                        if type(encoded_body) is not str or not encoded_body:
+                            raise ValueError("session_body_required")
+                        try:
+                            session_body = base64.b64decode(encoded_body, validate=True)
+                        except (ValueError, binascii.Error):
+                            raise ValueError("session_body_encoding_invalid") from None
+                        if not session_body or len(session_body) > 8192:
+                            raise ValueError("session_body_invalid")
+                        session_payload = self._decode_json(session_body)
+                        client_id = session_payload.get("client_id")
+                        if type(client_id) is not str or not client_id.strip():
+                            raise ValueError("client_identity_required")
+                        key_id = body.get("key_id")
+                        key_version = body.get("key_version")
+                        challenge = authority.issue_challenge(
+                            key_id=key_id,
+                            key_version=key_version,
+                            method="POST",
+                            target="/v1/session",
+                            body=session_body,
+                            session_client_id=client_id,
                         )
+                        self._json(200, {
+                            "status": "challenge_issued",
+                            "challenge_id": challenge.challenge_id,
+                            "statement_b64": base64.b64encode(challenge.statement).decode("ascii"),
+                            "expires_at": challenge.expires_at,
+                            "body_sha256": challenge.body_sha256,
+                        })
+                        return
+
+                    if self.path == "/v1/session":
+                        if gateway.principal_proof_authority is not None:
+                            challenge_id = self.headers.get("X-NORYX7-Challenge-ID", "")
+                            signature = self._decode_signature(
+                                self.headers.get("X-NORYX7-Signature", ""),
+                            )
+                            result = gateway.create_authenticated_session(
+                                challenge_id=challenge_id,
+                                signature=signature,
+                                client_id=body.get("client_id"),
+                                request_body=raw,
+                            )
+                        else:
+                            result = gateway.create_session(
+                                bootstrap_token=body.get("bootstrap_token", ""),
+                                client_id=body.get("client_id", ""),
+                            )
                         self._json(200, result)
                         return
 
