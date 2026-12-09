@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import hashlib
 import json
 import secrets
 import time
@@ -81,7 +82,7 @@ class SessionAuthority:
 
     def issue_authenticated(
         self, proof_authority, *, challenge_id: str, signature: bytes,
-        client_id: str,
+        client_id: str, request_body: bytes,
     ) -> str:
         """Consume an Ed25519 request proof before issuing a user session.
 
@@ -95,6 +96,8 @@ class SessionAuthority:
             raise SessionError("principal_proof_authority_required")
         if type(client_id) is not str or not client_id.strip():
             raise SessionError("client_identity_required")
+        if type(request_body) is not bytes:
+            raise SessionError("session_request_body_invalid")
         principal = proof_authority.verify_and_consume(
             challenge_id=challenge_id, signature=signature,
         )
@@ -104,6 +107,7 @@ class SessionAuthority:
             or principal.method != "POST"
             or principal.target != "/v1/session"
             or principal.audience != "noryx7-gateway"
+            or hashlib.sha256(request_body).hexdigest() != principal.body_sha256
         ):
             raise SessionError("authenticated_principal_request_binding_mismatch")
         now = int(time.time())
