@@ -104,7 +104,10 @@ class WorkerExecutionEnvelope:
                 or type(self.user_session_client_id) is not str or not self.user_session_client_id.strip()
             ):
                 raise ValueError("worker_user_principal_binding_invalid")
-            if re.fullmatch(r"[0-9a-f]{64}", self.user_request_body_sha256) is None:
+            if (
+                type(self.user_request_body_sha256) is not str
+                or re.fullmatch(r"[0-9a-f]{64}", self.user_request_body_sha256) is None
+            ):
                 raise ValueError("worker_user_principal_body_digest_invalid")
             for name in ("user_principal_id", "user_key_id", "user_challenge_id", "user_session_client_id"):
                 value = getattr(self, name)
