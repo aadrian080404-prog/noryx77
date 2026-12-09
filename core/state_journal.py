@@ -301,17 +301,30 @@ class StateJournal:
     def recover(self) -> dict[str, StateCommit]:
         with self._lock:
             self._ensure_open()
-            rows = self._db.execute(
-                "SELECT execution_id,task_id,state_json,verification_stage,sequence,principal_id,principal_key_fingerprint,record_digest,schema_version "
-                "FROM state_commits ORDER BY sequence"
-            ).fetchall()
-            commits = [self._from_row(row) for row in rows]
-            expected = 1
-            for commit in commits:
-                if commit.sequence != expected:
-                    raise RuntimeError("state_journal_sequence_gap")
-                expected += 1
-            return {commit.execution_id: commit for commit in commits}
+            # Standalone recovery must validate one consistent database snapshot.
+            # append() and get() already own a transaction and reuse that snapshot.
+            owns_transaction = not self._db.in_transaction
+            if owns_transaction:
+                self._db.execute("BEGIN")
+            try:
+                rows = self._db.execute(
+                    "SELECT execution_id,task_id,state_json,verification_stage,sequence,principal_id,principal_key_fingerprint,record_digest,schema_version "
+                    "FROM state_commits ORDER BY sequence"
+                ).fetchall()
+                commits = [self._from_row(row) for row in rows]
+                expected = 1
+                for commit in commits:
+                    if commit.sequence != expected:
+                        raise RuntimeError("state_journal_sequence_gap")
+                    expected += 1
+                result = {commit.execution_id: commit for commit in commits}
+                if owns_transaction:
+                    self._db.execute("COMMIT")
+                return result
+            except BaseException:
+                if owns_transaction and self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
 
     def close(self) -> None:
         with self._lock:
