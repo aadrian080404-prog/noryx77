@@ -34,6 +34,11 @@ class NoryxGateway:
                 or not principal_proof_authority.durable
             ):
                 raise ValueError("durable_principal_proof_authority_required")
+        if principal_proof_authority is not None and (
+            type(getattr(self.runtime, "protected_profile_enabled", None)) is not bool
+            or self.runtime.protected_profile_enabled is not True
+        ):
+            raise ValueError("protected_worker_envelope_runtime_required")
         self.principal_proof_authority = principal_proof_authority
 
     def health(self) -> dict:
