@@ -426,7 +426,11 @@ class SkillQualificationRegistry:
         with self._lock:
             self._ensure_open()
             if self._db is not None:
-                self._db.execute("BEGIN IMMEDIATE")
+                # Preserve an enclosing transaction: this method may pin
+                # qualification state inside a larger canonical commit boundary.
+                owns_transaction = not self._db.in_transaction
+                if owns_transaction:
+                    self._db.execute("BEGIN IMMEDIATE")
                 try:
                     self._validate_audit_chain()
                     for snapshot in snapshots:
@@ -439,10 +443,11 @@ class SkillQualificationRegistry:
                         if current != snapshot or current.status not in {"approved", "monitored"}:
                             raise PermissionError("skill_qualification_changed_before_commit")
                     result = callback()
-                    self._db.execute("COMMIT")
+                    if owns_transaction:
+                        self._db.execute("COMMIT")
                     return result
                 except BaseException:
-                    if self._db.in_transaction:
+                    if owns_transaction and self._db.in_transaction:
                         self._db.execute("ROLLBACK")
                     raise
 
