@@ -75,6 +75,17 @@ class NoryxGateway:
 
     def execute(self, *, session_token: str, text: str, execution_id: str | None = None) -> dict:
         identity = self.auth.verify(session_token)
+        if identity["identity_kind"] == "authenticated_user_principal":
+            if self.principal_proof_authority is None:
+                raise SessionError("principal_proof_authority_unavailable")
+            try:
+                self.principal_proof_authority.require_active_principal(
+                    principal_id=identity["principal_id"],
+                    key_id=identity["key_id"],
+                    key_version=identity["key_version"],
+                )
+            except PermissionError as exc:
+                raise SessionError("authenticated_principal_revoked") from exc
         return self.runtime.execute(client_id=identity["client_id"], text=text, execution_id=execution_id)
 
     def handler_class(self):
