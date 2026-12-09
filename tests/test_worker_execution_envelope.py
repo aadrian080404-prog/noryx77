@@ -1305,3 +1305,61 @@ def test_action_spec_rejects_malformed_unicode_fields(field):
     }
     values[field] = "invalid-" + chr(0xD800)
     assert not ActionSpec(**values).is_well_formed()
+
+
+def test_authenticated_user_principal_is_distinct_from_worker_agent_identity():
+    from core.contracts import AuthenticatedUserPrincipal
+    from core.identity import AgentIdentity
+
+    user = AuthenticatedUserPrincipal(
+        principal_id="user:alice",
+        key_id="browser-key-1",
+        key_version=1,
+        challenge_id="challenge-1",
+        audience="noryx7-gateway",
+        session_client_id="browser-1",
+        method="POST",
+        target="/v1/session",
+        body_sha256="a" * 64,
+        issued_at=100,
+        expires_at=200,
+    )
+    assert user.is_well_formed()
+    identity, _ = AgentIdentityAuthority.generate("worker-1")
+    assert type(user) is AuthenticatedUserPrincipal
+    assert type(user) is not AgentIdentity
+    assert user.principal_id != identity.agent_id
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"key_version": True},
+        {"issued_at": False},
+        {"expires_at": 100},
+        {"method": "GET"},
+        {"target": "//attacker.example"},
+        {"body_sha256": "A" * 64},
+        {"audience": "other-service"},
+        {"session_client_id": " "},
+        {"principal_id": "bad\ud800"},
+    ],
+)
+def test_authenticated_user_principal_rejects_malformed_claims(changes):
+    from core.contracts import AuthenticatedUserPrincipal
+
+    values = {
+        "principal_id": "user:alice",
+        "key_id": "browser-key-1",
+        "key_version": 1,
+        "challenge_id": "challenge-1",
+        "audience": "noryx7-gateway",
+        "session_client_id": "browser-1",
+        "method": "POST",
+        "target": "/v1/session",
+        "body_sha256": "a" * 64,
+        "issued_at": 100,
+        "expires_at": 200,
+    }
+    values.update(changes)
+    assert not AuthenticatedUserPrincipal(**values).is_well_formed()
