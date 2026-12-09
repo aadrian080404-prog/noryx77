@@ -5,6 +5,7 @@ from gateway.server import NoryxGateway
 from core.operational_runtime import OperationalNORYXRuntime
 from core.skill_qualification import SkillQualificationRegistry
 from noryx7_runtime.model_fabric import ModelFabric
+import pytest
 
 
 class _ProtectedProfileModel:
@@ -17,7 +18,7 @@ class _ProtectedProfileModel:
         return "APPROVE: bounded integration-test response."
 
 
-def test_authenticated_gateway_accepts_real_protected_operational_runtime(tmp_path):
+def test_authenticated_gateway_protected_runtime_never_commits_uncommitted_output(tmp_path):
     qualification = SkillQualificationRegistry(
         sqlite_path=str(tmp_path / "qualification.sqlite3"),
         authorize_approver=lambda actor, agent, skill, digest: actor == "independent-reviewer",
@@ -81,15 +82,29 @@ def test_authenticated_gateway_accepts_real_protected_operational_runtime(tmp_pa
             "noryx7-gateway", "browser-integration", "POST", "/v1/session",
             "a" * 64, 1, 2,
         )
-        execution = adapter.execute(
-            client_id="browser-integration",
-            text="Return the bounded integration verification response.",
-            execution_id="protected-runtime-integration-execution",
-            user_principal=user_principal,
-        )
-        assert execution["status"] == "completed"
-        assert execution["execution_id"] == "protected-runtime-integration-execution"
-        assert execution["verification"]["stage"] == "runtime_result"
+        captured = {}
+        original_run = runtime.run_hypersynth
+
+        def capture_runtime_result(task, *args, **kwargs):
+            captured["user_principal"] = kwargs.get("authenticated_user_principal")
+            captured["session_client_id"] = kwargs.get("session_client_id")
+            captured["result"] = original_run(task, *args, **kwargs)
+            return captured["result"]
+
+        runtime.run_hypersynth = capture_runtime_result
+        with pytest.raises(PermissionError, match="output_present"):
+            adapter.execute(
+                client_id="browser-integration",
+                text="Return the bounded integration verification response.",
+                execution_id="protected-runtime-integration-execution",
+                user_principal=user_principal,
+            )
+
+        assert captured["user_principal"] is user_principal
+        assert captured["session_client_id"] == "browser-integration"
+        assert captured["result"]["status"] == "completed_uncommitted"
+        assert captured["result"]["state_commit"] is None
+        assert captured["result"]["memory_persisted"] is False
     finally:
         authority.close()
         runtime.close()
