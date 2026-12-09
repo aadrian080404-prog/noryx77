@@ -433,10 +433,14 @@ def test_get_reads_qualification_and_audit_chain_in_one_snapshot(tmp_path):
 def test_run_if_unchanged_preserves_caller_owned_transaction(tmp_path):
     registry = SkillQualificationRegistry(
         sqlite_path=str(tmp_path / "qualification-caller-transaction.sqlite"),
+        authorize_approver=lambda actor, agent, skill, digest: actor == "reviewer",
     )
     qualify(registry, agent="agent-caller-tx", skill="skill-caller-tx")
-    snapshot = registry.get("agent-caller-tx", "skill-caller-tx", "1")
-    assert snapshot is not None
+    snapshot = registry.transition(
+        "agent-caller-tx", "skill-caller-tx", "1",
+        expected_status="tested", new_status="approved",
+        actor_id="reviewer", evidence_digest=DIGEST_A,
+    )
 
     registry._db.execute("BEGIN")
     try:
