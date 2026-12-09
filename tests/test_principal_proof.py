@@ -49,6 +49,13 @@ def test_ed25519_proof_returns_authority_derived_principal_claims(monkeypatch):
     assert claims.key_version == 1
     assert claims.audience == "noryx7-gateway"
     assert claims.challenge_id == challenge.challenge_id
+    assert claims.session_client_id == "browser-label"
+    assert claims.method == "POST"
+    assert claims.target == "/v1/session"
+    assert claims.body_sha256 == challenge.body_sha256
+    assert claims.issued_at == challenge.issued_at
+    assert claims.expires_at == challenge.expires_at
+    assert claims.is_well_formed()
 
 
 def test_challenge_binds_request_body_method_target_audience_and_client_label():
@@ -574,3 +581,51 @@ def test_principal_proof_authority_rejects_malformed_or_oversized_sqlite_paths(
             registry, audience="noryx7-gateway", sqlite_path=path,
         )
     registry.close()
+
+
+def test_authenticated_principal_requires_complete_authority_derived_request_bindings():
+    from gateway.principal_proof import AuthenticatedPrincipal
+
+    incomplete = AuthenticatedPrincipal(
+        "principal:alice", "device-key-1", 1, "challenge-1",
+        "noryx7-gateway", 1001,
+    )
+    assert not incomplete.is_well_formed()
+
+    complete = AuthenticatedPrincipal(
+        "principal:alice", "device-key-1", 1, "challenge-1",
+        "noryx7-gateway", 1001, "browser-label", "POST", "/v1/session",
+        "a" * 64, 1000, 1120,
+    )
+    assert complete.is_well_formed()
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("method", "get"),
+        ("target", "//attacker.example"),
+        ("body_sha256", "not-a-digest"),
+        ("key_version", True),
+        ("expires_at", 1000),
+    ],
+)
+def test_authenticated_principal_rejects_malformed_request_bindings(field, value):
+    from gateway.principal_proof import AuthenticatedPrincipal
+
+    values = {
+        "principal_id": "principal:alice",
+        "key_id": "device-key-1",
+        "key_version": 1,
+        "challenge_id": "challenge-1",
+        "audience": "noryx7-gateway",
+        "authenticated_at": 1001,
+        "session_client_id": "browser-label",
+        "method": "POST",
+        "target": "/v1/session",
+        "body_sha256": "a" * 64,
+        "issued_at": 1000,
+        "expires_at": 1120,
+    }
+    values[field] = value
+    assert not AuthenticatedPrincipal(**values).is_well_formed()
