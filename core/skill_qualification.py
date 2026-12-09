@@ -368,16 +368,25 @@ class SkillQualificationRegistry:
             self._ensure_open()
             key = (agent_id, skill_name, version)
             if self._db is not None:
-                self._validate_audit_chain()
-                row = self._db.execute(
-                    "SELECT agent_id, skill_name, version, status, evidence_digest, actor_id, revision "
-                    "FROM skill_qualifications WHERE agent_id=? AND skill_name=? AND version=?",
-                    key,
-                ).fetchone()
-                if row is None:
+                # The audit chain and qualification row are one authorization
+                # snapshot; a concurrent transition cannot split the read.
+                self._db.execute("BEGIN")
+                try:
+                    self._validate_audit_chain()
+                    row = self._db.execute(
+                        "SELECT agent_id, skill_name, version, status, evidence_digest, actor_id, revision "
+                        "FROM skill_qualifications WHERE agent_id=? AND skill_name=? AND version=?",
+                        key,
+                    ).fetchone()
+                    record = None if row is None else self._record_from_row(row)
+                    self._db.execute("COMMIT")
+                except BaseException:
+                    if self._db.in_transaction:
+                        self._db.execute("ROLLBACK")
+                    raise
+                if record is None:
                     self._records.pop(key, None)
                     return None
-                record = self._record_from_row(row)
                 self._records[key] = record
                 return record
             return self._records.get(key)
