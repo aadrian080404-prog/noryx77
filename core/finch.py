@@ -11,6 +11,7 @@ from dataclasses import dataclass
 import hashlib
 import json
 import math
+import threading
 from typing import Mapping, Sequence
 
 
@@ -115,32 +116,37 @@ class EventGraph:
         self._max_neighbors = max_neighbors
         self._observations: list[Observation] = []
         self._edges: set[tuple[str, str]] = set()
+        self._lock = threading.RLock()
 
     def add(self, observation: Observation, *, related_to: Sequence[str] = ()) -> None:
         if type(observation) is not Observation:
             raise TypeError("observation_required")
-        if len(self._observations) >= self._max_events:
-            raise OverflowError("event_graph_capacity")
-        if any(item.observation_id == observation.observation_id for item in self._observations):
-            raise ValueError("duplicate_observation_id")
         if type(related_to) not in (tuple, list):
             raise TypeError("related_node_sequence_required")
         related = tuple(dict.fromkeys(_text(node, MAX_ID) for node in related_to))
         if len(related) > self._max_neighbors:
             raise ValueError("too_many_related_nodes")
-        # Validate the complete mutation before publishing any graph change.
-        self._observations.append(observation)
-        for node in related:
-            self._edges.add((observation.observation_id, node))
+        # Duplicate/capacity checks and publication share one critical section:
+        # concurrent producers cannot bypass uniqueness or partially interleave.
+        with self._lock:
+            if len(self._observations) >= self._max_events:
+                raise OverflowError("event_graph_capacity")
+            if any(item.observation_id == observation.observation_id for item in self._observations):
+                raise ValueError("duplicate_observation_id")
+            self._observations.append(observation)
+            for node in related:
+                self._edges.add((observation.observation_id, node))
 
     def observations(self) -> tuple[Observation, ...]:
-        return tuple(self._observations)
+        with self._lock:
+            return tuple(self._observations)
 
     def snapshot(self) -> GraphSnapshot:
-        nodes = tuple(sorted({o.observation_id for o in self._observations} | {b for _, b in self._edges}))
-        edges = tuple(sorted(self._edges))
-        payload = json.dumps({"nodes": nodes, "edges": edges}, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-        return GraphSnapshot(nodes, edges, hashlib.sha256(payload).hexdigest())
+        with self._lock:
+            nodes = tuple(sorted({o.observation_id for o in self._observations} | {b for _, b in self._edges}))
+            edges = tuple(sorted(self._edges))
+            payload = json.dumps({"nodes": nodes, "edges": edges}, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+            return GraphSnapshot(nodes, edges, hashlib.sha256(payload).hexdigest())
 
 
 class MachineInspiredAnalyzer:
