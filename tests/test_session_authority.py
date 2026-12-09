@@ -110,74 +110,124 @@ def test_verify_rejects_expired_exact_integer_claim():
 
 
 
-def test_authenticated_session_requires_complete_proof_and_preserves_signed_request_bindings(monkeypatch):
-    from gateway.principal_proof import AuthenticatedPrincipal
 
+def _proof_authority(monkeypatch, *, now, target="/v1/session", client_id="browser-1"):
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from gateway.principal_proof import (
+        PrincipalKeyRecord, PrincipalKeyRegistry, PrincipalProofAuthority,
+    )
+
+    monkeypatch.setattr("gateway.principal_proof.time.time", lambda: now)
+    private = Ed25519PrivateKey.generate()
+    public = private.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    registry = PrincipalKeyRegistry()
+    registry.register(PrincipalKeyRecord(
+        "principal:alice", "device-key-1", 1, public, "admin-enrollment",
+    ))
+    proof = PrincipalProofAuthority(registry, audience="noryx7-gateway")
+    challenge = proof.issue_challenge(
+        key_id="device-key-1", key_version=1, method="POST",
+        target=target, body=b'{"client_id":"browser-1"}',
+        session_client_id=client_id,
+    )
+    return private, proof, challenge, registry
+
+
+def test_authenticated_session_consumes_ed25519_proof_and_preserves_request_bindings(monkeypatch):
     now = 2_000_000_000
     monkeypatch.setattr("gateway.auth.time.time", lambda: now)
+    private, proof, challenge, registry = _proof_authority(monkeypatch, now=now)
     sessions = authority()
-    principal = AuthenticatedPrincipal(
-        "principal:alice", "device-key-1", 3, "challenge-1",
-        "noryx7-gateway", now, "browser-1", "POST", "/v1/session",
-        "a" * 64, now - 1, now + 120,
+    token = sessions.issue_authenticated(
+        proof, challenge_id=challenge.challenge_id,
+        signature=private.sign(challenge.statement), client_id="browser-1",
     )
-    token = sessions.issue_authenticated(principal, client_id="browser-1")
     claims = sessions.verify(token)
 
     assert claims["identity_kind"] == "authenticated_user_principal"
     assert claims["principal_id"] == "principal:alice"
     assert claims["key_id"] == "device-key-1"
-    assert claims["key_version"] == 3
-    assert claims["challenge_id"] == "challenge-1"
+    assert claims["key_version"] == 1
+    assert claims["challenge_id"] == challenge.challenge_id
     assert claims["request_method"] == "POST"
     assert claims["request_target"] == "/v1/session"
-    assert claims["request_body_sha256"] == "a" * 64
-    assert claims["proof_expires_at"] == now + 120
-    assert claims["exp"] == now + 120
+    assert claims["request_body_sha256"] == challenge.body_sha256
+    assert claims["proof_expires_at"] == challenge.expires_at
+    assert claims["exp"] == challenge.expires_at
+    with pytest.raises(PermissionError, match="unknown_or_replayed"):
+        proof.verify_and_consume(
+            challenge_id=challenge.challenge_id,
+            signature=private.sign(challenge.statement),
+        )
+    proof.close()
+    registry.close()
 
 
-@pytest.mark.parametrize(
-    "principal,client_id,reason",
-    [
-        (None, "browser-1", "authenticated_principal_required"),
-        (
-            __import__("gateway.principal_proof", fromlist=["AuthenticatedPrincipal"]).AuthenticatedPrincipal(
-                "principal:alice", "key-1", 1, "challenge-1",
-                "noryx7-gateway", 2_000_000_000,
-            ),
-            "browser-1",
-            "authenticated_principal_required",
-        ),
-    ],
-)
-def test_authenticated_session_rejects_missing_or_incomplete_proof(principal, client_id, reason):
-    with pytest.raises(SessionError, match=reason):
-        authority().issue_authenticated(principal, client_id=client_id)
+def test_authenticated_session_rejects_untrusted_or_wrong_authority():
+    with pytest.raises(SessionError, match="principal_proof_authority_required"):
+        authority().issue_authenticated(
+            object(), challenge_id="challenge-1", signature=b"x" * 64,
+            client_id="browser-1",
+        )
 
 
 def test_authenticated_session_rejects_client_label_substitution(monkeypatch):
-    from gateway.principal_proof import AuthenticatedPrincipal
-
     now = 2_000_000_000
     monkeypatch.setattr("gateway.auth.time.time", lambda: now)
-    principal = AuthenticatedPrincipal(
-        "principal:alice", "device-key-1", 1, "challenge-1",
-        "noryx7-gateway", now, "browser-1", "POST", "/v1/session",
-        "b" * 64, now - 1, now + 60,
+    private, proof, challenge, registry = _proof_authority(monkeypatch, now=now)
+    with pytest.raises(SessionError, match="request_binding_mismatch"):
+        authority().issue_authenticated(
+            proof, challenge_id=challenge.challenge_id,
+            signature=private.sign(challenge.statement),
+            client_id="browser-substitute",
+        )
+    with pytest.raises(PermissionError, match="unknown_or_replayed"):
+        proof.verify_and_consume(
+            challenge_id=challenge.challenge_id,
+            signature=private.sign(challenge.statement),
+        )
+    proof.close()
+    registry.close()
+
+
+def test_authenticated_session_rejects_wrong_request_target(monkeypatch):
+    now = 2_000_000_000
+    monkeypatch.setattr("gateway.auth.time.time", lambda: now)
+    private, proof, challenge, registry = _proof_authority(
+        monkeypatch, now=now, target="/v1/execute",
     )
     with pytest.raises(SessionError, match="request_binding_mismatch"):
-        authority().issue_authenticated(principal, client_id="browser-substitute")
+        authority().issue_authenticated(
+            proof, challenge_id=challenge.challenge_id,
+            signature=private.sign(challenge.statement), client_id="browser-1",
+        )
+    proof.close()
+    registry.close()
 
 
 def test_authenticated_session_rejects_expired_proof(monkeypatch):
-    from gateway.principal_proof import AuthenticatedPrincipal
-
     now = 2_000_000_000
-    monkeypatch.setattr("gateway.auth.time.time", lambda: now)
-    principal = AuthenticatedPrincipal(
-        "principal:alice", "device-key-1", 1, "challenge-1",
-        "noryx7-gateway", now - 10, "browser-1", "POST", "/v1/session",
-        "c" * 64, now - 20, now - 1,
-    )
-    with pytest.raises(SessionError, match="authenticated_principal_expired"):
-        authority().issue_authenticated(principal, client_id="browser-1")
+    private, proof, challenge, registry = _proof_authority(monkeypatch, now=now)
+    monkeypatch.setattr("gateway.principal_proof.time.time", lambda: challenge.expires_at)
+    with pytest.raises(PermissionError, match="principal_challenge_expired"):
+        authority().issue_authenticated(
+            proof, challenge_id=challenge.challenge_id,
+            signature=private.sign(challenge.statement), client_id="browser-1",
+        )
+    proof.close()
+    registry.close()
+
+
+def test_authenticated_session_rejects_invalid_signature(monkeypatch):
+    now = 2_000_000_000
+    _, proof, challenge, registry = _proof_authority(monkeypatch, now=now)
+    with pytest.raises(PermissionError, match="principal_proof_invalid"):
+        authority().issue_authenticated(
+            proof, challenge_id=challenge.challenge_id,
+            signature=b"x" * 64, client_id="browser-1",
+        )
+    proof.close()
+    registry.close()
