@@ -7,6 +7,7 @@ the authenticated session profile is enabled.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from contextlib import contextmanager
 import hashlib
 import json
 import secrets
