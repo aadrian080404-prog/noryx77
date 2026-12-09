@@ -95,6 +95,30 @@ def _validate_attestation(attestation: Attestation) -> None:
 
 
 def attestation_digest(attestation) -> str:
+    # JournalEntry is a separate, exact committed-record type.  It carries the
+    # signed Attestation fields but intentionally omits the fixed journal
+    # invariants (verified=True, detail="verified").  Accept only that
+    # concrete type and rebuild the canonical signed payload; never promote
+    # arbitrary duck-typed objects into trusted attestations.
+    from .state import JournalEntry
+
+    if type(attestation) is JournalEntry:
+        attestation = Attestation(
+            execution_id=attestation.execution_id,
+            principal_id=attestation.principal_id,
+            step_id=attestation.step_id,
+            agent_id=attestation.agent_id,
+            agent_key_fingerprint=attestation.agent_key_fingerprint,
+            action_digest=attestation.action_digest,
+            output_digest=attestation.output_digest,
+            verified=True,
+            detail="verified",
+            signature=attestation.signature,
+            previous_attestation_digest=attestation.previous_attestation_digest,
+            runtime_id=attestation.runtime_id,
+            provenance_digest=attestation.provenance_digest,
+            provenance_seal=attestation.provenance_seal,
+        )
     _validate_attestation(attestation)
     if type(attestation.signature) is not bytes or len(attestation.signature) != 64:
         raise ValueError("attestation must carry a valid signature")
