@@ -6,7 +6,7 @@ import inspect
 from .actions import ActionGate, ActionSpec
 from .audit import AuditLog
 from .context import ContextManager
-from .contracts import AgentResult, TaskSpec, VerificationResult
+from .contracts import AuthenticatedUserPrincipal, AgentResult, TaskSpec, VerificationResult
 from .decomposition import Subtask, TaskDecomposer
 from .limits import RuntimeLimits
 from .planning import Planner
@@ -105,6 +105,7 @@ class Hypersynth:
         self, task: TaskSpec, *, deadline_check=None, preferred_agent=None,
         interaction_context=None, session_client_id: str | None = None,
         authenticated_principal=None,
+        authenticated_user_principal: AuthenticatedUserPrincipal | None = None,
     ):
         task = self._bind_execution(task)
         constraints = getattr(task, "constraints", {})
@@ -127,6 +128,30 @@ class Hypersynth:
             return self._reject(
                 "perception", task,
                 VerificationResult(False, "identity", "session_client_binding_mismatch"),
+            )
+        if authenticated_user_principal is not None and (
+            type(authenticated_user_principal) is not AuthenticatedUserPrincipal
+            or not authenticated_user_principal.is_well_formed()
+            or authenticated_user_principal.session_client_id != session_client_id
+        ):
+            return self._reject(
+                "perception", task,
+                VerificationResult(False, "identity", "authenticated_user_principal_invalid"),
+            )
+        if browser_origin and self.require_worker_envelope and authenticated_user_principal is None:
+            return self._reject(
+                "perception", task,
+                VerificationResult(False, "identity", "authenticated_user_principal_required"),
+            )
+        if authenticated_user_principal is not None:
+            self.audit.record(
+                "authenticated_user_principal_bound",
+                task_id=task.task_id,
+                execution_id=task.execution_id,
+                principal_id=authenticated_user_principal.principal_id,
+                key_id=authenticated_user_principal.key_id,
+                key_version=authenticated_user_principal.key_version,
+                challenge_id=authenticated_user_principal.challenge_id,
             )
         recovery_epoch = self.recovery.epoch if self.recovery is not None else None
         self.audit.record("hypersynth_start", task_id=getattr(task, "task_id", None), execution_id=getattr(task, "execution_id", ""))
@@ -386,6 +411,26 @@ class Hypersynth:
                             provider_operation_id(routed_task.execution_id, action.action_id)
                             if capability_metadata.effect_class != "pure" else None
                         ),
+                        user_principal_id=(
+                            authenticated_user_principal.principal_id
+                            if authenticated_user_principal is not None else None
+                        ),
+                        user_key_id=(
+                            authenticated_user_principal.key_id
+                            if authenticated_user_principal is not None else None
+                        ),
+                        user_key_version=(
+                            authenticated_user_principal.key_version
+                            if authenticated_user_principal is not None else None
+                        ),
+                        user_challenge_id=(
+                            authenticated_user_principal.challenge_id
+                            if authenticated_user_principal is not None else None
+                        ),
+                        user_session_client_id=(
+                            authenticated_user_principal.session_client_id
+                            if authenticated_user_principal is not None else None
+                        ),
                     )
                     envelope_bindings = {
                         "principal_id": authenticated_principal.agent_id,
@@ -397,6 +442,7 @@ class Hypersynth:
                         "specialist_route": route.route,
                         "qualification_snapshot": qualification_snapshot,
                         "qualification_registry": fabric.qualification_registry,
+                        "user_principal_binding": authenticated_user_principal,
                     }
                 except Exception as exc:
                     reason = str(exc).strip() or "worker_envelope_construction_failed"
