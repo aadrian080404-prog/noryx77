@@ -405,6 +405,13 @@ class PrincipalProofAuthority:
         """True only when both challenge replay state and trust anchors persist."""
         return self._db is not None and not self._closed and self._registry.durable
 
+    def require_active_principal(self, *, principal_id: str, key_id: str, key_version: int) -> None:
+        """Revalidate the session's user key against the live revocation authority."""
+        _text(principal_id, "principal_id")
+        record = self._registry.get_active(key_id, key_version)
+        if record.principal_id != principal_id:
+            raise PermissionError("principal_session_key_binding_mismatch")
+
     def close(self) -> None:
         with self._lock:
             if self._db is not None and not self._closed:
