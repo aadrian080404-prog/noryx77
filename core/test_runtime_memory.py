@@ -47,6 +47,89 @@ class RuntimeEncryptedMemoryTests(unittest.TestCase):
             self.assertEqual(second.memory.get(item.memory_id, execution_id="exec-1"), item)
             second.close()
 
+    def test_committed_memory_reconciliation_repairs_partial_batch_after_restart(self):
+        from .state import NORYXState
+
+        with tempfile.TemporaryDirectory() as directory:
+            state_path = os.path.join(directory, "state.sqlite")
+            memory_path = os.path.join(directory, "memory.sqlite")
+            first = NORYXRuntime(
+                state_journal_path=state_path,
+                state_journal_cipher=self._cipher(),
+                state_journal_key_id="runtime-memory-key",
+                state_journal_require_encryption=True,
+                memory_store_path=memory_path,
+                memory_store_cipher=self._cipher(),
+                memory_store_key_id="runtime-memory-key",
+            )
+            state = NORYXState(
+                input_digest="a" * 64,
+                goal="recover committed memory",
+                final_answer="verified durable answer",
+                status="verified",
+            )
+            first.state.commit(
+                state,
+                execution_id="reconcile-exec-1",
+                task_id="reconcile-task-1",
+                verification_valid=True,
+                verification_stage="runtime_result",
+                principal_id="runtime-principal",
+                principal_key_fingerprint="b" * 64,
+            )
+            existing = MemoryItem(
+                "task:reconcile-exec-1:reconcile-task-1",
+                "verified durable answer",
+                kind="working",
+                source="reconcile-task-1",
+                importance=0.5,
+                execution_id="reconcile-exec-1",
+            )
+            first.memory.put_many((existing,))
+            first.close()
+
+            recovered = NORYXRuntime(
+                state_journal_path=state_path,
+                state_journal_cipher=self._cipher(),
+                state_journal_key_id="runtime-memory-key",
+                state_journal_require_encryption=True,
+                memory_store_path=memory_path,
+                memory_store_cipher=self._cipher(),
+                memory_store_key_id="runtime-memory-key",
+            )
+            result = recovered.reconcile_committed_memory()
+            self.assertEqual(
+                result,
+                {
+                    "commits_checked": 1,
+                    "commits_complete": 0,
+                    "records_repaired": 1,
+                },
+            )
+            self.assertEqual(
+                recovered.memory.get(
+                    "execution:reconcile-exec-1:final",
+                    execution_id="reconcile-exec-1",
+                ),
+                MemoryItem(
+                    "execution:reconcile-exec-1:final",
+                    "verified durable answer",
+                    kind="working",
+                    source="reconcile-task-1",
+                    importance=0.7,
+                    execution_id="reconcile-exec-1",
+                ),
+            )
+            self.assertEqual(
+                recovered.reconcile_committed_memory(),
+                {
+                    "commits_checked": 1,
+                    "commits_complete": 1,
+                    "records_repaired": 0,
+                },
+            )
+            recovered.close()
+
     def test_runtime_requires_cipher_and_key_for_durable_memory(self):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaises(TypeError):
