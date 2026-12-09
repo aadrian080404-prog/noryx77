@@ -165,6 +165,10 @@ class RecoveryController:
         with self._lock:
             self._ensure_open()
             if self._db is not None:
+                # This boundary must own the durable transaction it commits or
+                # rolls back. Never absorb a caller's unrelated transaction.
+                if self._db.in_transaction:
+                    raise PermissionError("recovery_transaction_already_active")
                 # The durable write lock fences a concurrent recovery transition
                 # in another controller/process during this bounded commit section.
                 self._db.execute("BEGIN IMMEDIATE")
