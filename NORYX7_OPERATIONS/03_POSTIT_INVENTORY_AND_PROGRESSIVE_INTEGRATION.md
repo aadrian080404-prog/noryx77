@@ -1508,3 +1508,34 @@ A successful CI run verifies the tested repository state; it does not activate o
 - W11: fixed-epoch quorum evaluation and durable vote evidence are not distributed consensus or membership reconfiguration.
 
 The six green workflows establish the tested repository state only. They do not close these authority, deployment-configuration or external-system gates.
+
+
+## 49. HTTP principal proof integration and live revocation gate — W01 (2026-12-09)
+
+This section supersedes only the earlier W01 statements in section 48 that said the Ed25519 proof was not connected to HTTP session issuance. The W02 user/worker identity separation and runtime propagation gaps in section 48 remain open.
+
+### Implemented on the integration branch
+- `POST /v1/session/challenge` accepts a pre-enrolled `key_id` and `key_version`, plus the exact intended session request body encoded as base64. It issues a one-time challenge bound to method `POST`, target `/v1/session`, exact body SHA-256, audience and session client label.
+- `POST /v1/session` receives the original raw request bytes and challenge/signature headers. The gateway rejects duplicate JSON object keys and non-finite JSON constants; it does not reserialize the request before checking the signed body digest.
+- The authenticated HTTP profile requires a durable `PrincipalProofAuthority`: both key enrollment/revocation state and one-time challenge consumption must be backed by SQLite. The bootstrap-only session path is rejected when this profile is configured.
+- The HMAC session records the Ed25519-derived user principal, key/version, challenge, audience, request method/target/body digest and proof validity interval.
+- Before every `/v1/execute`, the gateway rechecks the principal key against the live key registry. A revoked or mismatched key is rejected before RuntimeAdapter dispatch. This closes the earlier gap where revocation after session issuance did not affect an already-issued session.
+- E2E tests cover successful challenge/session issuance, legacy downgrade rejection, duplicate JSON keys, exact raw-body mismatch, and key revocation before runtime dispatch.
+
+### Explicitly not closed
+- This is a local durable authority, not a distributed key authority or external KMS/HSM.
+- Enrollment remains out-of-band and authority-controlled; the HTTP challenge endpoint does not enroll caller-provided keys.
+- The verified user principal is present in the session claims, but `gateway.execute()` still forwards only the client label into `RuntimeAdapter`. The user principal is not yet a distinct runtime argument, not bound into `WorkerExecutionEnvelope`, and not independently revalidated at worker result admission.
+- Worker `AgentIdentity` remains a separate trust domain. Do not cast the user principal into `AgentIdentity`, reuse the worker `IdentityRegistry`, or describe the runtime path as user-authenticated until the dual-identity envelope is implemented.
+- W02 mandatory envelope activation and explicit protected operational profile remain open.
+- CI status must be read from the exact code/test HEAD. At the time this section was written, the workflows for code/test HEAD `dbd24d91789cbbef13c27534cb3204a93e479642` were still running; no green result is asserted here.
+
+### Next parallel gates
+1. W01/W02: introduce a typed user-principal runtime value distinct from worker identity; bind both into the execution envelope and require live registry checks before dispatch and result admission.
+2. W03/W04: retain same-connection transaction composition; separately specify and test cross-store commit and distributed recovery fencing.
+3. W05/W12: continue provider ledger reconciliation, receipt provenance and settlement finality; no provider effect may be called final from dispatch acknowledgement alone.
+4. W06/W07: connect an independently sourced semantic verifier and holdout provenance; absent either, preserve commit-ineligible behavior.
+5. W08/W09: close OS-level network enforcement and external key custody/recovery; application policy and local SQLite do not prove either.
+6. W10/W11: establish externally verifiable qualification attestations and membership-change-safe distributed consensus before enabling federation authority.
+
+All six CI workflows, when green, establish only the tested repository state. They do not prove production deployment, external authority, distributed operation or real provider settlement.
