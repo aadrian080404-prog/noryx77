@@ -429,7 +429,9 @@ class KeyLifecycle:
             else:
                 # Audit evidence and the requested version must be read from
                 # the same SQLite snapshot, even during concurrent rotation.
-                self._db.execute("BEGIN")
+                owns_transaction = not self._db.in_transaction
+                if owns_transaction:
+                    self._db.execute("BEGIN")
                 try:
                     self._validate_audit_chain()
                     row = self._db.execute(
@@ -437,9 +439,10 @@ class KeyLifecycle:
                         "WHERE key_id=? AND version=?", (key_id, version),
                     ).fetchone()
                     record = self._record_from_row(row) if row is not None else None
-                    self._db.execute("COMMIT")
+                    if owns_transaction:
+                        self._db.execute("COMMIT")
                 except BaseException:
-                    if self._db.in_transaction:
+                    if owns_transaction and self._db.in_transaction:
                         self._db.execute("ROLLBACK")
                     raise
             if record is None:
