@@ -192,6 +192,7 @@ class SessionAuthority:
         else:
             raise SessionError("session_token_malformed")
 
+        exp = payload["exp"]
         if exp <= int(time.time()):
             raise SessionError("session_token_expired")
         return payload
