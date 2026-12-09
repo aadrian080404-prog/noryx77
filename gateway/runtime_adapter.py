@@ -64,11 +64,10 @@ class RuntimeAdapter:
         )
 
         self.runtime.heartbeat_agents()
-        result = self.runtime.run_hypersynth(
-            task,
-            session_client_id=client_id,
-            authenticated_user_principal=user_principal,
-        )
+        runtime_kwargs = {"session_client_id": client_id}
+        if user_principal is not None:
+            runtime_kwargs["authenticated_user_principal"] = user_principal
+        result = self.runtime.run_hypersynth(task, **runtime_kwargs)
         if type(result) is not dict:
             raise RuntimeError("runtime_result_malformed")
         status = result.get("status")
