@@ -218,6 +218,7 @@ def test_authenticated_session_rejects_expired_proof(monkeypatch):
         authority().issue_authenticated(
             proof, challenge_id=challenge.challenge_id,
             signature=private.sign(challenge.statement), client_id="browser-1",
+            request_body=b'{"client_id":"browser-1"}',
         )
     proof.close()
     registry.close()
