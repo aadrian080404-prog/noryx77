@@ -1539,3 +1539,24 @@ This section supersedes only the earlier W01 statements in section 48 that said 
 6. W10/W11: establish externally verifiable qualification attestations and membership-change-safe distributed consensus before enabling federation authority.
 
 All six CI workflows, when green, establish only the tested repository state. They do not prove production deployment, external authority, distributed operation or real provider settlement.
+
+
+## 50. Principal revocation lease and dispatch serialization — W01/W03 (2026-12-09)
+
+### Implemented
+- Added `PrincipalProofAuthority.active_principal_lease()`. It validates the principal/key binding while holding the principal-key registry lock.
+- With durable SQLite authority, the lease opens `BEGIN IMMEDIATE` and keeps the write reservation across the protected gateway dispatch. A revocation from another SQLite connection therefore cannot commit between the live-key check and the end of that dispatch.
+- The lease commits on successful dispatch and rolls back on any `BaseException`; registry lock and SQLite transaction are released when the context exits.
+- `NoryxGateway.execute()` now executes the protected runtime call inside this lease. Revocation and dispatch are serialized rather than relying on a check-then-act snapshot.
+- Runtime-originated `PermissionError` values are preserved. Only the two principal-key failure reasons are mapped to `authenticated_principal_revoked`; worker/action authorization denials are not relabeled as user-key revocation.
+- Added a cross-connection SQLite concurrency test: a second registry's revoke waits while the lease is held, then commits after dispatch exits. Added a gateway test preserving worker authorization error semantics.
+
+### Boundaries
+- This serializes a local SQLite trust anchor and local gateway dispatch. It is not a distributed lease or a multi-region revocation protocol.
+- A long-running dispatch intentionally delays revocation commit. Production policy still needs bounded execution time and explicit cancellation semantics.
+- The verified user principal still does not flow as a separate typed runtime identity into HYPERSYNTH/WorkerExecutionEnvelope. The worker AgentIdentity remains distinct. W01/W02 end-to-end execution identity is not closed.
+- The lease does not establish semantic verification, provider finality, cross-store atomic commit, OS-level egress enforcement or external KMS/HSM custody.
+
+### Verification record
+- On code/test HEAD `2fe4bd8d4f504ff7888ecb9f16355dafc2796398`, NORYX7 Tests, Core Verification, Runner Smoke, Source Secrecy and JARVIS Polyglot completed successfully. Foundation was cancelled by the workflow runner; it is not counted as green.
+- A follow-up gateway error-propagation test was added after that HEAD. The latest code/test HEAD must be checked independently before claiming a complete CI pass.
