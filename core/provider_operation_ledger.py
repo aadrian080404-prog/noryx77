@@ -497,9 +497,10 @@ class ProviderOperationLedger:
                 if type(updated) is not tuple or len(updated) != 4:
                     raise RuntimeError("persisted_provider_operation_malformed")
                 self._append_event(self._db, operation_id, *updated)
-                self._db.execute("COMMIT")
+                if owns_transaction:
+                    self._db.execute("COMMIT")
             except BaseException:
-                if self._db.in_transaction:
+                if owns_transaction and self._db.in_transaction:
                     self._db.execute("ROLLBACK")
                 raise
             return self.get(operation_id)
