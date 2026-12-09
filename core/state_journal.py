@@ -245,7 +245,11 @@ class StateJournal:
         with self._lock:
             self._ensure_open()
             # Lock before reading constraints to prevent cross-process check/insert races.
-            self._db.execute("BEGIN IMMEDIATE")
+            # When a caller already owns a transaction, append participates in
+            # that transaction and leaves its commit/rollback decision to the caller.
+            owns_transaction = not self._db.in_transaction
+            if owns_transaction:
+                self._db.execute("BEGIN IMMEDIATE")
             try:
                 # Refuse to append onto a journal whose existing records are
                 # malformed, tampered, or non-contiguous. This check runs under
@@ -271,9 +275,10 @@ class StateJournal:
                      commit.sequence, commit.principal_id, commit.principal_key_fingerprint,
                      digest, self.SCHEMA_VERSION),
                 )
-                self._db.execute("COMMIT")
+                if owns_transaction:
+                    self._db.execute("COMMIT")
             except BaseException:
-                if self._db.in_transaction:
+                if owns_transaction and self._db.in_transaction:
                     self._db.execute("ROLLBACK")
                 raise
 
