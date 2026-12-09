@@ -1654,3 +1654,37 @@ All six CI workflows, when green, establish only the tested repository state. Th
 
 ### Remaining W06 boundary
 - A digest echo prevents accidental/stale cross-input verdict reuse but does not authenticate the verifier or make it independent. Production deployment still needs a separately governed verifier identity, isolation, provenance and calibration/holdout evidence.
+
+
+
+## 56. Post-commit memory reconciliation — W03 (2026-12-09)
+
+### Implemented
+- Added `StateStore.list_commits()`, returning a sequence-ordered defensive snapshot of committed state records.
+- Added `NORYXRuntime.reconcile_committed_memory()`. It reconstructs the two deterministic memory records from each committed `final_answer`, checks existing records for exact equality, and atomically publishes only missing records through `put_many`.
+- A conflicting existing record is rejected rather than silently overwritten.
+- Added a restart regression test with separate encrypted SQLite StateJournal and memory databases. The test begins with one of two expected memory records, restarts the runtime, repairs the missing record, and confirms a second reconciliation is idempotent.
+- Source commits: StateStore snapshot `ab7110d76744e5bab024c45daf8ec34b347fec2f`; runtime reconciliation `d79b1415311c4a427b4082cf4656824947c09242`; regression test `96c8e70e7643cc5bf886f03e01e4555c96f0a5cd`.
+
+### Boundaries
+- This is an explicit recovery operation; it is not automatically invoked at runtime startup.
+- StateJournal remains authoritative. StateJournal and the memory database are still separate transactions; no cross-database ACID commit is claimed.
+- Reconciliation does not yet provide a cross-process compare-and-set protocol for concurrent repairers. The exact-record check is a fail-closed consistency check, not a distributed lock.
+- Recovery requires the committed state to retain its final answer. The method rejects commits whose final answer is unavailable rather than fabricating memory.
+- A successful repair does not prove provider settlement, independent semantic verification, distributed fencing, OS-level egress enforcement or external key custody.
+
+### Verification
+- Exact source/test HEAD: `96c8e70e7643cc5bf886f03e01e4555c96f0a5cd`.
+- NORYX7 Tests: **1,501 passed, 34 subtests passed**.
+- Core Verification: **1,501 passed, 34 subtests passed**.
+- JARVIS Polyglot, Runner Smoke and Source Secrecy: success.
+- Foundation Verification: Python compilation and complete pytest suite succeeded; Android Browser verification was still running when this record was written. No six-workflow green claim is made for this HEAD until the Android step completes.
+- The documentation update that follows records this exact source/test checkpoint and does not change code.
+
+### Next coordinated gates
+1. W03/W05: close durable cross-store recovery and provider-operation reconciliation without treating receipt digests as provider signatures.
+2. W01/W02/W04: retain separate user, service and worker identities; complete canonical execution-envelope enforcement and distributed recovery fencing.
+3. W06/W07/W10: establish independently governed verifier provenance, holdout evidence and externally verifiable specialist qualification.
+4. W08/W09: move beyond application-level egress leases and local key providers to OS/network enforcement and external KMS/HSM custody.
+5. W11/W12: establish membership-safe distributed consensus and independently reconciled financial settlement/double-entry finality.
+
