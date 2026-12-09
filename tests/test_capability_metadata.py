@@ -197,3 +197,18 @@ def test_strict_tool_executor_rejects_unknown_effect_class_before_handler_dispat
     assert called == []
 
 
+
+
+def test_frontier_capabilities_declare_effect_classes_explicitly():
+    from core.frontier_capabilities import install_frontier_capabilities
+
+    class Executor:
+        def __init__(self):
+            self.capabilities = CapabilityRegistry()
+
+    executor = Executor()
+    install_frontier_capabilities(executor)
+    assert executor.capabilities.metadata("web_research").effect_class == "pure"
+    assert executor.capabilities.metadata("chess_analyze").effect_class == "pure"
+    for name in ("payments", "flights", "insurance"):
+        assert executor.capabilities.metadata(name).effect_class == "idempotent"
