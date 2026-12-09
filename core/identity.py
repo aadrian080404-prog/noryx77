@@ -36,10 +36,15 @@ class AgentIdentity:
     version: int = IDENTITY_VERSION
 
     def is_well_formed(self) -> bool:
+        if type(self.agent_id) is not str:
+            return False
+        try:
+            encoded_agent_id = self.agent_id.encode("utf-8")
+        except UnicodeEncodeError:
+            return False
         return (
-            type(self.agent_id) is str
-            and bool(self.agent_id.strip())
-            and len(self.agent_id.encode("utf-8")) <= MAX_ID_SIZE
+            bool(self.agent_id.strip())
+            and len(encoded_agent_id) <= MAX_ID_SIZE
             and type(self.public_key) is bytes
             and len(self.public_key) == PUBLIC_KEY_SIZE
             and type(self.version) is int
@@ -130,7 +135,11 @@ class AgentIdentityAuthority:
     def generate(agent_id: str) -> tuple[AgentIdentity, Ed25519PrivateKey]:
         if type(agent_id) is not str or not agent_id.strip():
             raise ValueError("invalid_agent_id")
-        if len(agent_id.encode("utf-8")) > MAX_ID_SIZE:
+        try:
+            encoded_agent_id = agent_id.encode("utf-8")
+        except UnicodeEncodeError:
+            raise ValueError("invalid_agent_id") from None
+        if len(encoded_agent_id) > MAX_ID_SIZE:
             raise ValueError("agent_id_size_exceeded")
         private_key = Ed25519PrivateKey.generate()
         public_key = private_key.public_key().public_bytes(
