@@ -428,3 +428,24 @@ def test_get_reads_qualification_and_audit_chain_in_one_snapshot(tmp_path):
     assert registry.get("agent-snapshot", "skill-snapshot", "1") == expected
     assert not registry._db.in_transaction
     registry.close()
+
+
+def test_run_if_unchanged_preserves_caller_owned_transaction(tmp_path):
+    registry = SkillQualificationRegistry(
+        sqlite_path=str(tmp_path / "qualification-caller-transaction.sqlite"),
+    )
+    qualify(registry, agent="agent-caller-tx", skill="skill-caller-tx")
+    snapshot = registry.get("agent-caller-tx", "skill-caller-tx", "1")
+    assert snapshot is not None
+
+    registry._db.execute("BEGIN")
+    try:
+        assert registry.run_if_unchanged(
+            (snapshot,), lambda: "nested-commit-checked",
+        ) == "nested-commit-checked"
+        assert registry._db.in_transaction
+    finally:
+        if registry._db.in_transaction:
+            registry._db.execute("ROLLBACK")
+    assert not registry._db.in_transaction
+    registry.close()
