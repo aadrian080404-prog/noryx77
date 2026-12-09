@@ -42,6 +42,34 @@ def make_chain(signer, count=2):
     return chain
 
 
+def test_attestation_digest_rejects_duck_typed_object_instead_of_promoting_it():
+    from types import SimpleNamespace
+
+    signer = Ed25519AttestationSigner.generate()
+    valid = signed_attestation(make_attestation(signer), signer)
+    fields = dataclasses.asdict(valid)
+    fields["verified"] = False
+    fields["detail"] = "unverified"
+    forged_legacy_shape = SimpleNamespace(**fields)
+
+    with pytest.raises(TypeError, match="attestation must be an Attestation"):
+        attestation_digest(forged_legacy_shape)
+
+
+def test_runtime_attestation_validation_rejects_derived_attestation_class():
+    signer = Ed25519AttestationSigner.generate()
+    valid = signed_attestation(make_attestation(signer), signer)
+
+    class DerivedAttestation(Attestation):
+        pass
+
+    derived = DerivedAttestation(**dataclasses.asdict(valid))
+    with pytest.raises(TypeError, match="attestation must be an Attestation"):
+        attestation_digest(derived)
+    with pytest.raises(TypeError, match="attestation must be an Attestation"):
+        verify_attestation(derived, signer)
+
+
 def test_signature_binds_complete_execution_identity_and_result_chain():
     signer = Ed25519AttestationSigner.generate()
     signed = signed_attestation(make_attestation(signer), signer)
