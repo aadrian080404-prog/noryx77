@@ -152,9 +152,11 @@ class Ed25519AttestationSigner:
         return self.private_key.sign(_message(attestation))
 
     def verify(self, attestation, signature):
-        if type(signature) is not bytes or len(signature) != 64:
+        if type(signature) is not bytes:
             return False
         _validate_attestation(attestation)
+        if len(signature) != 64:
+            return False
         try:
             self.private_key.public_key().verify(signature, _message(attestation))
         except Exception:
@@ -262,9 +264,11 @@ def signed_attestation(attestation, signer):
 def verify_attestation(attestation, signer):
     if type(attestation) is not Attestation:
         raise TypeError("attestation must be an Attestation")
-    if type(attestation.signature) is not bytes or len(attestation.signature) != 64:
+    if type(attestation.signature) is not bytes:
         return False
     _validate_attestation(attestation)
+    if len(attestation.signature) != 64:
+        return False
     if not callable(getattr(signer, "verify", None)):
         raise TypeError("signer must expose verify")
     return signer.verify(attestation, attestation.signature) is True
