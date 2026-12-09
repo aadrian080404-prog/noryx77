@@ -46,7 +46,7 @@ def _message(attestation: Attestation) -> bytes:
 
 
 def _valid_digest(value: str) -> bool:
-    if not isinstance(value, str) or len(value) != 64:
+    if type(value) is not str or len(value) != 64:
         return False
     try:
         int(value, 16)
@@ -56,7 +56,7 @@ def _valid_digest(value: str) -> bool:
 
 
 def _validate_attestation(attestation: Attestation) -> None:
-    if not isinstance(attestation, Attestation):
+    if type(attestation) is not Attestation:
         raise TypeError("attestation must be an Attestation")
     required_fields = (
         attestation.execution_id,
@@ -65,13 +65,13 @@ def _validate_attestation(attestation: Attestation) -> None:
         attestation.agent_id,
     )
     if any(
-        not isinstance(value, str)
+        type(value) is not str
         or not value
         or len(value.encode("utf-8")) > _MAX_FIELD_SIZE
         for value in required_fields
     ):
         raise ValueError("attestation identity fields are required and bounded")
-    if not isinstance(attestation.runtime_id, str) or len(attestation.runtime_id.encode("utf-8")) > _MAX_FIELD_SIZE:
+    if type(attestation.runtime_id) is not str or len(attestation.runtime_id.encode("utf-8")) > _MAX_FIELD_SIZE:
         raise ValueError("runtime_id must be bounded string")
     if not _valid_digest(attestation.agent_key_fingerprint):
         raise ValueError("attestation digest must be SHA-256 hex")
@@ -79,11 +79,11 @@ def _validate_attestation(attestation: Attestation) -> None:
         raise ValueError("previous attestation digest must be SHA-256 hex")
     if not _valid_digest(attestation.action_digest) or not _valid_digest(attestation.output_digest):
         raise ValueError("attestation digest must be 64-character SHA-256 hex")
-    if not isinstance(attestation.verified, bool) or not isinstance(attestation.detail, str):
+    if type(attestation.verified) is not bool or type(attestation.detail) is not str:
         raise ValueError("invalid attestation fields")
     if len(attestation.detail.encode("utf-8")) > _MAX_DETAIL_SIZE:
         raise ValueError("attestation detail size exceeded")
-    if not isinstance(attestation.provenance_digest, str) or not isinstance(attestation.provenance_seal, bytes):
+    if type(attestation.provenance_digest) is not str or type(attestation.provenance_seal) is not bytes:
         raise ValueError("invalid provenance binding")
     if bool(attestation.provenance_digest) != bool(attestation.provenance_seal):
         raise ValueError("provenance digest and seal must be supplied together")
@@ -95,31 +95,10 @@ def _validate_attestation(attestation: Attestation) -> None:
 
 
 def attestation_digest(attestation) -> str:
-    if not isinstance(attestation, Attestation):
-        try:
-            attestation = Attestation(
-                execution_id=attestation.execution_id,
-                principal_id=attestation.principal_id,
-                step_id=attestation.step_id,
-                agent_id=attestation.agent_id,
-                agent_key_fingerprint=attestation.agent_key_fingerprint,
-                action_digest=attestation.action_digest,
-                output_digest=attestation.output_digest,
-                verified=True,
-                detail="verified",
-                signature=attestation.signature,
-                previous_attestation_digest=attestation.previous_attestation_digest,
-                runtime_id=getattr(attestation, "runtime_id", ""),
-                provenance_digest=getattr(attestation, "provenance_digest", ""),
-                provenance_seal=getattr(attestation, "provenance_seal", b""),
-            )
-        except AttributeError as exc:
-            raise TypeError("attestation must be an Attestation") from exc
     _validate_attestation(attestation)
-    if not isinstance(attestation.signature, bytes) or len(attestation.signature) != 64:
+    if type(attestation.signature) is not bytes or len(attestation.signature) != 64:
         raise ValueError("attestation must carry a valid signature")
     return hashlib.sha256(_message(attestation) + attestation.signature).hexdigest()
-
 
 @dataclass(frozen=True)
 class Ed25519AttestationSigner:
