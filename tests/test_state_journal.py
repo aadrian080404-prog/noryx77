@@ -565,3 +565,23 @@ def test_state_journal_standalone_recovery_uses_one_read_transaction(tmp_path):
     assert journal.recover() == {}
     assert not journal._db.in_transaction
     journal.close()
+
+
+def test_point_read_preserves_caller_owned_transaction(tmp_path):
+    journal = StateJournal(str(tmp_path / "point-read-caller-transaction.sqlite"))
+    store = StateStore(journal=journal)
+    expected = store.commit(
+        make_state(), execution_id="caller-owned-exec", task_id="caller-owned-task",
+        verification_valid=True, verification_stage="runtime_result",
+        principal_id="caller-owned-principal", principal_key_fingerprint="c" * 64,
+    )
+
+    journal._db.execute("BEGIN")
+    try:
+        assert journal.get("caller-owned-exec") == expected
+        assert journal._db.in_transaction
+    finally:
+        if journal._db.in_transaction:
+            journal._db.execute("ROLLBACK")
+    assert not journal._db.in_transaction
+    journal.close()
