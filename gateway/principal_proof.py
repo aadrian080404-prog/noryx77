@@ -400,6 +400,11 @@ class PrincipalProofAuthority:
                 "statement BLOB NOT NULL)"
             )
 
+    @property
+    def durable(self) -> bool:
+        """True only when both challenge replay state and trust anchors persist."""
+        return self._db is not None and not self._closed and self._registry.durable
+
     def close(self) -> None:
         with self._lock:
             if self._db is not None and not self._closed:
