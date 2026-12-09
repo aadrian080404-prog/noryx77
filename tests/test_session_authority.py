@@ -170,7 +170,7 @@ def test_authenticated_session_rejects_untrusted_or_wrong_authority():
     with pytest.raises(SessionError, match="principal_proof_authority_required"):
         authority().issue_authenticated(
             object(), challenge_id="challenge-1", signature=b"x" * 64,
-            client_id="browser-1",
+            client_id="browser-1", request_body=b'{"client_id":"browser-1"}',
         )
 
 
@@ -182,7 +182,7 @@ def test_authenticated_session_rejects_client_label_substitution(monkeypatch):
         authority().issue_authenticated(
             proof, challenge_id=challenge.challenge_id,
             signature=private.sign(challenge.statement),
-            client_id="browser-substitute",
+            client_id="browser-substitute", request_body=b'{"client_id":"browser-1"}',
         )
     with pytest.raises(PermissionError, match="unknown_or_replayed"):
         proof.verify_and_consume(
@@ -228,6 +228,21 @@ def test_authenticated_session_rejects_invalid_signature(monkeypatch):
         authority().issue_authenticated(
             proof, challenge_id=challenge.challenge_id,
             signature=b"x" * 64, client_id="browser-1",
+            request_body=b'{"client_id":"browser-1"}',
+        )
+    proof.close()
+    registry.close()
+
+
+def test_authenticated_session_rejects_body_different_from_signed_digest(monkeypatch):
+    now = 2_000_000_000
+    monkeypatch.setattr("gateway.auth.time.time", lambda: now)
+    private, proof, challenge, registry = _proof_authority(monkeypatch, now=now)
+    with pytest.raises(SessionError, match="request_binding_mismatch"):
+        authority().issue_authenticated(
+            proof, challenge_id=challenge.challenge_id,
+            signature=private.sign(challenge.statement), client_id="browser-1",
+            request_body=b'{"client_id":"attacker"}',
         )
     proof.close()
     registry.close()
