@@ -43,6 +43,8 @@ class StateJournal:
     def __init__(self, path: str, *, max_commits: int = 10_000, cipher: AuthenticatedCipher | None = None, key_id: str | None = None, require_encryption: bool = False, key_lifecycle: KeyLifecycle | None = None) -> None:
         if type(path) is not str or not path.strip():
             raise ValueError("journal_path_required")
+        if path == ":memory:":
+            raise ValueError("journal_path_must_be_durable")
         try:
             if len(path.encode("utf-8")) > 4096:
                 raise ValueError("journal_path_invalid")
