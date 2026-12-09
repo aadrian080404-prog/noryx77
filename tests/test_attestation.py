@@ -213,3 +213,40 @@ def test_runtime_identity_default_clock_accepts_current_epoch_attestation():
     assert identity.is_bound()
     assert identity.runtime_id == "runtime-default-clock"
     identity.close()
+
+
+
+def test_runtime_identity_nonce_is_single_use_across_concurrent_instances(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    import threading
+
+    path = str(tmp_path / "runtime-attestation-concurrent.sqlite")
+    measurement = hashlib.sha256(b"concurrent-measurement").hexdigest()
+    attestation = Attestation(
+        "runtime-concurrent", measurement, 90, 110, "concurrent-single-use-nonce",
+    )
+    first = RuntimeIdentity(
+        verifier=AcceptingVerifier(), clock=lambda: 100, sqlite_path=path,
+    )
+    second = RuntimeIdentity(
+        verifier=AcceptingVerifier(), clock=lambda: 100, sqlite_path=path,
+    )
+    barrier = threading.Barrier(2)
+
+    def bind(identity):
+        barrier.wait(timeout=5)
+        try:
+            identity.bind(attestation)
+            return "accepted"
+        except PermissionError as exc:
+            assert str(exc) == "attestation_nonce_replayed"
+            return "rejected"
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(bind, (first, second)))
+        assert sorted(outcomes) == ["accepted", "rejected"]
+        assert sum(identity.is_bound() for identity in (first, second)) == 1
+    finally:
+        first.close()
+        second.close()
