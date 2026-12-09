@@ -1464,3 +1464,47 @@ A successful CI run verifies the tested repository state; it does not activate o
 - This is transaction composition on one SQLite connection only. It does **not** create atomicity across StateJournal, provider ledger, memory store, key lifecycle or external provider effects.
 - Verification: exact code/test commit `51f3ad60a6f7389432a94f0d40d78c9866c61c62` passed all six workflows after Foundation completed, including Android Browser verification. NORYX7 Tests and Core Verification each reported 1,418 passed and 34 subtests passed. The later documentation-only HEAD `5e57d4062b5e39d00c454d7dc7380d7a89ade34d` also has all six workflows successful. These counts describe the code/test commit, not a new untested source change.
 - W01/W02 remain blocked on authenticated principal/session integration and mandatory strict worker-envelope construction. User principal identity and worker `AgentIdentity` remain distinct types and must not be coerced.
+
+
+
+## 48. Principal-domain separation audit — W01/W02 (2026-12-09)
+
+### Exact-head verification
+- Inspected PR #213 at HEAD `33d68993da9d020831a9029711e55be34d4aaca3`.
+- All six workflows associated with this exact HEAD completed successfully: NORYX7 Tests, Core Verification, JARVIS Polyglot Verification, Runner Smoke, Source Secrecy and Foundation Verification.
+- PR #213 remains open, draft and unmerged. This audit does not modify `main` or `architecture-freeze-2026-09-06`.
+
+### W01 — two different identity authorities are still being conflated at the HYPERSYNTH boundary
+- `gateway/principal_proof.py` defines `AuthenticatedPrincipal(principal_id, key_id, key_version, challenge_id, audience, authenticated_at)` and Ed25519 proof verification. Its module contract still states that the proof primitives are not wired into gateway/session issuance.
+- `gateway/auth.py` issues an HMAC-authenticated session with the exact identity kind `untrusted_client_label`; the signed claims contain `client_id`, not an authenticated user principal.
+- `gateway/server.py` verifies that label-only session and forwards `client_id` to `RuntimeAdapter`. `gateway/runtime_adapter.py` forwards it only as `session_client_id`.
+- The HYPERSYNTH argument named `authenticated_principal` is currently validated as `core.identity.AgentIdentity`, and the registry named `principal_registry` is validated as `core.identity.IdentityRegistry`. This is the worker-agent trust registry, not the Ed25519 user-principal key registry.
+- In the strict-envelope construction, `WorkerExecutionEnvelope.principal_id` is populated from `authenticated_principal.agent_id`. That value is a worker agent identity, not the user principal ID emitted by `PrincipalProofAuthority`.
+- Consequently, the current strict path can verify a trusted worker identity, but it does not yet bind a cryptographically authenticated user principal to the session, task, action or audit chain. The names alone must not be interpreted as proof of that binding.
+
+### W02 — envelope construction exists, protected deployment activation remains absent
+- `Hypersynth` constructs a per-step `WorkerExecutionEnvelope` and complete runtime bindings only when `require_worker_envelope=True`.
+- The constructor default remains `False`; `core/operational_runtime.py` does not expose or enable a protected strict-envelope profile, and `gateway/runtime_adapter.py` does not pass an authenticated principal.
+- The worker adapter validates the envelope when supplied, but this does not make the envelope mandatory for the ordinary HYPERSYNTH path.
+- Do not simply pass `AuthenticatedPrincipal` into the current `AgentIdentity` parameter, cast it, or add its `principal_id` to an `IdentityRegistry` intended for worker identities. That would collapse two trust domains.
+
+### Required contract correction before activation
+1. Define separate typed values and registries: an authenticated user principal from the Ed25519 authority, and a worker `AgentIdentity` from the worker trust registry.
+2. Bind the authenticated principal to the session token only after successful challenge verification; preserve audience, HTTP method/target, request-body digest, client-label binding, expiry, one-time challenge consumption and current key revocation.
+3. Propagate the authenticated principal as a distinct runtime argument from the verified session. The browser's `client_id` remains an untrusted label and cannot fill this field.
+4. Extend the immutable execution envelope to bind both identities explicitly (user principal ID/key version and worker agent ID), with independent registry revalidation before dispatch and at result admission.
+5. Enable mandatory envelope enforcement only in an explicitly configured protected operational profile. Missing proof, missing registry, stale key/qualification, mismatched task or incomplete bindings must reject before any side effect. Keep a separately declared compatibility profile if legacy execution must remain available; do not silently downgrade.
+6. Add gateway-to-runtime E2E tests for valid proof, wrong audience, wrong method/target/body, replayed challenge, revoked key, label substitution, worker identity substitution, missing envelope and attempted strict-mode downgrade.
+
+### Concurrent W03–W12 gates retained
+- W03: StateJournal caller-owned transaction composition is verified on the prior code/test commit; cross-store atomicity remains unproven.
+- W04: canonical HYPERSYNTH assignment execution remains sequential; do not enable parallel dispatch until recovery fencing and effect independence are enforced by the canonical adapter.
+- W05/W12: durable provider ledger and stable operation identity exist, but universal provider entrypoint wiring, provider status reconciliation, signed receipts and settlement finality remain open.
+- W06: structural and identity checks do not constitute independent semantic proof; preserve `completed_uncommitted` where the calibrated independent verifier is absent.
+- W07: FINCH integrity and local calibration primitives do not establish independently sourced holdout data or production calibration.
+- W08: application-level egress policy is not OS firewall, DNS/IP pinning, redirect/socket enforcement or physical radio control.
+- W09: key metadata/audit lifecycle is not external KMS/HSM custody, key recovery or independently anchored audit.
+- W10: qualification gating is not a signed, externally verifiable reviewer-attestation system.
+- W11: fixed-epoch quorum evaluation and durable vote evidence are not distributed consensus or membership reconfiguration.
+
+The six green workflows establish the tested repository state only. They do not close these authority, deployment-configuration or external-system gates.
