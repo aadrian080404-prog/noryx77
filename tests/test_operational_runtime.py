@@ -198,5 +198,8 @@ def test_operational_runtime_exposes_explicit_protected_worker_profile(tmp_path)
     )
     assert runtime.hypersynth.require_worker_envelope is True
     assert runtime.hypersynth.kernel.require_worker_envelope is True
+    assert runtime.runtime_principal_registry is not runtime.identity_registry
+    assert runtime.hypersynth.principal_registry is runtime.runtime_principal_registry
+    assert runtime.runtime_principal_registry.is_trusted(runtime.runtime_principal_identity)
     runtime.close()
     qualifications.close()
