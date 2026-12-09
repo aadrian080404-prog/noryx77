@@ -79,7 +79,11 @@ def _validate_attestation(attestation: Attestation) -> None:
         raise ValueError("previous attestation digest must be SHA-256 hex")
     if not _valid_digest(attestation.action_digest) or not _valid_digest(attestation.output_digest):
         raise ValueError("attestation digest must be 64-character SHA-256 hex")
-    if type(attestation.verified) is not bool or type(attestation.detail) is not str:
+    if (
+        type(attestation.verified) is not bool
+        or type(attestation.detail) is not str
+        or type(attestation.signature) is not bytes
+    ):
         raise ValueError("invalid attestation fields")
     if len(attestation.detail.encode("utf-8")) > _MAX_DETAIL_SIZE:
         raise ValueError("attestation detail size exceeded")
@@ -149,7 +153,7 @@ class Ed25519AttestationSigner:
 
     def verify(self, attestation, signature):
         _validate_attestation(attestation)
-        if not isinstance(signature, bytes) or len(signature) != 64:
+        if type(signature) is not bytes or len(signature) != 64:
             return False
         try:
             self.private_key.public_key().verify(signature, _message(attestation))
@@ -170,7 +174,7 @@ class Ed25519AttestationVerifier:
     @classmethod
     def from_public_key_bytes(cls, public_key):
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-        if not isinstance(public_key, bytes) or len(public_key) != 32:
+        if type(public_key) is not bytes or len(public_key) != 32:
             raise ValueError("public_key must be 32 bytes")
         return cls(Ed25519PublicKey.from_public_bytes(public_key))
 
@@ -250,13 +254,15 @@ def signed_attestation(attestation, signer):
     if not callable(getattr(signer, "sign", None)):
         raise TypeError("signer must expose sign")
     signature = signer.sign(attestation)
-    if not isinstance(signature, bytes) or len(signature) != 64:
+    if type(signature) is not bytes or len(signature) != 64:
         raise ValueError("signer returned an invalid Ed25519 signature")
     return replace(attestation, signature=signature)
 
 
 def verify_attestation(attestation, signer):
     _validate_attestation(attestation)
+    if type(attestation.signature) is not bytes or len(attestation.signature) != 64:
+        return False
     if not callable(getattr(signer, "verify", None)):
         raise TypeError("signer must expose verify")
     return signer.verify(attestation, attestation.signature) is True
