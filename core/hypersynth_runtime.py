@@ -59,7 +59,10 @@ class HypersynthRuntime:
         )
         self.frontier_capabilities = install_frontier_capabilities(self.tool_executor)
         self.collaboration = AgentCollaboration(self.verifier)
-        self.tool_executor.capabilities.register("agent_collaboration", self._execute_agent_collaboration, risk_class="normal")
+        self.tool_executor.capabilities.register(
+            "agent_collaboration", self._execute_agent_collaboration,
+            risk_class="normal", effect_class="pure",
+        )
         self.memory = memory or MemoryStore(max_items=self.limits.max_memory_items)
         self.kernel = Hypersynth(
             self.verifier, self.router, planner=planner, action_gate=self.action_gate,
