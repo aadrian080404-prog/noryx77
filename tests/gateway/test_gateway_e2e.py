@@ -371,3 +371,37 @@ def test_gateway_binds_authenticated_session_to_exact_raw_body_bytes(tmp_path):
         server.shutdown()
         server.server_close()
         authority.close()
+
+
+def test_revoked_principal_session_is_rejected_before_runtime_dispatch(tmp_path):
+    import hashlib
+
+    from gateway.auth import SessionError
+
+    gateway, private, authority = _proof_gateway(tmp_path)
+    body = b'{"client_id":"revocation-test"}'
+    challenge = authority.issue_challenge(
+        key_id="browser-key-1",
+        key_version=1,
+        method="POST",
+        target="/v1/session",
+        body=body,
+        session_client_id="revocation-test",
+    )
+    token = gateway.create_authenticated_session(
+        challenge_id=challenge.challenge_id,
+        signature=private.sign(challenge.statement),
+        client_id="revocation-test",
+        request_body=body,
+    )["session_token"]
+
+    authority._registry.revoke("browser-key-1", 1)
+
+    try:
+        gateway.execute(session_token=token, text="must not dispatch")
+    except SessionError as exc:
+        assert str(exc) == "authenticated_principal_revoked"
+    else:
+        raise AssertionError("revoked principal session was accepted")
+    assert gateway.runtime.runtime.session_client_ids == []
+    authority.close()
