@@ -1571,3 +1571,15 @@ All six CI workflows, when green, establish only the tested repository state. Th
 - On that exact HEAD, NORYX7 Tests and Core Verification each completed with **1,438 passed and 34 subtests passed**. JARVIS Python/Rust/Go, Runner Smoke and Source Secrecy succeeded.
 - Foundation Verification was cancelled by the runner before Android Browser verification. Its job was explicitly re-requested for the same code/test HEAD; until that rerun completes successfully, this checkpoint is not a six-workflow green state.
 - The following documentation-only checkpoint records this result; it does not change the tested source code.
+
+
+## 52. Full Foundation rerun completed — exact HEAD 8362015 (2026-12-09)
+
+- The Foundation Verification rerun for exact code/test HEAD `836201524b0d4bb81a1ed6336d1647e266ff57c7` completed successfully, including **Verify NORYX Browser**.
+- NORYX7 Tests: **1,438 passed, 34 subtests passed**.
+- Core Verification: **1,438 passed, 34 subtests passed**.
+- JARVIS Polyglot Verification: success.
+- Runner Smoke: success.
+- Source Secrecy: success.
+- Foundation Verification: success; Python compilation, full pytest suite and Android Browser verification all completed.
+- This is a six-workflow green checkpoint on the exact code/test HEAD `8362015`. The documentation-only commit that follows records this result and is not itself a code/test rerun.
