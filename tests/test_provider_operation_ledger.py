@@ -660,3 +660,56 @@ def test_provider_ledger_transition_rolls_back_record_and_event_on_append_failur
     ).fetchall() == before_events
     assert ledger.get("rollback-transition").status == before_record[0]
     ledger.close()
+
+
+def test_provider_ledger_serializes_competing_dispatches_across_connections(tmp_path):
+    import threading
+
+    path = str(tmp_path / "cross-connection-dispatch.sqlite")
+    first = ProviderOperationLedger(path)
+    second = ProviderOperationLedger(path)
+    first.prepare(
+        "cross-connection-op", principal_id="principal", capability="payment",
+        logical_target="merchant:cross-connection", payload={"amount": 11},
+    )
+
+    barrier = threading.Barrier(2, timeout=5)
+    successes = []
+    failures = []
+    lock = threading.Lock()
+
+    def dispatch(ledger, provider):
+        try:
+            barrier.wait()
+            result = ledger.begin_attempt("cross-connection-op", provider)
+            with lock:
+                successes.append(result)
+        except Exception as exc:
+            with lock:
+                failures.append(exc)
+
+    threads = [
+        threading.Thread(target=dispatch, args=(first, "provider-a")),
+        threading.Thread(target=dispatch, args=(second, "provider-b")),
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=8)
+
+    assert not any(thread.is_alive() for thread in threads)
+    assert len(successes) == 1
+    assert len(failures) == 1
+    assert isinstance(failures[0], RuntimeError)
+    assert str(failures[0]) == "provider_operation_state_conflict"
+
+    current = first.get("cross-connection-op")
+    assert current is not None
+    assert current.status == "dispatched"
+    assert current.attempt_count == 1
+    assert current.provider in {"provider-a", "provider-b"}
+    assert [event["status"] for event in first.history("cross-connection-op")] == [
+        "prepared", "dispatched"
+    ]
+    first.close()
+    second.close()
