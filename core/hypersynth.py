@@ -431,6 +431,10 @@ class Hypersynth:
                             authenticated_user_principal.session_client_id
                             if authenticated_user_principal is not None else None
                         ),
+                        user_request_body_sha256=(
+                            authenticated_user_principal.body_sha256
+                            if authenticated_user_principal is not None else None
+                        ),
                     )
                     envelope_bindings = {
                         "principal_id": authenticated_principal.agent_id,
