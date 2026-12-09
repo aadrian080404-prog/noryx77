@@ -73,11 +73,20 @@ class StateStore:
 
     @staticmethod
     def _valid_id(value: str, max_bytes: int) -> bool:
-        return isinstance(value, str) and bool(value.strip()) and len(value.encode("utf-8")) <= max_bytes
+        if type(value) is not str:
+            return False
+        try:
+            encoded = value.encode("utf-8")
+        except UnicodeEncodeError:
+            return False
+        return bool(value.strip()) and len(encoded) <= max_bytes
 
     @classmethod
     def _valid_digest(cls, value: str) -> bool:
-        return isinstance(value, str) and len(value) == cls.MAX_DIGEST_LENGTH and all(char in "0123456789abcdef" for char in value)
+        return (
+            type(value) is str and len(value) == cls.MAX_DIGEST_LENGTH
+            and all(char in "0123456789abcdef" for char in value)
+        )
 
     @classmethod
     def _valid_fingerprint(cls, value: str) -> bool:
@@ -86,7 +95,7 @@ class StateStore:
     def commit(self, state: NORYXState, *, execution_id: str, task_id: str,
                verification_valid: bool, verification_stage: str,
                principal_id: str, principal_key_fingerprint: str | None = None) -> StateCommit:
-        if not isinstance(state, NORYXState):
+        if type(state) is not NORYXState:
             raise TypeError("state_required")
         if not self._valid_id(execution_id, self.MAX_EXECUTION_ID_BYTES):
             raise ValueError("invalid_execution_id")
@@ -94,16 +103,20 @@ class StateStore:
             raise ValueError("invalid_task_id")
         if verification_valid is not True:
             raise PermissionError("verified_commit_required")
-        if not isinstance(verification_stage, str) or verification_stage.strip() != "runtime_result":
+        if type(verification_stage) is not str or verification_stage.strip() != "runtime_result":
             raise PermissionError("runtime_verification_required")
         if not self._valid_digest(state.input_digest):
             raise ValueError("invalid_input_digest")
         if state.user_input:
             raise PermissionError("raw_user_input_must_not_be_committed")
-        if not isinstance(state.confidence, (int, float)) or isinstance(state.confidence, bool):
+        if type(state.confidence) not in (int, float):
             raise ValueError("invalid_confidence")
-        if not isfinite(float(state.confidence)) or not 0.0 <= float(state.confidence) <= 1.0:
-            raise ValueError("invalid_confidence")
+        try:
+            confidence = float(state.confidence)
+            if not isfinite(confidence) or not 0.0 <= confidence <= 1.0:
+                raise ValueError("invalid_confidence")
+        except (OverflowError, TypeError, ValueError):
+            raise ValueError("invalid_confidence") from None
         if not isinstance(state.verification_results, list):
             raise ValueError("invalid_verification_results")
         if not self._valid_id(principal_id, self.MAX_PRINCIPAL_ID_BYTES):
