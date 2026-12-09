@@ -336,3 +336,18 @@ def test_key_lifecycle_rejects_oversized_database_path():
         KeyLifecycle(sqlite_path="x" * 4097)
 
 
+
+
+def test_require_active_validates_audit_and_current_key_in_one_snapshot(tmp_path):
+    lifecycle = KeyLifecycle(sqlite_path=str(tmp_path / "key-read-snapshot.sqlite"))
+    expected = lifecycle.register("snapshot-key")
+    original = lifecycle._db_current
+
+    def assert_snapshot(key_id):
+        assert lifecycle._db.in_transaction
+        return original(key_id)
+
+    lifecycle._db_current = assert_snapshot
+    assert lifecycle.require_active("snapshot-key") == expected
+    assert not lifecycle._db.in_transaction
+    lifecycle.close()
