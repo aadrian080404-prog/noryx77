@@ -1583,3 +1583,39 @@ All six CI workflows, when green, establish only the tested repository state. Th
 - Source Secrecy: success.
 - Foundation Verification: success; Python compilation, full pytest suite and Android Browser verification all completed.
 - This is a six-workflow green checkpoint on the exact code/test HEAD `8362015`. The documentation-only commit that follows records this result and is not itself a code/test rerun.
+
+
+## 53. Dual user/runtime/worker identity propagation and concurrent FINCH graph — W01/W02/W07 (2026-12-09)
+
+### W01 — Typed end-user principal
+- Added `core.contracts.AuthenticatedUserPrincipal`, an immutable typed projection of the verified session claims: user principal ID, key ID/version, challenge ID, audience, session client label, request method/target, signed request-body digest and proof validity interval.
+- The type explicitly is not a signature, credential or authority token. The gateway still verifies the Ed25519 challenge, HMAC session and live key status.
+- `NoryxGateway.execute()` constructs this object only from the verified session claims and dispatches it separately from the client label.
+- `RuntimeAdapter`, `NORYXRuntime.run_hypersynth()`, `HypersynthRuntime.run()` and `Hypersynth.run()` now carry the typed user principal through the canonical path.
+- Invalid claim types, malformed Unicode, wrong audience/method/target, invalid digest and client-label substitution are rejected.
+
+### W02 — Three distinct identities in the strict execution envelope
+- `principal_id` is the trusted runtime/service principal; `agent_id` is the worker identity; `user_*` fields bind the authenticated end-user. The three roles are deliberately separate.
+- The envelope now binds user principal ID, key ID/version, challenge ID, session client ID and the exact signed session request-body SHA-256 digest.
+- `validate_complete_runtime_bindings()` compares the immutable envelope with the typed user principal. Missing binding, user substitution or request-body digest substitution fails closed.
+- The gateway's durable active-principal lease serializes key revocation against the complete protected dispatch. The immutable user binding is revalidated by the worker adapter at dispatch and result admission while that gateway lease remains held.
+- The protected operational profile is now an explicit `require_worker_envelope=True` configuration. It requires a qualification registry and creates a separate runtime/service-principal registry; it does not reuse the worker identity registry. Missing authenticated user principal on a protected browser request is rejected.
+- The compatibility profile remains available when the protected profile is not enabled. It must not be described as having mandatory envelope enforcement.
+
+### W07 — FINCH/EventGraph concurrency
+- Added a re-entrant lock around EventGraph duplicate/capacity checks and publication, plus snapshots and observation reads.
+- Concurrent producers can no longer pass the duplicate-ID check simultaneously or expose partially interleaved snapshots.
+- Added a two-thread regression test proving exactly one duplicate observation is accepted and no partial edge state is published.
+
+### Verification
+- Exact source/test checkpoint: `08f4fd25be5962d0e2188b40f5e6a2592b33f887`.
+- NORYX7 Tests: **1,455 passed, 34 subtests passed**.
+- Core Verification: **1,455 passed, 34 subtests passed**.
+- JARVIS Polyglot, Runner Smoke and Source Secrecy: success.
+- Foundation Verification: pending at the time of this checkpoint; Android Browser verification is not claimed green for this exact SHA.
+- The following documentation-only commit records this checkpoint; it does not alter source or test code.
+
+### Remaining boundaries
+- The protected profile is opt-in; deployment configuration must actually enable it and provide durable proof, qualification, provider and recovery authorities.
+- The user-principal object is a typed projection trusted only when it originates from the gateway path. It is not independently cryptographically verified by arbitrary in-process callers.
+- W03 cross-store atomic commit, W04 distributed fencing, W05 provider reconciliation, W06 production-grade independent semantic verification, W07 independent holdout calibration, W08 OS/socket egress enforcement, W09 external KMS/HSM, W10 independent attestations, W11 distributed consensus/membership and W12 financial finality remain separate closure gates.
