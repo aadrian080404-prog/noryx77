@@ -180,7 +180,7 @@ class Ed25519AttestationVerifier:
 
     def verify(self, attestation, signature):
         _validate_attestation(attestation)
-        if not isinstance(signature, bytes) or len(signature) != 64:
+        if type(signature) is not bytes or len(signature) != 64:
             return False
         try:
             self.public_key.verify(signature, _message(attestation))
