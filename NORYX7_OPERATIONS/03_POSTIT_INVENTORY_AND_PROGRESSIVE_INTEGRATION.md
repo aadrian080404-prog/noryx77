@@ -1454,3 +1454,13 @@ A successful CI run verifies the tested repository state; it does not activate o
 - Exact code/test commits in this cycle: W03 1f871e5 / 2cb1ec4 / e51ba08; W04 1f871e5 / 2cb1ec4 / e51ba08; W09 ca6e141 / 2d11c48 / 713af31 / f69ac7c; W10 4797c95 / f6c8476.
 - CI must be checked against the exact current branch HEAD before treating this cycle as verified. Earlier successful workflows on preceding commits do not transfer to these changes.
 - W01/W02 remain the principal integration blocker: the gateway still issues label-only sessions, and strict WorkerExecutionEnvelope enforcement remains opt-in in the HYPERSYNTH path. Do not treat either as closed.
+
+
+### Transaction composition checkpoint — W03 (2026-12-09)
+- `StateJournal.append()` now detects whether its SQLite connection already belongs to a caller-owned transaction.
+- When no transaction exists, append retains its own `BEGIN IMMEDIATE` / commit / rollback boundary, preserving the existing standalone durability contract.
+- When a caller transaction already exists, append participates in it and does not commit or roll back the caller's transaction. The full journal recovery check, duplicate execution check, sequence check and insert remain inside that same transaction.
+- Added a regression test that appends inside an outer transaction, reads the appended record in that transaction, then rolls back and verifies the record is absent.
+- This is transaction composition on one SQLite connection only. It does **not** create atomicity across StateJournal, provider ledger, memory store, key lifecycle or external provider effects.
+- Verification status for this new code/test commit: pending CI; prior passing test counts do not apply to the new HEAD.
+- W01/W02 remain blocked on authenticated principal/session integration and mandatory strict worker-envelope construction. User principal identity and worker `AgentIdentity` remain distinct types and must not be coerced.
