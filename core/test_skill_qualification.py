@@ -412,3 +412,21 @@ def test_skill_qualification_audit_rejects_revision_gap_with_rehashed_event(tmp_
 def test_skill_qualification_registry_rejects_malformed_or_oversized_paths(path, message):
     with pytest.raises(ValueError, match=message):
         SkillQualificationRegistry(sqlite_path=path)
+
+
+def test_get_reads_qualification_and_audit_chain_in_one_snapshot(tmp_path):
+    registry = SkillQualificationRegistry(sqlite_path=str(tmp_path / "qualification-read-snapshot.sqlite"))
+    expected = registry.qualify(
+        agent_id="agent-snapshot", skill_name="skill-snapshot", version="1",
+        evidence_digest="a" * 64, actor_id="reviewer-snapshot",
+    )
+    original = registry._record_from_row
+
+    def assert_snapshot(row):
+        assert registry._db.in_transaction
+        return original(row)
+
+    registry._record_from_row = assert_snapshot
+    assert registry.get("agent-snapshot", "skill-snapshot", "1") == expected
+    assert not registry._db.in_transaction
+    registry.close()
