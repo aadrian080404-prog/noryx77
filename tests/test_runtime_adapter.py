@@ -2,7 +2,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from core.contracts import VerificationResult
+from core.contracts import AuthenticatedUserPrincipal, VerificationResult
 from gateway.runtime_adapter import RuntimeAdapter
 
 
@@ -11,13 +11,15 @@ class FakeRuntime:
         self.transform = transform
         self.last_task = None
         self.last_session_client_id = None
+        self.last_user_principal = None
 
     def heartbeat_agents(self):
         return ()
 
-    def run_hypersynth(self, task, *, session_client_id=None):
+    def run_hypersynth(self, task, *, session_client_id=None, authenticated_user_principal=None):
         self.last_task = task
         self.last_session_client_id = session_client_id
+        self.last_user_principal = authenticated_user_principal
         result = {
             "status": "completed",
             "task_id": task.task_id,
@@ -119,3 +121,36 @@ def test_browser_adapter_rejects_malformed_unicode_identity_fields(client_id, te
     else:
         with pytest.raises(ValueError, match=reason):
             adapter.execute(client_id=client_id, text=text, execution_id=execution_id)
+
+
+def test_browser_adapter_propagates_distinct_verified_user_principal():
+    runtime = FakeRuntime()
+    adapter = RuntimeAdapter(runtime)
+    principal = AuthenticatedUserPrincipal(
+        "user:alice", "device-key-1", 1, "challenge-1",
+        "noryx7-gateway", "browser-1", "POST", "/v1/session",
+        "a" * 64, 100, 200,
+    )
+    result = adapter.execute(
+        client_id="browser-1", text="hello", execution_id="exec-user-1",
+        user_principal=principal,
+    )
+    assert result["status"] == "completed"
+    assert runtime.last_user_principal is principal
+    assert runtime.last_session_client_id == "browser-1"
+
+
+def test_browser_adapter_rejects_user_principal_client_label_substitution():
+    runtime = FakeRuntime()
+    adapter = RuntimeAdapter(runtime)
+    principal = AuthenticatedUserPrincipal(
+        "user:alice", "device-key-1", 1, "challenge-1",
+        "noryx7-gateway", "browser-A", "POST", "/v1/session",
+        "a" * 64, 100, 200,
+    )
+    with pytest.raises(PermissionError, match="authenticated_user_principal_binding_invalid"):
+        adapter.execute(
+            client_id="browser-B", text="hello", execution_id="exec-user-2",
+            user_principal=principal,
+        )
+    assert runtime.last_task is None
