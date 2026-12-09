@@ -70,9 +70,10 @@ class RuntimeEncryptedMemoryTests(unittest.TestCase):
 
         runtime = NORYXRuntime(independent_verifier=independent_verifier)
         class CommitAwareMemory(MemoryStore):
-            def put(inner_self, item):
-                assert runtime.state.get(item.execution_id) is not None
-                return super(CommitAwareMemory, inner_self).put(item)
+            def put_many(inner_self, items):
+                assert items
+                assert all(runtime.state.get(item.execution_id) is not None for item in items)
+                return super(CommitAwareMemory, inner_self).put_many(items)
 
         memory = CommitAwareMemory()
         runtime.memory = memory
@@ -164,9 +165,10 @@ class RuntimeEncryptedMemoryTests(unittest.TestCase):
         runtime = NORYXRuntime()
 
         class CommitAwareMemory(MemoryStore):
-            def put(inner_self, item):
-                assert runtime.state.get(item.execution_id) is not None
-                return super(CommitAwareMemory, inner_self).put(item)
+            def put_many(inner_self, items):
+                assert items
+                assert all(runtime.state.get(item.execution_id) is not None for item in items)
+                return super(CommitAwareMemory, inner_self).put_many(items)
 
         memory = CommitAwareMemory()
         runtime.memory = memory
