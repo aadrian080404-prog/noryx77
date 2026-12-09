@@ -116,6 +116,10 @@ class StateStore:
         if value is None or type(value) is bool:
             return account(1)
         if type(value) is str:
+            # UTF-8 byte length cannot be smaller than code-point count; reject
+            # oversized strings before allocating an encoded copy.
+            if len(value) > cls.MAX_STATE_PAYLOAD_BYTES - budget[1]:
+                return False
             try:
                 encoded_length = len(value.encode("utf-8"))
             except UnicodeEncodeError:
@@ -149,6 +153,8 @@ class StateStore:
                 )
             for key, item in value.items():
                 if type(key) is not str:
+                    return False
+                if len(key) > cls.MAX_STATE_PAYLOAD_BYTES - budget[1]:
                     return False
                 try:
                     key_length = len(key.encode("utf-8"))
