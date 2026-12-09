@@ -424,16 +424,24 @@ class KeyLifecycle:
             raise ValueError("invalid_key_version")
         with self._lock:
             self._ensure_open()
-            if self._db is not None:
-                self._validate_audit_chain()
             if self._db is None:
                 record = self._history.get((key_id, version))
             else:
-                row = self._db.execute(
-                    "SELECT key_id, version, state FROM key_lifecycle_records "
-                    "WHERE key_id=? AND version=?", (key_id, version),
-                ).fetchone()
-                record = self._record_from_row(row) if row is not None else None
+                # Audit evidence and the requested version must be read from
+                # the same SQLite snapshot, even during concurrent rotation.
+                self._db.execute("BEGIN")
+                try:
+                    self._validate_audit_chain()
+                    row = self._db.execute(
+                        "SELECT key_id, version, state FROM key_lifecycle_records "
+                        "WHERE key_id=? AND version=?", (key_id, version),
+                    ).fetchone()
+                    record = self._record_from_row(row) if row is not None else None
+                    self._db.execute("COMMIT")
+                except BaseException:
+                    if self._db.in_transaction:
+                        self._db.execute("ROLLBACK")
+                    raise
             if record is None:
                 raise KeyError("unknown_key_version")
             self._history[(key_id, version)] = record
