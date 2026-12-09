@@ -1398,6 +1398,7 @@ def test_worker_envelope_requires_complete_user_identity_and_revalidates_it():
         user_key_version=user.key_version,
         user_challenge_id=user.challenge_id,
         user_session_client_id=user.session_client_id,
+        user_request_body_sha256=user.body_sha256,
     )
     common = dict(
         principal_id="principal-1",
