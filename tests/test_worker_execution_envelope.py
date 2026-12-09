@@ -1425,6 +1425,15 @@ def test_worker_envelope_requires_complete_user_identity_and_revalidates_it():
         item.validate_complete_runtime_bindings(
             task, action, user_principal_binding=substituted, **common,
         )
+    body_substituted = AuthenticatedUserPrincipal(
+        "user:alice", "device-key-1", 1, "challenge-1",
+        "noryx7-gateway", "browser-1", "POST", "/v1/session",
+        "b" * 64, 100, 200,
+    )
+    with pytest.raises(ValueError, match="worker_user_principal_binding_mismatch"):
+        item.validate_complete_runtime_bindings(
+            task, action, user_principal_binding=body_substituted, **common,
+        )
     item.validate_complete_runtime_bindings(
         task, action, user_principal_binding=user, **common,
     )
