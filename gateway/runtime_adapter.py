@@ -19,6 +19,16 @@ class RuntimeAdapter:
     def __init__(self, runtime: OperationalNORYXRuntime | None = None):
         self.runtime = runtime or OperationalNORYXRuntime()
 
+    @property
+    def protected_profile_enabled(self) -> bool:
+        """Report whether the concrete runtime requires complete worker envelopes."""
+        explicit = getattr(self.runtime, "protected_profile_enabled", None)
+        if type(explicit) is bool:
+            return explicit
+        hypersynth = getattr(self.runtime, "hypersynth", None)
+        kernel = getattr(hypersynth, "kernel", None)
+        return getattr(kernel, "require_worker_envelope", False) is True
+
     def execute(
         self,
         *,
