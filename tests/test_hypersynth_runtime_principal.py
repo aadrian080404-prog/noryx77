@@ -46,3 +46,60 @@ def test_runtime_rejects_malformed_authenticated_principal_before_kernel():
     assert result["phase"] == "identity"
     assert result["verification"].reason == "authenticated_principal_invalid"
     assert calls == []
+
+
+def test_runtime_forwards_distinct_authenticated_user_principal_to_kernel():
+    from core.contracts import AuthenticatedUserPrincipal
+
+    runtime = HypersynthRuntime()
+    user = AuthenticatedUserPrincipal(
+        "user:alice", "device-key-1", 1, "challenge-1",
+        "noryx7-gateway", "browser-1", "POST", "/v1/session",
+        "a" * 64, 100, 200,
+    )
+    seen = {}
+
+    def kernel_run(task, **kwargs):
+        seen.update(kwargs)
+        return {
+            "status": "rejected",
+            "verification": VerificationResult(False, "test", "stop_after_user_binding"),
+        }
+
+    runtime.kernel.run = kernel_run
+    task = TaskSpec(
+        "browser:execution-user-1", "browser_request", "hello", "hello",
+        {"_noryx7_origin": "noryx-browser", "_noryx7_client_id": "browser-1"},
+        execution_id="execution-user-1",
+    )
+    result = runtime.run(
+        task,
+        session_client_id="browser-1",
+        authenticated_user_principal=user,
+    )
+    assert result["status"] == "rejected"
+    assert seen["authenticated_user_principal"] is user
+    assert seen["session_client_id"] == "browser-1"
+
+
+def test_strict_browser_profile_rejects_missing_authenticated_user_principal():
+    from core.identity import IdentityRegistry
+    from core.skill_qualification import SkillQualificationRegistry
+
+    worker_registry = IdentityRegistry()
+    principal_registry = IdentityRegistry()
+    qualifications = SkillQualificationRegistry()
+    runtime = HypersynthRuntime(
+        router=ResourceRouter(identity_registry=worker_registry),
+        qualification_registry=qualifications,
+        principal_registry=principal_registry,
+        require_worker_envelope=True,
+    )
+    task = TaskSpec(
+        "browser:execution-user-2", "browser_request", "hello", "hello",
+        {"_noryx7_origin": "noryx-browser", "_noryx7_client_id": "browser-2"},
+        execution_id="execution-user-2",
+    )
+    result = runtime.run(task, session_client_id="browser-2")
+    assert result["status"] == "rejected"
+    assert result["verification"].reason == "authenticated_user_principal_required"
