@@ -405,3 +405,33 @@ def test_revoked_principal_session_is_rejected_before_runtime_dispatch(tmp_path)
         raise AssertionError("revoked principal session was accepted")
     assert gateway.runtime.runtime.session_client_ids == []
     authority.close()
+
+
+def test_principal_lease_does_not_relabel_runtime_permission_errors(tmp_path):
+    from gateway.auth import SessionError
+
+    gateway, private, authority = _proof_gateway(tmp_path)
+    body = b'{"client_id":"runtime-denial"}'
+    challenge = authority.issue_challenge(
+        key_id="browser-key-1", key_version=1, method="POST",
+        target="/v1/session", body=body, session_client_id="runtime-denial",
+    )
+    token = gateway.create_authenticated_session(
+        challenge_id=challenge.challenge_id, signature=private.sign(challenge.statement),
+        client_id="runtime-denial", request_body=body,
+    )["session_token"]
+
+    def denied(**_kwargs):
+        raise PermissionError("worker_action_not_authorized")
+
+    gateway.runtime.execute = denied
+    try:
+        try:
+            gateway.execute(session_token=token, text="denied by worker policy")
+        except PermissionError as exc:
+            assert str(exc) == "worker_action_not_authorized"
+            assert not isinstance(exc, SessionError)
+        else:
+            raise AssertionError("runtime permission denial was swallowed")
+    finally:
+        authority.close()
