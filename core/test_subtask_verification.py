@@ -129,5 +129,24 @@ class SubtaskVerificationTests(unittest.TestCase):
         self.assertEqual(gate.verification.reason, "subtask_results_missing")
 
 
+    def test_subtask_routes_must_be_bound_to_declared_task_identity(self):
+        mismatched = SubtaskRouteSet(
+            "different-task", self.routes.routes, self.routes.verification,
+        )
+        gate = verify_subtasks(
+            mismatched, (self.result("compound:0"), self.result("compound:1")),
+        )
+        self.assertFalse(gate.commit_eligible)
+        self.assertEqual(gate.verification.reason, "subtask_routes_invalid")
+
+    def test_empty_subtask_output_cannot_be_commit_eligible(self):
+        gate = verify_subtasks(
+            self.routes,
+            (self.result("compound:0", output="   "), self.result("compound:1")),
+        )
+        self.assertFalse(gate.commit_eligible)
+        self.assertEqual(gate.verification.reason, "subtask_result_identity_invalid")
+
+
 if __name__ == "__main__":
     unittest.main()
