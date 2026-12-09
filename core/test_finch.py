@@ -150,3 +150,33 @@ class MachineInspiredTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_event_graph_serializes_concurrent_duplicate_publication(self):
+        import threading
+
+        graph = EventGraph(max_events=4)
+        observation = self.obs("shared-observation")
+        barrier = threading.Barrier(3)
+        outcomes = []
+
+        def publish():
+            barrier.wait()
+            try:
+                graph.add(observation, related_to=("shared-node",))
+                outcomes.append("accepted")
+            except ValueError as exc:
+                outcomes.append(str(exc))
+
+        workers = [threading.Thread(target=publish) for _ in range(2)]
+        for worker in workers:
+            worker.start()
+        barrier.wait()
+        for worker in workers:
+            worker.join(timeout=3)
+        self.assertTrue(all(not worker.is_alive() for worker in workers))
+        self.assertCountEqual(outcomes, ["accepted", "duplicate_observation_id"])
+        self.assertEqual(graph.observations(), (observation,))
+        snapshot = graph.snapshot()
+        self.assertEqual(snapshot.nodes, ("shared-node", "shared-observation"))
+        self.assertEqual(snapshot.edges, (("shared-observation", "shared-node"),))
