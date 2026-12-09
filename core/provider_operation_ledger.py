@@ -42,6 +42,7 @@ class ProviderOperationLedger:
         path: str,
         *,
         authorize_reconciler: Callable[[str, str], bool] | None = None,
+        authorize_reconciler_transaction: Callable[[sqlite3.Connection, str, str], bool] | None = None,
     ) -> None:
         if type(path) is not str or not path.strip() or path == ":memory:":
             raise ValueError("durable_operation_ledger_path_required")
@@ -51,7 +52,12 @@ class ProviderOperationLedger:
             raise ValueError("durable_operation_ledger_path_invalid_unicode") from None
         if path_length > 4096:
             raise ValueError("durable_operation_ledger_path_invalid")
+        if authorize_reconciler is not None and authorize_reconciler_transaction is not None:
+            raise ValueError("choose_one_reconciler_authority")
+        if authorize_reconciler_transaction is not None and not callable(authorize_reconciler_transaction):
+            raise TypeError("transactional_reconciler_authority_required")
         self._authorize_reconciler = authorize_reconciler
+        self._authorize_reconciler_transaction = authorize_reconciler_transaction
         self._lock = RLock()
         self._closed = False
         self._db = sqlite3.connect(path, timeout=30, isolation_level=None, check_same_thread=False)
@@ -343,9 +349,10 @@ class ProviderOperationLedger:
                         raise RuntimeError("provider_operation_event_state_mismatch")
                     if row[1:5] != (principal_id, capability, logical_target, digest):
                         raise ValueError("provider_operation_id_payload_conflict")
-                self._db.execute("COMMIT")
+                if owns_transaction:
+                    self._db.execute("COMMIT")
             except BaseException:
-                if self._db.in_transaction:
+                if owns_transaction and self._db.in_transaction:
                     self._db.execute("ROLLBACK")
                 raise
             return self.get(operation_id)
@@ -379,11 +386,43 @@ class ProviderOperationLedger:
             raise ValueError("reconciliation_receipt_digest_required")
         with self._lock:
             self._ensure_open()
+            transactional_authority = self._authorize_reconciler_transaction
+            if transactional_authority is not None:
+                # The authority read and the state transition share one
+                # SQLite write transaction. A concurrent revocation on this
+                # database is therefore ordered before or after this decision.
+                self._db.execute("BEGIN IMMEDIATE")
+                try:
+                    current = self.get(operation_id)
+                    if current is None:
+                        raise KeyError("provider_operation_not_found")
+                    if current.status not in {"dispatched", "indeterminate"}:
+                        raise RuntimeError("provider_operation_not_reconcilable")
+                    if actor_id == current.principal_id:
+                        raise PermissionError("independent_reconciler_required")
+                    try:
+                        allowed = transactional_authority(self._db, actor_id, operation_id)
+                    except Exception:
+                        allowed = False
+                    if allowed is not True:
+                        raise PermissionError("provider_reconciliation_not_authorized")
+                    new_status = "reconciled_applied" if outcome == "applied" else "reconciled_not_applied"
+                    result = self._transition(
+                        operation_id, {"dispatched", "indeterminate"}, new_status,
+                        receipt_digest=receipt_digest, reconciler_id=actor_id,
+                    )
+                    self._db.execute("COMMIT")
+                    return result
+                except BaseException:
+                    if self._db.in_transaction:
+                        self._db.execute("ROLLBACK")
+                    raise
+
+            # Compatibility mode: the legacy callback may consult an external
+            # authority and cannot make revocation atomic with this ledger.
             current = self.get(operation_id)
             if current is None:
                 raise KeyError("provider_operation_not_found")
-            # A process may crash after dispatch but before it can persist the
-            # provider response. "dispatched" is therefore also reconcilable.
             if current.status not in {"dispatched", "indeterminate"}:
                 raise RuntimeError("provider_operation_not_reconcilable")
             if actor_id == current.principal_id or self._authorize_reconciler is None:
@@ -409,7 +448,9 @@ class ProviderOperationLedger:
         operation_id = self._text(operation_id, "operation_id", 128)
         with self._lock:
             self._ensure_open()
-            self._db.execute("BEGIN IMMEDIATE")
+            owns_transaction = not self._db.in_transaction
+            if owns_transaction:
+                self._db.execute("BEGIN IMMEDIATE")
             try:
                 current = self.get(operation_id)
                 if current is None:
