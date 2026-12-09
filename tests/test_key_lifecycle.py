@@ -381,3 +381,33 @@ def test_require_active_preserves_caller_owned_transaction(tmp_path):
             lifecycle._db.execute("ROLLBACK")
     assert not lifecycle._db.in_transaction
     lifecycle.close()
+
+
+def test_snapshot_reads_audit_and_current_records_in_one_transaction(tmp_path):
+    lifecycle = KeyLifecycle(sqlite_path=str(tmp_path / "key-snapshot-transaction.sqlite"))
+    lifecycle.register("snapshot-transaction-key")
+    original = lifecycle._record_from_row
+
+    def assert_transaction(row):
+        assert lifecycle._db.in_transaction
+        return original(row)
+
+    lifecycle._record_from_row = assert_transaction
+    assert lifecycle.snapshot()
+    assert not lifecycle._db.in_transaction
+    lifecycle.close()
+
+
+def test_history_reads_audit_and_records_in_one_transaction(tmp_path):
+    lifecycle = KeyLifecycle(sqlite_path=str(tmp_path / "key-history-transaction.sqlite"))
+    lifecycle.register("history-transaction-key")
+    original = lifecycle._record_from_row
+
+    def assert_transaction(row):
+        assert lifecycle._db.in_transaction
+        return original(row)
+
+    lifecycle._record_from_row = assert_transaction
+    assert lifecycle.history()
+    assert not lifecycle._db.in_transaction
+    lifecycle.close()
