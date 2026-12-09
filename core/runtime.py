@@ -321,11 +321,9 @@ class NORYXRuntime:
                         ),
                     )
                     put_many = getattr(self.memory, "put_many", None)
-                    if callable(put_many):
-                        put_many(memory_items)
-                    else:
-                        for memory_item in memory_items:
-                            self.memory.put(memory_item)
+                    if not callable(put_many):
+                        raise RuntimeError("atomic_memory_batch_required")
+                    put_many(memory_items)
                 except Exception as memory_error:
                     committed["memory_persisted"] = False
                     self.audit.record(
@@ -796,11 +794,9 @@ class NORYXRuntime:
                     ),
                 )
                 put_many = getattr(self.memory, "put_many", None)
-                if callable(put_many):
-                    put_many(memory_items)
-                else:
-                    for memory_item in memory_items:
-                        self.memory.put(memory_item)
+                if not callable(put_many):
+                    raise RuntimeError("atomic_memory_batch_required")
+                put_many(memory_items)
             except Exception as memory_error:
                 memory_persisted = False
                 self.audit.record(
