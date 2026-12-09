@@ -351,3 +351,18 @@ def test_require_active_validates_audit_and_current_key_in_one_snapshot(tmp_path
     assert lifecycle.require_active("snapshot-key") == expected
     assert not lifecycle._db.in_transaction
     lifecycle.close()
+
+
+def test_get_version_reads_audit_and_key_record_in_one_snapshot(tmp_path):
+    lifecycle = KeyLifecycle(sqlite_path=str(tmp_path / "key-version-snapshot.sqlite"))
+    expected = lifecycle.register("version-snapshot")
+    original = lifecycle._record_from_row
+
+    def assert_snapshot(row):
+        assert lifecycle._db.in_transaction
+        return original(row)
+
+    lifecycle._record_from_row = assert_snapshot
+    assert lifecycle.get_version("version-snapshot", 1) == expected
+    assert not lifecycle._db.in_transaction
+    lifecycle.close()
