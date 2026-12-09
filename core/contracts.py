@@ -137,3 +137,49 @@ class AgentResult:
             and verification_well_formed
             and valid_optional_execution_id(self.execution_id)
         )
+
+
+@dataclass(frozen=True, slots=True)
+class AuthenticatedUserPrincipal:
+    """Verified end-user identity carried separately from a worker AgentIdentity.
+
+    This is a typed projection of claims from a verified gateway session. It is
+    not a signature, credential, or authority token; the gateway remains
+    responsible for proof verification and live key-revocation checks.
+    """
+
+    principal_id: str
+    key_id: str
+    key_version: int
+    challenge_id: str
+    audience: str
+    session_client_id: str
+    method: str
+    target: str
+    body_sha256: str
+    issued_at: int
+    expires_at: int
+
+    def is_well_formed(self) -> bool:
+        import re
+
+        text_fields = (
+            self.principal_id, self.key_id, self.challenge_id, self.audience,
+            self.session_client_id, self.method, self.target, self.body_sha256,
+        )
+        if any(type(value) is not str for value in text_fields):
+            return False
+        try:
+            if any(not value.strip() or len(value.encode("utf-8")) > 256 for value in text_fields):
+                return False
+        except UnicodeEncodeError:
+            return False
+        return (
+            type(self.key_version) is int and self.key_version > 0
+            and type(self.issued_at) is int and self.issued_at > 0
+            and type(self.expires_at) is int and self.expires_at > self.issued_at
+            and self.method == "POST"
+            and self.target == "/v1/session"
+            and re.fullmatch(r"[0-9a-f]{64}", self.body_sha256) is not None
+            and self.audience == "noryx7-gateway"
+        )
