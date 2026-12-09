@@ -1309,7 +1309,7 @@ def test_action_spec_rejects_malformed_unicode_fields(field):
 
 def test_authenticated_user_principal_is_distinct_from_worker_agent_identity():
     from core.contracts import AuthenticatedUserPrincipal
-    from core.identity import AgentIdentity
+    from core.identity import AgentIdentity, AgentIdentityAuthority
 
     user = AuthenticatedUserPrincipal(
         principal_id="user:alice",
@@ -1400,7 +1400,7 @@ def test_worker_envelope_requires_complete_user_identity_and_revalidates_it():
         user_session_client_id=user.session_client_id,
     )
     common = dict(
-        principal_id="agent-1",
+        principal_id="principal-1",
         parent_task=parent_task(),
         context_snapshot=context,
         capability_metadata=CapabilityMetadata("search", "1.0.0", "pure", "normal"),
