@@ -1,4 +1,5 @@
 from gateway.principal_proof import PrincipalKeyRegistry, PrincipalProofAuthority
+from core.contracts import AuthenticatedUserPrincipal
 from gateway.runtime_adapter import RuntimeAdapter
 from gateway.server import NoryxGateway
 from core.operational_runtime import OperationalNORYXRuntime
@@ -49,6 +50,21 @@ def test_authenticated_gateway_accepts_real_protected_operational_runtime(tmp_pa
             principal_proof_authority=authority,
         )
         assert gateway.principal_proof_authority is authority
+
+        user_principal = AuthenticatedUserPrincipal(
+            "user:integration", "device-key", 1, "challenge-integration",
+            "noryx7-gateway", "browser-integration", "POST", "/v1/session",
+            "a" * 64, 1, 2,
+        )
+        execution = adapter.execute(
+            client_id="browser-integration",
+            text="Return the bounded integration verification response.",
+            execution_id="protected-runtime-integration-execution",
+            user_principal=user_principal,
+        )
+        assert execution["status"] == "completed"
+        assert execution["execution_id"] == "protected-runtime-integration-execution"
+        assert execution["verification"]["stage"] == "runtime_result"
     finally:
         authority.close()
         runtime.close()
