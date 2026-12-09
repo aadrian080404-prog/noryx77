@@ -242,9 +242,24 @@ class ExternalProviderCapability:
 
 def install_frontier_capabilities(tool_executor) -> tuple[str, ...]:
     """Install only concrete capability handlers; external providers remain fail-closed."""
-    tool_executor.capabilities.register("web_research", WebResearchCapability(), risk_class="normal")
-    tool_executor.capabilities.register("chess_analyze", ChessCapability(), risk_class="normal")
-    tool_executor.capabilities.register("payments", ExternalProviderCapability("payments", "NORYX7_PAYMENTS"), risk_class="high")
-    tool_executor.capabilities.register("flights", ExternalProviderCapability("flights", "NORYX7_FLIGHTS"), risk_class="high")
-    tool_executor.capabilities.register("insurance", ExternalProviderCapability("insurance", "NORYX7_INSURANCE"), risk_class="high")
+    tool_executor.capabilities.register(
+        "web_research", WebResearchCapability(), risk_class="normal", effect_class="pure",
+    )
+    tool_executor.capabilities.register(
+        "chess_analyze", ChessCapability(), risk_class="normal", effect_class="pure",
+    )
+    # Provider-backed mutations are explicitly idempotent and still require
+    # the durable provider executor/ledger before any dispatch.
+    tool_executor.capabilities.register(
+        "payments", ExternalProviderCapability("payments", "NORYX7_PAYMENTS"),
+        risk_class="high", effect_class="idempotent",
+    )
+    tool_executor.capabilities.register(
+        "flights", ExternalProviderCapability("flights", "NORYX7_FLIGHTS"),
+        risk_class="high", effect_class="idempotent",
+    )
+    tool_executor.capabilities.register(
+        "insurance", ExternalProviderCapability("insurance", "NORYX7_INSURANCE"),
+        risk_class="high", effect_class="idempotent",
+    )
     return tool_executor.capabilities.names()
