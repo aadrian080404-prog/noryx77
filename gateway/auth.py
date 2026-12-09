@@ -79,22 +79,28 @@ class SessionAuthority:
 
         return encoded + "." + self._sign(encoded)
 
-    def issue_authenticated(self, principal, *, client_id: str) -> str:
-        """Issue a user-principal session only from a complete verified proof.
+    def issue_authenticated(
+        self, proof_authority, *, challenge_id: str, signature: bytes,
+        client_id: str,
+    ) -> str:
+        """Consume an Ed25519 request proof before issuing a user session.
 
-        This method is an issuance primitive, not an HTTP endpoint. The caller
-        must pass the exact AuthenticatedPrincipal returned by
-        PrincipalProofAuthority.verify_and_consume; client_id remains a label
-        and must match the label covered by that proof.
+        The caller cannot supply an AuthenticatedPrincipal object: the
+        PrincipalProofAuthority is invoked here so claims are derived from a
+        consumed, currently authorized one-time challenge.
         """
-        from .principal_proof import AuthenticatedPrincipal
+        from .principal_proof import PrincipalProofAuthority
 
-        if type(principal) is not AuthenticatedPrincipal or not principal.is_well_formed():
-            raise SessionError("authenticated_principal_required")
+        if type(proof_authority) is not PrincipalProofAuthority:
+            raise SessionError("principal_proof_authority_required")
         if type(client_id) is not str or not client_id.strip():
             raise SessionError("client_identity_required")
+        principal = proof_authority.verify_and_consume(
+            challenge_id=challenge_id, signature=signature,
+        )
         if (
-            principal.session_client_id != client_id
+            not principal.is_well_formed()
+            or principal.session_client_id != client_id
             or principal.method != "POST"
             or principal.target != "/v1/session"
             or principal.audience != "noryx7-gateway"
