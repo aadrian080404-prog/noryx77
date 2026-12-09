@@ -218,7 +218,14 @@ def test_attestation_rejects_derived_bytes_signatures_at_every_boundary():
 
     derived_signature = DerivedBytes(signed.signature)
     assert verifier.verify(signed, derived_signature) is False
-    assert verify_attestation(dataclasses.replace(signed, signature=derived_signature), signer) is False
+
+    malformed = object.__new__(Attestation)
+    for field in dataclasses.fields(signed):
+        object.__setattr__(
+            malformed, field.name,
+            derived_signature if field.name == "signature" else getattr(signed, field.name),
+        )
+    assert verify_attestation(malformed, signer) is False
 
     class DerivedBytesSigner:
         def sign(self, attestation):
