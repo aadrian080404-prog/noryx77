@@ -172,3 +172,31 @@ def test_operational_runtime_rejects_incomplete_encrypted_memory_configuration(t
             memory_store_path=str(tmp_path / "missing-key.sqlite3"),
             memory_store_key_id="missing-cipher",
         )
+
+
+def test_operational_runtime_protected_profile_requires_qualification_authority():
+    import pytest
+
+    with pytest.raises(ValueError, match="qualification_registry_required_for_protected_profile"):
+        OperationalNORYXRuntime(
+            model_fabric=ModelFabric([FakeOperationalModel()], runtime_id="protected-profile-missing-qualification"),
+            require_worker_envelope=True,
+        )
+
+
+def test_operational_runtime_exposes_explicit_protected_worker_profile(tmp_path):
+    from core.skill_qualification import SkillQualificationRegistry
+
+    qualifications = SkillQualificationRegistry(
+        sqlite_path=str(tmp_path / "protected-profile-qualifications.sqlite"),
+        authorize_approver=lambda actor, agent, skill, digest: actor == "independent-reviewer",
+    )
+    runtime = OperationalNORYXRuntime(
+        model_fabric=ModelFabric([FakeOperationalModel()], runtime_id="protected-profile-enabled"),
+        qualification_registry=qualifications,
+        require_worker_envelope=True,
+    )
+    assert runtime.hypersynth.require_worker_envelope is True
+    assert runtime.hypersynth.kernel.require_worker_envelope is True
+    runtime.close()
+    qualifications.close()
