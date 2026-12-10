@@ -57,9 +57,10 @@ class ProviderExecutionGateway:
         if operation_ledger is not None and type(operation_ledger) is not ProviderOperationLedger:
             raise TypeError("invalid_provider_operation_ledger")
         self.operation_ledger = operation_ledger
-        self._resilient = (
-            ResilientProviderExecutor(self.router, operation_ledger=operation_ledger)
-            if operation_ledger is not None else None
+        # The same executor handles legacy unknown-effect providers only in
+        # compatibility mode, and effectful providers when a durable ledger exists.
+        self._resilient = ResilientProviderExecutor(
+            self.router, operation_ledger=operation_ledger
         )
         self._providers: dict[str, Provider] = {}
 
@@ -101,8 +102,24 @@ class ProviderExecutionGateway:
         if effect_class == "unknown":
             if self.require_explicit_effect_class or self.operation_ledger is not None:
                 raise PermissionError("provider_effect_class_required")
+            # Legacy compatibility remains single-policy: it uses the gateway's
+            # resilience path, but no durable crash-recovery claim is made.
+            result = self._resilient.execute(
+                capability, payload, principal_id=principal_id,
+                logical_target=logical_target,
+                authorize=lambda actor, _capability, target: authorize(
+                    actor, authorize_capability, target,
+                ),
+                operation_id=operation_id,
+                authorize_capability=authorize_capability,
+            )
+            return ProviderExecutionResult(
+                provider=result.provider, capability=capability,
+                output=result.output, operation_id=result.operation_id,
+                attempts=result.attempts,
+            )
         elif effect_class in {"idempotent", "non_idempotent"}:
-            if self.operation_ledger is None or self._resilient is None:
+            if self.operation_ledger is None:
                 raise PermissionError("provider_operation_ledger_required")
             if operation_id is None:
                 raise ValueError("stable_provider_operation_id_required_with_ledger")
