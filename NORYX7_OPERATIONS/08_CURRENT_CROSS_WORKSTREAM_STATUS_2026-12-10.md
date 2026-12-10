@@ -183,3 +183,24 @@ This means section 9 closes the ambiguity only for callers that actually use the
 5. Keep legacy compatibility behind an explicit non-production profile until all provider registrations are migrated. Do not silently change existing provider fixtures to claim stronger semantics than the remote provider contract supplies.
 
 No source behavior is changed by this audit addendum. The six successful workflows on HEAD `040c09bf21331b7160f3cb1856dcc45115fc0be8` remain the verification evidence for that HEAD only. PR #213 remains open/draft/unmerged; `main` and the frozen architecture baseline remain untouched.
+
+
+## 11. Cross-workstream boundary refresh — W03/W04/W06/W08/W09/W11 (2026-12-11)
+
+Audit reference code HEAD: `bbe11959263806f03d732039eb9d4866269365a1`.
+
+This addendum records source-level boundaries observed on the current integration branch. It does not claim that these open items are resolved:
+
+- **W03 — StateJournal encryption policy:** `StateJournal` supports authenticated encryption when a cipher and stable key ID are supplied, and can require encryption with `require_encryption=True`. The default remains a plaintext-compatible mode for legacy callers. Production composition must explicitly require encryption; do not describe the journal as encrypted merely because encrypted memory storage is available elsewhere. The memory hierarchy hardening on this HEAD is an in-process bounded index, not a durable memory backend.
+- **W04 — Recovery admission:** the durable SQLite-backed controller deliberately rejects `run_concurrent_if_normal` because its active-operation counter is process-local. Durable state visibility is not equivalent to durable worker leases, ownership, expiry/renewal, cancellation/drain or cross-process fencing. Keep the canonical HYPERSYNTH path sequential until those guarantees are implemented and tested.
+- **W06 — Verification:** `VerificationEngine.verify_output` currently establishes output presence/shape, not semantic correctness, provenance authenticity or an independent proof. Digest binding remains an integrity relation over canonical inputs, not a semantic verdict.
+- **W08 — Egress:** policy and leases remain application-level controls. They do not establish OS firewall enforcement, DNS answer pinning, redirect/socket enforcement or physical radio control.
+- **W09 — Key lifecycle:** local key lifecycle and encrypted storage do not by themselves establish external KMS/HSM custody, independent revocation authority or disaster recovery.
+- **W11 — Federation:** the vote journal persists signed-vote evidence and binds a fixed epoch to a membership digest. It does not provide distributed consensus transport, membership reconfiguration, replicated state or partition-safe finality.
+- **W05/W12 — JARVIS provider route:** the section 10 migration gate remains open. The canonical provider gateway and durable ledger are not yet the JARVIS dispatch path; no universal ledger, provider receipt or settlement claim is made.
+
+### Verification snapshot for the code HEAD
+
+At the latest poll, the five non-Foundation workflows for `bbe11959263806f03d732039eb9d4866269365a1` had completed successfully. Both Python test workflows reported **1,543 passed and 34 subtests passed**. Foundation had completed Python compilation and the complete pytest step, while the NORYX Browser/Android verification step was still running. Therefore the exact-HEAD six-workflow gate remains pending; no Foundation success is claimed in this addendum.
+
+PR #213 remains open, draft and unmerged. `main` and `architecture-freeze-2026-09-06` remain untouched. This addendum is documentation only and does not change runtime behavior.
