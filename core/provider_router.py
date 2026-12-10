@@ -11,9 +11,13 @@ class Provider:
     capabilities: frozenset[str]
     handler: Callable[[Any], Any]
     supports_idempotency_key: bool = False
+    effect_class: str = "unknown"
+    contract_version: str = "1"
 
 
 class ProviderRouter:
+    EFFECT_CLASSES = frozenset({"pure", "idempotent", "non_idempotent", "unknown"})
+
     def __init__(self) -> None:
         self._providers: list[Provider] = []
 
@@ -27,6 +31,11 @@ class ProviderRouter:
             or not provider.name.strip()
             or not provider.capabilities
             or not callable(provider.handler)
+            or type(provider.effect_class) is not str
+            or provider.effect_class not in self.EFFECT_CLASSES
+            or type(provider.contract_version) is not str
+            or not provider.contract_version.strip()
+            or len(provider.contract_version.encode("utf-8")) > 64
         ):
             raise ValueError("provider_contract_invalid")
         if any(existing.name == provider.name for existing in self._providers):
