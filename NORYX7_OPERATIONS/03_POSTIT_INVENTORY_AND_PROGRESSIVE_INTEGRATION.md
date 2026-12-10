@@ -1719,3 +1719,34 @@ All six CI workflows, when green, establish only the tested repository state. Th
 5. W11/W12: establish authenticated membership transitions, quorum-intersection safety, distributed proposal/payload recovery and independently reconciled financial settlement with idempotent double-entry records.
 
 No distributed, cryptographic, production-readiness or financial-finality claim is inferred from this corrective change.
+
+
+## 58. Shared SQLite WAL initialization and Foundation gate preservation — W03/W05/W08/W09/W11 (2026-12-10)
+
+### Shared persistence boundary
+- Added `core/sqlite_utils.py::enable_wal` as the shared SQLite WAL initializer.
+- The helper retries only transient `SQLITE_BUSY` / `SQLITE_LOCKED` outcomes with bounded exponential backoff, requires SQLite to report the exact `wal` journal mode, and rejects invalid/non-finite retry bounds.
+- Adopted the shared initializer in:
+  - W03: `StateJournal`;
+  - W05/W12: `ProviderOperationLedger`;
+  - W08: `EgressPolicy`;
+  - W09: `EncryptedRecordStore` and runtime attestation nonce storage;
+  - W02/W04: durable `RecoveryController`;
+  - W11: `FederationVoteJournal`.
+- This removes duplicated one-shot WAL transitions at these constructors. It does not change their transaction, authorization, consensus or external-effect semantics.
+- Added `tests/test_sqlite_utils.py` for persistent WAL mode, reopen behavior, connection type and invalid timeout inputs.
+- Source commits include helper `f0720a8b4d80af1e175945d2f95f2a9f470c97f1`, attestation adoption `f1a6aec1880bd5aba0aada1c66f96c32a2e0390a`, and the focused test `9ec62acdf4ed613c3e5195d5e8a5875e8d693cd1`; subsequent hardening rejects non-finite retry bounds.
+
+### Foundation workflow cancellation correction
+- Source inspection found `.github/workflows/noryx7-foundation.yml` used one concurrency group per PR ref with `cancel-in-progress: true`.
+- A newer commit on the same PR ref could therefore cancel an active Foundation job, including the Android Browser verification, before the result was available.
+- Changed the policy to `cancel-in-progress: false`: an active Foundation gate is allowed to finish; a newer PR update may queue behind it. This avoids treating a cancelled Foundation run as a pass and preserves the exact source SHA associated with each result.
+- Workflow commit: `91a2c98070b7447c4797b88865eec2454c0cc549`.
+
+### Verification status and limits
+- The shared WAL helper and six persistence integrations are committed on `integration/postit-inventory-2026-12-02`.
+- The focused SQLite helper tests are committed; no CI result is yet available for the latest branch HEAD, so no passing count is claimed for this cycle.
+- The prior attestation test result (**1,518 passed, 34 subtests passed**) applies only to source commit `62252de9249c7bd7f970faf5673326b7dfd8119e`, before the shared-helper refactor.
+- Foundation on that prior commit was cancelled. The workflow-policy correction has not yet produced a completed Foundation result.
+- The retry helper does not establish cross-process recovery leases, provider settlement, OS-level egress enforcement, external KMS/HSM custody, distributed consensus or financial finality.
+- `main` and the frozen architecture baseline remain untouched.
