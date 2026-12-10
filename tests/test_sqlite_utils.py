@@ -23,7 +23,7 @@ def test_enable_wal_establishes_and_reports_persistent_wal_mode(tmp_path):
         reopened.close()
 
 
-@pytest.mark.parametrize("timeout", [0, -1, True, "1", None, math.nan, math.inf, 10**10000])
+@pytest.mark.parametrize("timeout", [0, -1, True, "1", None, math.nan, math.inf])
 def test_enable_wal_rejects_invalid_timeout(tmp_path, timeout):
     db = sqlite3.connect(tmp_path / "invalid-timeout.sqlite3")
     try:
@@ -36,3 +36,12 @@ def test_enable_wal_rejects_invalid_timeout(tmp_path, timeout):
 def test_enable_wal_rejects_non_connection():
     with pytest.raises(TypeError, match="sqlite_connection_required"):
         enable_wal(object())
+
+
+def test_enable_wal_rejects_timeout_integer_that_overflows_float(tmp_path):
+    db = sqlite3.connect(tmp_path / "overflow-timeout.sqlite3")
+    try:
+        with pytest.raises(ValueError, match="sqlite_wal_timeout_must_be_positive"):
+            enable_wal(db, timeout_seconds=1 << 20000)
+    finally:
+        db.close()
