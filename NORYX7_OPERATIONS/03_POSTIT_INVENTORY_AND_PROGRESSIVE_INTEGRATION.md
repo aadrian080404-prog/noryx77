@@ -1750,3 +1750,14 @@ No distributed, cryptographic, production-readiness or financial-finality claim 
 - Foundation on that prior commit was cancelled. The workflow-policy correction has not yet produced a completed Foundation result.
 - The retry helper does not establish cross-process recovery leases, provider settlement, OS-level egress enforcement, external KMS/HSM custody, distributed consensus or financial finality.
 - `main` and the frozen architecture baseline remain untouched.
+
+
+## 59. Post-commit memory repair concurrency boundary clarification — W03/W09 (2026-12-10)
+
+- Re-inspection of the current implementation confirms `NORYXRuntime.reconcile_committed_memory()` calls the required `put_many_if_absent` contract rather than a read-then-write sequence.
+- For the durable encrypted SQLite memory backend, `EncryptedRecordStore.put_many_if_absent` holds `BEGIN IMMEDIATE` across existence checks, authenticated decryption of existing records, capacity validation and insertion. The primary key on `(namespace, record_id)` and the SQLite write transaction serialize competing connections/processes; identical replays are no-ops and conflicting plaintext is rejected.
+- `core/test_secure_storage.py::test_sqlite_put_many_if_absent_is_atomic_across_connections` exercises the multi-connection atomic-insert boundary.
+- Therefore the earlier blanket statement that committed-memory repair lacks a cross-process compare-and-set protocol is too broad for the durable encrypted SQLite backend. This specific memory publication race is addressed by the existing transaction.
+- In-memory `MemoryStore` remains process-local and does not provide cross-process coordination.
+- This does **not** make StateJournal and the separate memory database one ACID transaction. A crash can still occur after the authoritative state commit and before memory publication; explicit reconciliation remains the recovery mechanism.
+- No change is made to commit authority, verifier semantics, provider settlement or external key custody.
