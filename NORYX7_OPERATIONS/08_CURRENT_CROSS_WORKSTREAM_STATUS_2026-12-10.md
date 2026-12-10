@@ -1,0 +1,71 @@
+# NORYX7 — Current Cross-Workstream Integration Status
+
+Date: 2026-12-10  
+Repository: `aadrian080404-prog/noryx77`  
+PR: #213 — `integration/postit-inventory-2026-12-02`  
+Exact verified HEAD: `e5ce4ce0faf3ce7d2850d5937b4c18028f9a4160`
+
+## 1. Exact-HEAD verification
+
+All six GitHub Actions workflows associated with this exact commit completed successfully:
+
+| Workflow | Exact result |
+|---|---|
+| NORYX7 tests | 1,528 passed |
+| NORYX7 Core Verification | 1,528 passed; 34 subtests passed |
+| NORYX7 Foundation Verification | 1,528 passed; Android Browser Gradle verification: BUILD SUCCESSFUL |
+| JARVIS Polyglot Verification | Python 22 passed; Rust and Go jobs succeeded |
+| Source Secrecy | success |
+| Runner Smoke | success |
+
+These are CI results for the exact HEAD above. They are not a production-readiness or security-proof claim.
+
+## 2. Cross-workstream state
+
+### W01 — Authenticated principal
+Ed25519 principal-proof primitives, durable local key/challenge storage and replay/revocation controls exist. The live gateway still lacks the complete governed enrollment and HTTP challenge/proof/session integration needed to claim principal-authenticated browser sessions. A session client label is not a principal.
+
+### W02 — Canonical worker execution
+The canonical HYPERSYNTH path constructs `WorkerExecutionEnvelope` and calls `CanonicalWorkerAdapter` when `require_worker_envelope=True`. The adapter validates the complete envelope before dispatch and revalidates mutable authorities after execution. The mode remains opt-in, not default. It preserves ToolExecutor/ActionGate and direct ActionGate paths, identity checks, UIF/context, qualification, Recovery and result admission. Runtime principal, worker identity and optional authenticated end-user principal remain distinct.
+
+### W03 — State and memory
+The shared `enable_wal` initializer is used by StateJournal, provider ledger, egress, encrypted storage, attestation nonce storage, durable Recovery and federation vote journal. Encrypted SQLite memory has transactional `put_many_if_absent` for idempotent post-commit repair. StateJournal and memory are separate databases, so crash recovery/reconciliation remains necessary; no cross-database ACID transaction is claimed. StateJournal plaintext compatibility remains possible unless encryption is configured.
+
+### W04 — Recovery and scheduling
+Recovery supports bounded in-process concurrent admission for in-memory controllers and fences transitions against active work. SQLite-backed controllers reject this process-local concurrent admission API because durable cross-process leases are not implemented. HYPERSYNTH's canonical plan loop remains sequential. No distributed scheduler, lease or cancellation guarantee is claimed.
+
+### W05 — Provider effects
+ProviderOperationLedger and ResilientProviderExecutor support stable operation IDs, durable attempt/effect state, replay fencing and explicit reconciliation. The integration is optional and not universal across every provider/tool entrypoint. Provider-specific signed status/receipts and settlement remain open.
+
+### W06 — Independent verification
+The runtime has verification-stage and commit-evidence checks, and supports a separately supplied independent verifier path. The default structural output verifier is not itself an independently operated semantic proof system. Missing independent evidence blocks commit where the independent-verification gate is required.
+
+### W07 — FINCH calibration
+Isotonic calibration and holdout separation/baseline gates exist. A trusted, independently sourced production holdout population, operational drift monitoring and external validation are not established.
+
+### W08 — Egress and device enforcement
+Application-level egress policy and expiring leases are persisted and enforced by NORYX7 adapters. OS firewall enforcement, DNS/IP pinning, redirect/socket enforcement and physical radio control are not established.
+
+### W09 — Key custody
+Authenticated encryption and local encrypted persistence exist; key material remains external to encrypted-record SQLite. External KMS/HSM custody, rotation authority, revocation and disaster recovery remain open.
+
+### W10 — Qualification authority
+Skill qualification lifecycle, exact-version checks and dispatch/result-admission checks exist, with optional durable registry support. Independently signed reviewer attestations and federated qualification authority remain open.
+
+### W11 — Federation
+Fixed-membership-epoch quorum evaluation and durable signed-vote journaling exist. Distributed consensus, membership reconfiguration, partition-safe quorum transitions and replicated proposal/payload recovery remain open.
+
+### W12 — Financial finality
+Stable operation identity and durable provider attempt/reconciliation records exist. Signed provider receipts, settlement reconciliation, double-entry accounting and independently auditable financial finality remain open.
+
+## 3. Ordered integration gates
+
+1. Complete W01 gateway proof-of-possession and governed enrollment before describing browser sessions as principal-authenticated.
+2. Decide and test the strict worker-envelope rollout policy; retain opt-in/fail-closed behavior until every runtime profile can supply the complete authority set.
+3. Keep HYPERSYNTH sequential until atomic budget reservation, dependency safety, recovery fencing, cancellation/drain and external-effect reconciliation are demonstrated. Durable Recovery currently denies process-local concurrent admission.
+4. Require ledger-aware routing for every externally effectful capability and reconcile crash-after-effect/lost-response states with provider-specific evidence.
+5. Close independent verifier provenance, FINCH holdout/drift governance, OS/network egress enforcement, external key custody, distributed membership/quorum safety and settlement/accounting finality.
+
+## 4. Non-claims and repository integrity
+
+No claim is made of impenetrable security, production readiness, distributed execution, cross-database atomicity, universal provider reconciliation or financial finality. PR #213 remains open/draft/unmerged. `main` and `architecture-freeze-2026-09-06` remain untouched.
