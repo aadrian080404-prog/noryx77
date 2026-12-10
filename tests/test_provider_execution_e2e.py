@@ -190,7 +190,10 @@ def test_jarvis_effectful_provider_uses_gateway_ledger_and_request_stable_id(tmp
             step_id=step_id,
             capability="provider_execute",
             target="provider:write",
-            parameters={"provider_capability": "write", "payload": {"value": 7}},
+            parameters={
+                "provider_capability": "write", "payload": {"value": 7},
+                "__jarvis_operation_id": "planner-controlled-id",
+            },
         ),),
     )
     frontend = _wake()
