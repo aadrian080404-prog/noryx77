@@ -327,3 +327,21 @@ PR #213 remains open, draft and unmerged. `main` and `architecture-freeze-2026-0
 - W12 provider ledger replay fencing is present, but remote idempotency, signed receipts, settlement and double-entry finality remain unproven.
 
 PR #213 remains open, draft and unmerged. main and architecture-freeze-2026-09-06 remain untouched. No production-readiness or distributed-execution claim is made.
+
+
+## 15. Digest format versioning and migration boundary — code HEAD f575f3870c2d7812d3c2a577b5cc7938072649d9
+
+- The corrected length-prefixed JARVIS operation identity is explicitly versioned as noryx7/jarvis-provider-operation/v2. The v2 format includes the actual NUL domain separator and 8-byte big-endian length prefixes for both UTF-8 identity fields.
+- The federation membership commitment is explicitly versioned as noryx7/federation-membership/v2 and uses the actual NUL domain separator with canonical JSON membership payload.
+- This version bump is intentional: it prevents the corrected encoding from being silently treated as the earlier v1 construction.
+- Compatibility boundary: a pending provider operation whose ID was generated under the earlier format will not be rediscovered by recomputing the v2 ID. Such an operation must be looked up and reconciled by its persisted old ID; never automatically issue a second provider effect because the newly derived ID differs.
+- Federation boundary: a persisted membership epoch bound to the earlier digest will fail closed under the v2 digest. Use a new membership epoch or a separately reviewed, auditable migration; do not silently rewrite persisted membership commitments.
+- The branch is an integration branch and no production migration is claimed. These rules are recorded before any future rollout.
+
+### CI observation — exact code HEAD f575f3870c2d7812d3c2a577b5cc7938072649d9
+- Runner Smoke: success.
+- Source Secrecy: success.
+- JARVIS Python suite: 28 passed; Rust and Go jobs were still running at the last observation.
+- NORYX7 Tests and Core Verification were still running; no count is claimed for this head yet.
+- Foundation Verification remained pending with no job returned at the last observation.
+- These are in-progress observations for the exact code HEAD above. This documentation update creates a newer HEAD and requires its own CI verification.
