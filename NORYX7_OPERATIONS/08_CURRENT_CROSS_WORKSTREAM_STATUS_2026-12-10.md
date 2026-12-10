@@ -158,3 +158,28 @@ This change closes the ambiguity in the gateway's provider contract for deployme
 ### Final-cycle status
 
 The full six-workflow CI cycle for the post-fix source/test HEAD is intentionally run after this dossier update. Record only the final exact-HEAD results in the next addendum; do not reuse results from intermediate commits or cancelled runs.
+
+
+## 10. JARVIS provider-route migration audit — W05/W12 (2026-12-11)
+
+Audit reference HEAD: `040c09bf21331b7160f3cb1856dcc45115fc0be8`.
+
+A source-level trace found that the versioned provider effect contract added to `ProviderRouter` / `ProviderExecutionGateway` is not yet the enforcement boundary for the JARVIS runtime path:
+
+- `jarvis/core/runtime.py` constructs `ProviderExecutionGateway()` without a ledger, but the canonical `_execute_provider_capability` path does not call that gateway.
+- The JARVIS path instead calls a separate `ResilientProviderExecutor()` without a durable `ProviderOperationLedger`. That executor may generate an operation ID when none is supplied, so the ID is not a caller-recoverable identity after a process crash.
+- The JARVIS provider registration path does not require or inspect `Provider.effect_class` / `contract_version`. Legacy registrations therefore retain the default `unknown` class and can still enter the resilience executor.
+- `build_http_provider` currently returns a provider with `supports_idempotency_key=True`, but leaves effect classification at the default `unknown` and does not expose a contract-version argument. Passing an idempotency header is not proof that the remote provider durably honors it.
+- The direct JARVIS E2E tests demonstrate provider execution through commit/trace, but they do not prove durable ledger admission, caller-stable operation identity, provider effect classification or crash-after-effect reconciliation.
+
+This means section 9 closes the ambiguity only for callers that actually use the configured `ProviderExecutionGateway`; it does not close W05 across the JARVIS route. Do not mark W05 universal coverage complete and do not infer financial finality from the HTTP idempotency header.
+
+### Required next integration gate
+
+1. Route JARVIS provider dispatch through one canonical gateway/executor boundary; remove or justify the currently unused gateway instance and avoid parallel policy implementations.
+2. Propagate a deterministic operation identity from the admitted execution/action identity; never substitute a process-generated ID when crash recovery needs the caller to recover the same operation.
+3. Require explicit versioned effect metadata. `pure` may use the authorized non-ledger path; `idempotent` / `non_idempotent` require the durable ledger and stable operation ID; `unknown` fails closed in the production profile.
+4. Add JARVIS integration tests for pure dispatch, unknown-effect denial, missing-ledger denial, stable-ID replay fencing, lost-response indeterminate state and independently authorized reconciliation. Preserve the existing ActionGate, principal authorization, Recovery and verification boundaries.
+5. Keep legacy compatibility behind an explicit non-production profile until all provider registrations are migrated. Do not silently change existing provider fixtures to claim stronger semantics than the remote provider contract supplies.
+
+No source behavior is changed by this audit addendum. The six successful workflows on HEAD `040c09bf21331b7160f3cb1856dcc45115fc0be8` remain the verification evidence for that HEAD only. PR #213 remains open/draft/unmerged; `main` and the frozen architecture baseline remain untouched.
