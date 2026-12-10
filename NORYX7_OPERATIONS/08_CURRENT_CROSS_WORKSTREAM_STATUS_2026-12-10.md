@@ -137,3 +137,24 @@ The evidence digest functions bind canonical ContextSnapshot content/version/sou
 ### Integrity constraints
 
 PR #213 remains open/draft/unmerged. The main branch and frozen `architecture-freeze-2026-09-06` baseline remain untouched. No parallel HYPERSYNTH execution, universal provider-ledger claim, distributed Recovery lease claim, or independent semantic-proof claim is introduced by this audit.
+
+
+## 9. Versioned provider effect contract — W05 (2026-12-10)
+
+Source reference before this documentation commit: `1a47b5def3bb8803590aa0e13c4a620a327cbc8c`.
+
+The provider contract now carries explicit `effect_class` (`pure`, `idempotent`, `non_idempotent`, or `unknown`) and `contract_version` metadata. ProviderRouter validates the declared effect class and non-empty bounded contract version at registration.
+
+ProviderExecutionGateway behavior:
+
+- `pure`: direct ExecutionFabric dispatch under the existing per-call authorization boundary; no artificial side-effect ledger entry is created.
+- `idempotent` / `non_idempotent`: durable ProviderOperationLedger and stable operation ID are mandatory; execution uses ResilientProviderExecutor.
+- `unknown`: denied when strict effect classification is enabled, and denied whenever a ledger-backed gateway is configured. The compatibility gateway without a ledger can still run legacy unknown providers, but this mode is explicitly not a production-safe effect policy.
+
+The gateway's strict policy is opt-in to preserve legacy callers while allowing deployments to fail closed. It does not imply all runtime profiles have migrated to strict mode. Tests cover unknown-effect denial, pure-provider bypass of the ledger, side-effect ledger requirement, invalid effect metadata, stable operation IDs and reconciliation/replay fencing. The first CI attempt exposed two reconciliation tests whose provider fixtures had not declared their effect class; both fixtures were corrected before the final exact-HEAD cycle.
+
+This change closes the ambiguity in the gateway's provider contract for deployments that opt into the explicit policy. It does not automatically migrate all Provider registrations, supply signed provider receipts, or complete settlement/financial finality. W05 universal coverage therefore remains open until all effectful registrations and production profiles opt into the contract and their provider evidence is independently verified.
+
+### Final-cycle status
+
+The full six-workflow CI cycle for the post-fix source/test HEAD is intentionally run after this dossier update. Record only the final exact-HEAD results in the next addendum; do not reuse results from intermediate commits or cancelled runs.
