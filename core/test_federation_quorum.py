@@ -78,6 +78,9 @@ def test_federation_requires_three_unique_members():
 
 
 def test_membership_digest_is_order_independent_and_epoch_content_sensitive():
+    import hashlib
+    import json
+
     first = FederationQuorum(
         ("node-a", "node-b", "node-c"), epoch=7, verify_signature=lambda _: True,
     )
@@ -87,6 +90,13 @@ def test_membership_digest_is_order_independent_and_epoch_content_sensitive():
     changed = FederationQuorum(
         ("node-a", "node-b", "node-d"), epoch=7, verify_signature=lambda _: True,
     )
+    expected_payload = json.dumps(
+        ["node-a", "node-b", "node-c"], ensure_ascii=False, separators=(",", ":"),
+    ).encode("utf-8")
+    expected = hashlib.sha256(
+        b"noryx7/federation-membership/v1\\x00" + expected_payload
+    ).hexdigest()
+    assert first.membership_digest == expected
     assert first.membership_digest == reordered.membership_digest
     assert first.membership_digest != changed.membership_digest
 
