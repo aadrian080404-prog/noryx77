@@ -23,13 +23,13 @@ These are CI results for the exact HEAD above. They are not a production-readine
 ## 2. Cross-workstream state
 
 ### W01 — Authenticated principal
-Ed25519 principal-proof primitives, durable local key/challenge storage and replay/revocation controls exist. The live gateway still lacks the complete governed enrollment and HTTP challenge/proof/session integration needed to claim principal-authenticated browser sessions. A session client label is not a principal.
+Ed25519 principal proof is wired into the optional protected HTTP gateway profile: `/v1/session/challenge` issues a body-bound challenge, `/v1/session` consumes the Ed25519 proof and issues an authenticated-principal session, and `/v1/execute` revalidates the key under an active-principal lease before dispatch. Gateway construction requires durable proof storage and a protected worker-envelope runtime. Enrollment remains authority-controlled/pre-enrolled; there is no public enrollment governance workflow or external KMS/HSM custody. The authenticated profile is opt-in; legacy profile client IDs remain untrusted labels.
 
 ### W02 — Canonical worker execution
 The canonical HYPERSYNTH path constructs `WorkerExecutionEnvelope` and calls `CanonicalWorkerAdapter` when `require_worker_envelope=True`. The adapter validates the complete envelope before dispatch and revalidates mutable authorities after execution. The mode remains opt-in, not default. It preserves ToolExecutor/ActionGate and direct ActionGate paths, identity checks, UIF/context, qualification, Recovery and result admission. Runtime principal, worker identity and optional authenticated end-user principal remain distinct.
 
 ### W03 — State and memory
-The shared `enable_wal` initializer is used by StateJournal, provider ledger, egress, encrypted storage, attestation nonce storage, durable Recovery and federation vote journal. Encrypted SQLite memory has transactional `put_many_if_absent` for idempotent post-commit repair. StateJournal and memory are separate databases, so crash recovery/reconciliation remains necessary; no cross-database ACID transaction is claimed. StateJournal plaintext compatibility remains possible unless encryption is configured.
+The shared `enable_wal` initializer is used by StateJournal, provider ledger, egress, encrypted storage, attestation nonce storage, durable Recovery, federation vote journal, and both durable principal-proof stores. Encrypted SQLite memory has transactional `put_many_if_absent` for idempotent post-commit repair. StateJournal and memory are separate databases, so crash recovery/reconciliation remains necessary; no cross-database ACID transaction is claimed. StateJournal plaintext compatibility remains possible unless encryption is configured.
 
 ### W04 — Recovery and scheduling
 Recovery supports bounded in-process concurrent admission for in-memory controllers and fences transitions against active work. SQLite-backed controllers reject this process-local concurrent admission API because durable cross-process leases are not implemented. HYPERSYNTH's canonical plan loop remains sequential. No distributed scheduler, lease or cancellation guarantee is claimed.
@@ -60,7 +60,7 @@ Stable operation identity and durable provider attempt/reconciliation records ex
 
 ## 3. Ordered integration gates
 
-1. Complete W01 gateway proof-of-possession and governed enrollment before describing browser sessions as principal-authenticated.
+1. Complete W01 authority-governed enrollment, external key custody and deployment-profile governance; keep the authenticated gateway profile explicitly configured and fail closed.
 2. Decide and test the strict worker-envelope rollout policy; retain opt-in/fail-closed behavior until every runtime profile can supply the complete authority set.
 3. Keep HYPERSYNTH sequential until atomic budget reservation, dependency safety, recovery fencing, cancellation/drain and external-effect reconciliation are demonstrated. Durable Recovery currently denies process-local concurrent admission.
 4. Require ledger-aware routing for every externally effectful capability and reconcile crash-after-effect/lost-response states with provider-specific evidence.
@@ -69,3 +69,8 @@ Stable operation identity and durable provider attempt/reconciliation records ex
 ## 4. Non-claims and repository integrity
 
 No claim is made of impenetrable security, production readiness, distributed execution, cross-database atomicity, universal provider reconciliation or financial finality. PR #213 remains open/draft/unmerged. `main` and `architecture-freeze-2026-09-06` remain untouched.
+
+
+## 5. Principal-proof startup hardening — W01/W09 (2026-12-10)
+
+Both `PrincipalKeyRegistry` and `PrincipalProofAuthority` now initialize SQLite WAL through the shared bounded retry helper. This closes the duplicated one-shot journal-mode initialization path and aligns principal trust-anchor/challenge stores with the other durable subsystems. A focused regression test asserts both constructors use the helper and leave the database in WAL mode. The change does not add enrollment, external key custody or distributed authority.
