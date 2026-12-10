@@ -1,3 +1,4 @@
+import math
 import sqlite3
 
 import pytest
@@ -22,7 +23,7 @@ def test_enable_wal_establishes_and_reports_persistent_wal_mode(tmp_path):
         reopened.close()
 
 
-@pytest.mark.parametrize("timeout", [0, -1, True, "1", None])
+@pytest.mark.parametrize("timeout", [0, -1, True, "1", None, math.nan, math.inf])
 def test_enable_wal_rejects_invalid_timeout(tmp_path, timeout):
     db = sqlite3.connect(tmp_path / "invalid-timeout.sqlite3")
     try:
