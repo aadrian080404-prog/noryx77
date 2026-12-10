@@ -691,3 +691,29 @@ def test_active_principal_lease_serializes_cross_connection_revocation(tmp_path)
     other_registry.close()
     authority.close()
     registry.close()
+
+
+def test_durable_principal_proof_stores_use_shared_bounded_wal_initializer(tmp_path, monkeypatch):
+    import gateway.principal_proof as principal_proof
+
+    calls = []
+    original = principal_proof.enable_wal
+
+    def record_initializer(db, *, timeout_seconds=30.0):
+        calls.append(db)
+        return original(db, timeout_seconds=timeout_seconds)
+
+    monkeypatch.setattr(principal_proof, "enable_wal", record_initializer)
+    path = str(tmp_path / "principal-proof-shared-wal.sqlite3")
+    registry = PrincipalKeyRegistry(sqlite_path=path)
+    authority = PrincipalProofAuthority(
+        registry, audience="noryx7-gateway", sqlite_path=path,
+    )
+    try:
+        assert len(calls) == 2
+        assert calls[0] is registry._db
+        assert calls[1] is authority._db
+        assert all(db.execute("PRAGMA journal_mode").fetchone() == ("wal",) for db in calls)
+    finally:
+        authority.close()
+        registry.close()
