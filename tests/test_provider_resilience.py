@@ -1,6 +1,7 @@
 import pytest
 
 from core.provider_router import Provider
+from core.provider_operation_ledger import ProviderOperationLedger
 from core.provider_resilience import (
     ProviderExecutionFailure,
     ProviderOutcomeIndeterminate,
@@ -159,13 +160,13 @@ def test_provider_resilience_rejects_derived_authority_inputs():
     class ExtendedString(str):
         pass
 
-    class ExtendedLedger:
+    class ExtendedLedger(ProviderOperationLedger):
         pass
 
     with pytest.raises(ValueError, match="invalid_max_attempts"):
         ResilientProviderExecutor(max_attempts=ExtendedInt(2))
     with pytest.raises(TypeError, match="invalid_provider_operation_ledger"):
-        ResilientProviderExecutor(operation_ledger=ExtendedLedger())
+        ResilientProviderExecutor(operation_ledger=ExtendedLedger.__new__(ExtendedLedger))
 
     executor = ResilientProviderExecutor()
     executor.register(Provider("only", frozenset({"chat"}), lambda p: {"ok": True}))
