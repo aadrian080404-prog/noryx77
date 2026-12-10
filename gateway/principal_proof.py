@@ -392,7 +392,7 @@ class PrincipalProofAuthority:
             self._db = sqlite3.connect(
                 sqlite_path, timeout=30, isolation_level=None, check_same_thread=False,
             )
-            self._db.execute("PRAGMA journal_mode=WAL")
+            enable_wal(self._db)
             self._db.execute("PRAGMA synchronous=FULL")
             self._db.execute(
                 "CREATE TABLE IF NOT EXISTS principal_challenges ("
