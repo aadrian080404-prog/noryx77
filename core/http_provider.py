@@ -125,6 +125,8 @@ def build_http_provider(
     capabilities: frozenset[str],
     config: HttpProviderConfig,
     headers: Mapping[str, str] | None = None,
+    effect_class: str = "unknown",
+    contract_version: str = "1",
 ) -> Provider:
     if not name.strip() or not capabilities:
         raise ValueError("provider_contract_invalid")
@@ -133,4 +135,6 @@ def build_http_provider(
         capabilities=capabilities,
         handler=HttpJsonProvider(config, headers=headers),
         supports_idempotency_key=True,
+        effect_class=effect_class,
+        contract_version=contract_version,
     )
