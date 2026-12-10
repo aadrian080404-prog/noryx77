@@ -94,7 +94,7 @@ class FederationQuorum:
         payload = json.dumps(
             list(self.members), ensure_ascii=False, separators=(",", ":"),
         ).encode("utf-8")
-        return hashlib.sha256(b"noryx7/federation-membership/v1\x00" + payload).hexdigest()
+        return hashlib.sha256(b"noryx7/federation-membership/v2\x00" + payload).hexdigest()
 
     def evaluate(
         self,
