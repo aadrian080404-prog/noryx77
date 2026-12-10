@@ -289,3 +289,94 @@ class RuntimeEncryptedMemoryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_postcommit_memory_reconciliation_is_idempotent_across_runtime_connections(self):
+        import threading
+        from .state import NORYXState
+
+        with tempfile.TemporaryDirectory() as directory:
+            state_path = os.path.join(directory, "state.sqlite")
+            memory_path = os.path.join(directory, "memory.sqlite")
+            initial = NORYXRuntime(
+                state_journal_path=state_path,
+                state_journal_cipher=self._cipher(),
+                state_journal_key_id="runtime-memory-key",
+                state_journal_require_encryption=True,
+                memory_store_path=memory_path,
+                memory_store_cipher=self._cipher(),
+                memory_store_key_id="runtime-memory-key",
+            )
+            initial.state.commit(
+                NORYXState(
+                    input_digest="c" * 64,
+                    goal="concurrent postcommit repair",
+                    final_answer="verified concurrent answer",
+                    status="verified",
+                ),
+                execution_id="concurrent-reconcile-exec",
+                task_id="concurrent-reconcile-task",
+                verification_valid=True,
+                verification_stage="runtime_result",
+                principal_id="runtime-principal",
+                principal_key_fingerprint="d" * 64,
+            )
+            initial.close()
+
+            runtimes = [
+                NORYXRuntime(
+                    state_journal_path=state_path,
+                    state_journal_cipher=self._cipher(),
+                    state_journal_key_id="runtime-memory-key",
+                    state_journal_require_encryption=True,
+                    memory_store_path=memory_path,
+                    memory_store_cipher=self._cipher(),
+                    memory_store_key_id="runtime-memory-key",
+                )
+                for _ in range(2)
+            ]
+            barrier = threading.Barrier(2)
+            results = []
+            failures = []
+
+            def reconcile(runtime):
+                try:
+                    barrier.wait(timeout=5)
+                    results.append(runtime.reconcile_committed_memory())
+                except BaseException as exc:
+                    failures.append(exc)
+
+            threads = [
+                threading.Thread(target=reconcile, args=(runtime,))
+                for runtime in runtimes
+            ]
+            try:
+                for thread in threads:
+                    thread.start()
+                for thread in threads:
+                    thread.join(timeout=10)
+                self.assertFalse(any(thread.is_alive() for thread in threads))
+                self.assertEqual(failures, [])
+                self.assertEqual(
+                    sorted(result["records_repaired"] for result in results),
+                    [0, 2],
+                )
+                expected = {
+                    "task:concurrent-reconcile-exec:concurrent-reconcile-task",
+                    "execution:concurrent-reconcile-exec:final",
+                }
+                for runtime in runtimes:
+                    records = runtime.memory.list(
+                        execution_id="concurrent-reconcile-exec",
+                    )
+                    self.assertEqual({item.memory_id for item in records}, expected)
+                self.assertEqual(
+                    runtimes[0].reconcile_committed_memory(),
+                    {
+                        "commits_checked": 1,
+                        "commits_complete": 1,
+                        "records_repaired": 0,
+                    },
+                )
+            finally:
+                for runtime in runtimes:
+                    runtime.close()
