@@ -204,7 +204,7 @@ def test_jarvis_effectful_provider_uses_gateway_ledger_and_request_stable_id(tmp
     request_bytes = request_id.encode("utf-8")
     step_bytes = step_id.encode("utf-8")
     expected_operation_id = hashlib.sha256(
-        b"noryx7/jarvis-provider-operation/v1\x00"
+        b"noryx7/jarvis-provider-operation/v2\x00"
         + len(request_bytes).to_bytes(8, "big") + request_bytes
         + len(step_bytes).to_bytes(8, "big") + step_bytes
     ).hexdigest()
