@@ -176,7 +176,7 @@ def test_finch_calibration_rejects_derived_sample_and_sequence_types():
     calibrator = FINCHScoreCalibrator()
     with pytest.raises(TypeError, match="calibration_sample_required"):
         calibrator.fit(derived)
-    with pytest.raises(TypeError, match="calibration_sample_required"):
+    with pytest.raises(TypeError, match="calibration_samples_sequence_required"):
         calibrator.fit(HostileList(valid))
 
 
