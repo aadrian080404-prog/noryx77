@@ -157,3 +157,18 @@ This protects consistency between stored columns and the signed statement; it do
 ## 11. Challenge lifetime under authority contention (2026-12-06)
 
 Challenge expiry is evaluated only after the key registry's active-key authority has been acquired. The timestamp is sampled inside the bounded verification callback, so waiting for a SQLite write lock or revocation serialization cannot extend the challenge's valid lifetime. The challenge remains consumed if it expires during that wait. This hardens the proof primitive only; gateway session issuance and live worker principal propagation remain unimplemented.
+
+
+## 12. Canonical worker-envelope implementation status — exact PR HEAD 2026-12-10
+
+The earlier section 6 described an implementation gap that has since changed. On PR #213 HEAD `e5ce4ce0faf3ce7d2850d5937b4c18028f9a4160`:
+
+- `Hypersynth.run()` constructs a `WorkerExecutionEnvelope` for each admitted step when `require_worker_envelope=True`, creates runtime bindings from the current task, context snapshot, UIF route, capability metadata, identity/qualification registries and Recovery epoch, then passes both envelope and bindings to `CanonicalWorkerAdapter.execute()`.
+- The adapter validates the complete binding set before dispatch and revalidates mutable authorities after execution. Tool-backed capabilities continue through ToolExecutor/ActionGate; direct agent execution continues through ActionGate. Recovery fencing and supervisor/fabric result admission remain in place.
+- `HypersynthRuntime` can construct and wire `OperationalAgentFabric` when a qualification registry is supplied. Strict mode is deliberately opt-in and fails closed unless the required principal, agent identity and qualification authorities are configured.
+- The envelope distinguishes the runtime execution principal, worker AgentIdentity and optional authenticated end-user principal. `session_client_id` remains a non-authoritative label and is never substituted for either principal.
+- Strict browser profile tests require a separate authenticated-user-principal binding. This does not mean the gateway's isolated Ed25519 proof primitive has been integrated into live HTTP session issuance; W01 remains open.
+- Side-effecting capability dispatch in strict mode requires an explicit effect class and a durable provider operation ledger. The provider ledger is still optional in non-strict/legacy profiles and not universally wired across all entrypoints.
+- The canonical HYPERSYNTH plan loop remains sequential. The separate bounded AgentCoordinator is not substituted into it; SQLite-backed Recovery explicitly rejects its process-local concurrent-admission API until durable cross-process leases exist.
+
+Exact-HEAD CI: all six workflows succeeded; NORYX7 tests and Core Verification each report **1,528 passed**, Core Verification includes **34 subtests**, Foundation reports **1,528 passed** and Android Browser verification **BUILD SUCCESSFUL**. This supersedes the older "not yet constructed/passed" statement, but does not close W01, independent W06 verification, W08/W09 external enforcement/custody, W11 distributed consensus or W12 financial finality.
