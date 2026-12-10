@@ -157,3 +157,34 @@ def test_finch_calibration_rejects_string_subclass_evidence_id():
 
     with pytest.raises(ValueError, match="invalid_calibration_evidence_id"):
         CalibrationSample(0.5, True, EvidenceId("derived-id"))
+
+
+
+def test_finch_calibration_rejects_derived_sample_and_sequence_types():
+    class ExtendedSample(CalibrationSample):
+        pass
+
+    class HostileList(list):
+        def __iter__(self):
+            raise AssertionError("hostile_sequence_iterator_called")
+
+    valid = training_samples()
+    derived = tuple(
+        [ExtendedSample(0.1, False, f"derived-low-{i}") for i in range(10)]
+        + [CalibrationSample(0.9, True, f"derived-high-{i}") for i in range(10)]
+    )
+    calibrator = FINCHScoreCalibrator()
+    with pytest.raises(TypeError, match="calibration_sample_required"):
+        calibrator.fit(derived)
+    with pytest.raises(TypeError, match="calibration_sample_required"):
+        calibrator.fit(HostileList(valid))
+
+
+def test_finch_calibration_rejects_integer_subclasses_for_sample_bounds():
+    class ExtendedInt(int):
+        pass
+
+    with pytest.raises(ValueError, match="invalid_min_training_samples"):
+        FINCHScoreCalibrator(min_training_samples=ExtendedInt(20))
+    with pytest.raises(ValueError, match="invalid_min_holdout_samples"):
+        FINCHScoreCalibrator(min_holdout_samples=ExtendedInt(10))
