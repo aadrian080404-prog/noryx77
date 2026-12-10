@@ -1761,3 +1761,38 @@ No distributed, cryptographic, production-readiness or financial-finality claim 
 - In-memory `MemoryStore` remains process-local and does not provide cross-process coordination.
 - This does **not** make StateJournal and the separate memory database one ACID transaction. A crash can still occur after the authoritative state commit and before memory publication; explicit reconciliation remains the recovery mechanism.
 - No change is made to commit authority, verifier semantics, provider settlement or external key custody.
+
+
+## 60. Exact-HEAD verification and cross-workstream status refresh — W01–W12 (2026-12-10)
+
+### Exact source and CI evidence
+- PR #213 exact HEAD: `e5ce4ce0faf3ce7d2850d5937b4c18028f9a4160`.
+- All six workflows associated with this exact HEAD completed with conclusion `success`: NORYX7 tests, NORYX7 Core Verification, NORYX7 Foundation Verification, JARVIS Polyglot Verification, Source Secrecy and Runner Smoke.
+- NORYX7 tests: **1,528 passed**.
+- Core Verification: **1,528 passed, 34 subtests passed**.
+- Foundation: **1,528 passed** and Android Browser Gradle verification ended with **BUILD SUCCESSFUL**.
+- JARVIS Python: **22 passed**; Rust and Go jobs completed successfully.
+- These results apply to the exact HEAD above. They do not imply production readiness or close the architectural limitations below.
+
+### Current source-boundary status
+- W01: Ed25519 principal-proof and durable SQLite key/challenge primitives exist, but authenticated enrollment governance, HTTP challenge/proof integration, principal-backed gateway sessions and per-request proof are not established in the live gateway.
+- W02: `WorkerExecutionEnvelope` is constructed in the canonical HYPERSYNTH path and passed to `CanonicalWorkerAdapter` when `require_worker_envelope=True`. This is opt-in, not the default runtime policy. Strict mode revalidates principal/agent identity, qualification, context, UIF route, capability metadata, Recovery epoch and action digest. The user principal is a distinct optional binding and strict browser mode requires it. The canonical plan loop remains sequential.
+- W03: shared bounded SQLite WAL initialization is adopted by StateJournal, provider ledger, egress, encrypted storage, attestation nonce storage, durable recovery and federation vote journal. Durable encrypted memory uses transactional `put_many_if_absent` for idempotent post-commit repair. StateJournal and memory remain separate databases; no cross-database ACID commit is claimed. Plaintext-compatible StateJournal configuration remains possible unless encryption is configured.
+- W04: Recovery has bounded in-process concurrent admission for in-memory controllers; SQLite-backed controllers fail closed for that API because cross-process durable leases are absent. HYPERSYNTH still executes sequentially; no scheduler integration or distributed leases are claimed.
+- W05: ProviderOperationLedger and ResilientProviderExecutor support stable operation IDs, effect-state fencing and explicit reconciliation. Wiring remains optional and is not universal across all provider/tool entrypoints. Provider-specific signed status, settlement and accounting finality remain open.
+- W06: verification and commit boundaries reject incomplete or non-independent evidence where configured. The current general output verifier is not itself a separately operated semantic proof system; no universal independent verification guarantee is claimed.
+- W07: FINCH calibration has train/holdout separation and baseline gates, but no trusted, independently sourced production holdout population or drift governance is established.
+- W08: application-level egress rules and expiring leases persist and are enforced by NORYX7 adapters. OS firewall, DNS/IP pinning, redirect/socket enforcement and physical radio control are not established.
+- W09: encrypted record storage, key IDs and local persistence exist. External KMS/HSM custody, rotation authority, revocation and disaster recovery remain open.
+- W10: qualification lifecycle and exact skill-version checks exist, with optional durable registry support. Independent signed reviewer attestations and federated authority lifecycle remain open.
+- W11: fixed-membership-epoch quorum evaluation and durable signed-vote journaling exist. Distributed consensus, membership reconfiguration, partition-safe quorum transitions and replicated payload recovery are not established.
+- W12: stable provider operation identity and durable attempt/reconciliation records exist. Signed provider receipts, settlement reconciliation and independently auditable double-entry finality remain open.
+
+### Cross-workstream release gates
+1. Wire authenticated principal proof into the live gateway/session/request path before describing browser clients as principal-authenticated.
+2. Keep strict worker-envelope enforcement explicit until every supported runtime profile supplies the complete authority set; add full HYPERSYNTH end-to-end equivalence and negative-path evidence.
+3. Preserve sequential HYPERSYNTH execution until worker scheduling can prove atomic budget reservation, dependency safety, recovery fencing, cancellation/drain and external-effect reconciliation. Durable Recovery currently rejects process-local concurrent admission.
+4. Require provider-ledger routing for every capability classified as externally effectful; reconcile crash-after-effect and lost-response states with provider-specific evidence.
+5. Establish independent verifier provenance, trusted FINCH holdout data, OS/network egress enforcement, external key custody, membership-safe distributed quorum and settlement/accounting finality.
+
+No claim of production readiness, impenetrable security, distributed execution, cross-database atomicity or financial finality is made. `main` and `architecture-freeze-2026-09-06` remain untouched.
