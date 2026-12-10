@@ -21,6 +21,8 @@ from .crypto import AuthenticatedCipher, EncryptedEnvelope
 from .canonical_digest import canonical_json_bytes
 from .key_lifecycle import KeyLifecycle
 
+from .sqlite_utils import enable_wal
+
 
 def _reject_nonfinite_json_constant(value: str):
     raise ValueError("non_finite_json_constant")
@@ -82,7 +84,7 @@ class StateJournal:
         self._lock = RLock()
         self._closed = False
         self._db = sqlite3.connect(path, timeout=30, isolation_level=None, check_same_thread=False)
-        self._db.execute("PRAGMA journal_mode=WAL")
+        enable_wal(self._db)
         self._db.execute("PRAGMA synchronous=FULL")
         self._db.execute("PRAGMA foreign_keys=ON")
         self._db.execute(
