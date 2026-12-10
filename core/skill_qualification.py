@@ -14,6 +14,8 @@ from threading import RLock
 from typing import Callable
 import re
 
+from .sqlite_utils import enable_wal
+
 _VALID_STATES = frozenset({
     "proposed", "sandboxed", "tested", "approved", "monitored",
     "suspended", "revoked",
@@ -58,7 +60,7 @@ class SkillQualificationRegistry:
         self._db = None
         if sqlite_path is not None:
             self._db = sqlite3.connect(sqlite_path, timeout=30, isolation_level=None, check_same_thread=False)
-            self._db.execute("PRAGMA journal_mode=WAL")
+            enable_wal(self._db)
             self._db.execute("PRAGMA synchronous=FULL")
             self._db.execute(
                 "CREATE TABLE IF NOT EXISTS skill_qualifications ("
