@@ -151,6 +151,16 @@ def test_operation_id_is_required_to_be_bounded_and_nonempty():
             operation_id=" ",
         )
 
+    with pytest.raises(ValueError, match="invalid_provider_operation_id"):
+        executor.execute(
+            "chat",
+            {},
+            principal_id="user",
+            logical_target="provider:chat",
+            authorize=lambda p, c, t: True,
+            operation_id="\\ud800",
+        )
+
 
 
 def test_provider_resilience_rejects_derived_authority_inputs():
