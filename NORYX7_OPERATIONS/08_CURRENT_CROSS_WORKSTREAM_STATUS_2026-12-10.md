@@ -104,3 +104,36 @@ The shared initializer remains fail-closed: it retries only SQLite BUSY/LOCKED o
 The previously listed W01–W12 gaps remain materially unchanged. In particular, do not interpret SQLite WAL convergence as distributed transaction safety; do not promote the worker-envelope opt-in to a default before full authority coverage; do not introduce concurrent HYPERSYNTH execution before durable Recovery leases, cancellation/drain and external-effect reconciliation are demonstrated; and do not claim provider settlement, independent semantic verification, production FINCH holdout governance, OS-enforced egress, external key custody, federation reconfiguration safety, or financial finality.
 
 PR #213 remains open/draft/unmerged. The `main` branch and frozen `architecture-freeze-2026-09-06` baseline remain untouched.
+
+
+## 8. W04/W05/W06 boundary audit and Foundation retry — 2026-12-10
+
+Audit reference HEAD: `d1be2df455b5e8a1acb82df9419805ebcf1f9735`.
+
+### Exact CI outcome for the audit reference
+
+- NORYX7 tests: success.
+- NORYX7 Core Verification: success.
+- JARVIS Polyglot Verification: success.
+- Source Secrecy: success.
+- Runner Smoke: success.
+- Foundation Verification: failed during Gradle dependency resolution. Maven Central returned HTTP 429 (Too Many Requests) for Android Gradle plugin transitive artifacts; the failure occurred before a meaningful Android source compilation result. This is an infrastructure/dependency-resolution failure, not a passing Android verification and not evidence of an Android source defect.
+- The failed Foundation job was explicitly re-run as a retry of that job only. Its retry result must be recorded separately and must not be conflated with the original run or treated as complete until observed.
+
+### W04 — Recovery/fencing audit
+
+The SQLite-backed RecoveryController rejects its process-local concurrent-admission API with `durable_concurrent_admission_unavailable`. Existing cross-controller tests exercise durable SQLite write serialization against a recovery transition. This is not a distributed lease service: active-operation ownership, lease expiry/renewal, worker cancellation/drain and cross-process fencing tokens are not established. The canonical HYPERSYNTH execution plan therefore remains sequential; no parallel admission is promoted.
+
+### W05 — Provider effect classification and ledger coverage
+
+The ToolExecutor capability registry has explicit effect classes (`pure`, `idempotent`, `non_idempotent`, `unknown`). Declared `idempotent` and `non_idempotent` actions are denied unless a ResilientProviderExecutor with a durable ProviderOperationLedger, a valid agent principal and stable execution/action identity is available. Strict mode can reject `unknown` effect classes. The legacy/non-strict unknown or pure handler route remains compatible and must not be interpreted as a universal production-safe effect policy.
+
+A separate ProviderExecutionGateway exposes an optional ledger. When configured, it requires a stable operation ID and routes through ResilientProviderExecutor. Without a ledger, its legacy ExecutionFabric route can dispatch a provider handler but the Provider contract itself has no explicit effect-class metadata. Therefore this route cannot reliably distinguish a read-only operation from an external side effect. Do not solve this by attaching a ledger indiscriminately to all provider calls. The next safe design step is to make effect classification an explicit, versioned provider/capability contract and define fail-closed behavior for unknown effects before widening ledger enforcement. Provider receipts/settlement remain open.
+
+### W06 — Digest and verification semantics
+
+The evidence digest functions bind canonical ContextSnapshot content/version/source IDs and the complete ActionSpec fields/parameters, rejecting unsupported values and derived contract types. Their own module contract explicitly does not authenticate the evidence producer, authorize an action, or prove referenced qualification/route/provider authority. The default VerificationEngine output check is structural (non-null/non-empty); subtask verification checks exact route/result coverage and bounded canonical output, but these checks are not an independently operated semantic proof system. Preserve the independent-verifier gate and do not promote a digest match into semantic truth.
+
+### Integrity constraints
+
+PR #213 remains open/draft/unmerged. The main branch and frozen `architecture-freeze-2026-09-06` baseline remain untouched. No parallel HYPERSYNTH execution, universal provider-ledger claim, distributed Recovery lease claim, or independent semantic-proof claim is introduced by this audit.
