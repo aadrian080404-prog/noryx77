@@ -249,3 +249,44 @@ This addendum refreshes the source-level evidence against the current branch cod
 - This addendum is documentation-only and will produce a new HEAD. The above CI evidence applies only to the exact code HEAD stated above and must not be transferred to the documentation commit.
 
 PR #213 remains open, draft and unmerged. `main` and `architecture-freeze-2026-09-06` remain untouched. No production-readiness, universal ledger, independent semantic-proof, distributed consensus or distributed execution claim is made.
+
+
+## 13. JARVIS provider gateway integration — exact code HEAD 408c68db4f9d8f97661b4ad18f6979109f2ca914 (2026-12-11)
+
+This addendum records the W05/W12 integration and its exact-HEAD verification boundary.
+
+### Canonical provider dispatch
+- `JarvisRuntime._execute_provider_capability` now dispatches through `ProviderExecutionGateway`, rather than calling a separate `ResilientProviderExecutor` directly.
+- `JarvisRuntime` accepts an optional externally managed `ProviderOperationLedger`. The caller owns its lifecycle; the runtime does not silently close an injected ledger.
+- The gateway uses one resilience executor bound to its own provider router. Legacy unknown-effect providers remain executable only when no ledger is configured and strict classification is disabled; that compatibility route still has no durable crash-recovery guarantee.
+- When a ledger is configured, unknown-effect providers fail closed. Explicit `idempotent` / `non_idempotent` providers require the ledger and a stable operation ID. `pure` providers remain on the authorized non-ledger path.
+- The legacy `JarvisRuntime.provider_resilience` attribute remains available for compatibility, but the canonical provider capability callback uses the gateway.
+
+### Stable operation identity
+- The bridge derives the provider operation ID from the admitted execution ID and plan step ID using SHA-256 with the domain separator `noryx7/jarvis-provider-operation/v1\x00`.
+- The reserved operation ID is injected by the bridge after copying planner parameters, so a planner-supplied value cannot override it.
+- Repeating the same request ID and step ID yields the same operation ID; a different request or step produces a different identity.
+- The durable ledger retains that identity for replay fencing and independent reconciliation. The ID is not a provider receipt or proof that a remote service supports idempotency.
+- Provider adapters only forward the operation ID to the remote handler when that provider explicitly advertises idempotency-key support. A non-idempotent provider can still be tracked durably without being told that it supports an idempotency key.
+
+### Regression coverage
+- Added JARVIS end-to-end coverage proving that a declared non-idempotent provider is dispatched through the gateway and recorded as succeeded under the deterministic ledger identity.
+- Added strict-profile coverage proving an unknown-effect provider is rejected before its handler is called.
+- The first test attempt incorrectly assumed a non-idempotent provider necessarily accepts an idempotency key. The test was corrected to assert the durable ledger identity independently of remote key support; the final exact-HEAD run below includes that correction.
+
+### Exact-HEAD verification — 408c68db4f9d8f97661b4ad18f6979109f2ca914
+- NORYX7 Tests: **1,546 passed and 34 subtests passed**.
+- Core Verification: success.
+- JARVIS Polyglot Verification: success; its Python JARVIS suite reported **27 passed**, with Rust and Go jobs successful.
+- Source Secrecy: success.
+- Runner Smoke: success.
+- Foundation Verification: pending at the last poll; no Foundation success is claimed.
+- These results apply to the exact code HEAD above. This addendum is documentation-only and will produce a newer HEAD; the results must not be presented as a fresh run on that documentation commit.
+
+### Remaining W05/W12 gates
+- The injected ledger is optional for backward compatibility; production composition must supply a durable path and configure strict effect classification.
+- Provider-side idempotency behavior, signed provider receipts, provider status-query reconciliation, settlement and double-entry financial finality remain unproven.
+- The independent reconciler authority must be configured by the production composition; a local callback alone is not an external trust authority.
+- No cross-system atomic transaction between provider effect, JARVIS state commit and memory is claimed.
+
+PR #213 remains open, draft and unmerged. `main` and `architecture-freeze-2026-09-06` remain untouched. This integration does not enable parallel HYPERSYNTH execution or alter the W02/W04 recovery gate.
