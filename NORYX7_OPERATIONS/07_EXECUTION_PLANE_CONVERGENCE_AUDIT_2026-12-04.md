@@ -116,3 +116,23 @@ prove that a running thread or external provider stopped.
 - No production-readiness or 90–1000-agent throughput claim is made.
 - CI on this audit commit must be checked separately.
 - `main` and `architecture-freeze-2026-09-06` remain untouched.
+
+
+## 6. Superseding source/CI refresh — exact PR HEAD 2026-12-10
+
+This section supersedes the implementation-status bullets in section 5 where they conflict with the later source.
+
+- The canonical worker adapter has now been implemented and is used by `Hypersynth.run()`. With `require_worker_envelope=True`, HYPERSYNTH builds a complete immutable envelope from runtime evidence and passes it with the live bindings to `CanonicalWorkerAdapter.execute()`. The adapter validates before dispatch and revalidates authorities after the operation.
+- `OperationalAgentFabric` is wired into `HypersynthRuntime` when a qualification registry is explicitly supplied. Strict worker-envelope mode remains opt-in and requires its authority dependencies; default/legacy profiles do not automatically enforce the full envelope.
+- The adapter preserves the two canonical paths: ToolExecutor/ActionGate for registered capabilities and ActionGate for direct agent execution. Recovery epoch fencing, identity checks, UIF route/context evidence, qualification revalidation and result admission remain separate checks.
+- ProviderOperationLedger is supported through the ledger-aware executor, and strict mode refuses non-pure capabilities without that durable ledger. Legacy profiles and other provider entrypoints are not universally ledger-enforced.
+- The canonical HYPERSYNTH plan loop remains sequential. `AgentCoordinator` is not wired into it. In-memory Recovery supports bounded local admission; SQLite-backed Recovery denies process-local concurrent admission until durable cross-process leases exist.
+- The remaining release gates are authenticated gateway proof integration (W01), default-profile envelope rollout and complete end-to-end equivalence evidence (W02), cross-database recovery semantics (W03), durable scheduler/lease and cancellation design (W04), universal provider reconciliation (W05/W12), independent semantic verifier provenance (W06), trusted FINCH holdout/drift governance (W07), OS/network egress enforcement (W08), external KMS/HSM lifecycle (W09), signed qualification authority (W10), and distributed membership/quorum/payload recovery (W11).
+
+### Exact-HEAD verification
+- PR #213 HEAD: `e5ce4ce0faf3ce7d2850d5937b4c18028f9a4160`.
+- All six Actions workflows completed successfully: NORYX7 tests, Core Verification, Foundation Verification, JARVIS Polyglot, Source Secrecy and Runner Smoke.
+- NORYX7 tests: **1,528 passed**; Core Verification: **1,528 passed, 34 subtests passed**.
+- Foundation: **1,528 passed**; Android Browser Gradle verification: **BUILD SUCCESSFUL**.
+- JARVIS Python: **22 passed**; Rust and Go jobs succeeded.
+- These results are for this exact HEAD. They do not establish production readiness, distributed execution, external-effect rollback, full independent verification or financial finality.
