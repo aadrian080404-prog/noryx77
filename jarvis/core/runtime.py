@@ -111,6 +111,8 @@ class JarvisRuntime:
         capabilities: frozenset[str],
         config: HttpProviderConfig,
         headers=None,
+        effect_class: str = "unknown",
+        contract_version: str = "1",
     ) -> None:
         self.register_provider(
             build_http_provider(
@@ -118,6 +120,8 @@ class JarvisRuntime:
                 capabilities=capabilities,
                 config=config,
                 headers=headers,
+                effect_class=effect_class,
+                contract_version=contract_version,
             )
         )
 
