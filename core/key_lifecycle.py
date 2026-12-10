@@ -13,6 +13,8 @@ import json
 import sqlite3
 from threading import RLock
 
+from .sqlite_utils import enable_wal
+
 
 class KeyState(str, Enum):
     ACTIVE = "active"
@@ -56,7 +58,7 @@ class KeyLifecycle:
             self._db = sqlite3.connect(
                 sqlite_path, timeout=30, isolation_level=None, check_same_thread=False,
             )
-            self._db.execute("PRAGMA journal_mode=WAL")
+            enable_wal(self._db)
             self._db.execute("PRAGMA synchronous=FULL")
             self._db.execute(
                 "CREATE TABLE IF NOT EXISTS key_lifecycle_records ("
