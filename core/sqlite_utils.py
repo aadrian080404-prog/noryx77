@@ -15,9 +15,15 @@ def enable_wal(db: sqlite3.Connection, *, timeout_seconds: float = 30.0) -> None
     """
     if not isinstance(db, sqlite3.Connection):
         raise TypeError("sqlite_connection_required")
-    if type(timeout_seconds) not in (int, float) or not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
+    if type(timeout_seconds) not in (int, float):
         raise ValueError("sqlite_wal_timeout_must_be_positive")
-    deadline = time.monotonic() + float(timeout_seconds)
+    try:
+        timeout = float(timeout_seconds)
+    except (OverflowError, ValueError):
+        raise ValueError("sqlite_wal_timeout_must_be_positive") from None
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError("sqlite_wal_timeout_must_be_positive")
+    deadline = time.monotonic() + timeout
     delay = 0.005
     while True:
         try:
