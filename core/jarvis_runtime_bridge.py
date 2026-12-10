@@ -79,7 +79,7 @@ class JarvisRuntimeBridge:
         except UnicodeEncodeError:
             raise ValueError("provider_operation_identity_invalid_unicode") from None
         material = (
-            b"noryx7/jarvis-provider-operation/v1\x00"
+            b"noryx7/jarvis-provider-operation/v2\x00"
             + len(execution_bytes).to_bytes(8, "big")
             + execution_bytes
             + len(step_bytes).to_bytes(8, "big")
