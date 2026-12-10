@@ -71,11 +71,19 @@ class JarvisRuntimeBridge:
     @staticmethod
     def _provider_operation_id(execution_id: str, step_id: str) -> str:
         """Stable identity for one provider effect within one admitted request."""
+        if type(execution_id) is not str or type(step_id) is not str:
+            raise TypeError("provider_operation_identity_strings_required")
+        try:
+            execution_bytes = execution_id.encode("utf-8", errors="strict")
+            step_bytes = step_id.encode("utf-8", errors="strict")
+        except UnicodeEncodeError:
+            raise ValueError("provider_operation_identity_invalid_unicode") from None
         material = (
             b"noryx7/jarvis-provider-operation/v1\x00"
-            + execution_id.encode("utf-8")
-            + b"\x00"
-            + step_id.encode("utf-8")
+            + len(execution_bytes).to_bytes(8, "big")
+            + execution_bytes
+            + len(step_bytes).to_bytes(8, "big")
+            + step_bytes
         )
         return hashlib.sha256(material).hexdigest()
 
