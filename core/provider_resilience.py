@@ -37,7 +37,7 @@ class ProviderExecutionFailure(Exception):
     VALID_EFFECT_STATES = frozenset({"not_applied", "applied", "unknown"})
 
     def __init__(self, message: str, *, effect_status: str) -> None:
-        if effect_status not in self.VALID_EFFECT_STATES:
+        if type(effect_status) is not str or effect_status not in self.VALID_EFFECT_STATES:
             raise ValueError("invalid_provider_effect_status")
         super().__init__(message)
         self.effect_status = effect_status
@@ -65,9 +65,9 @@ class ResilientProviderExecutor:
         self, router: ProviderRouter | None = None, *, max_attempts: int = 3,
         operation_ledger: ProviderOperationLedger | None = None,
     ) -> None:
-        if isinstance(max_attempts, bool) or not isinstance(max_attempts, int) or max_attempts < 1:
+        if type(max_attempts) is not int or max_attempts < 1:
             raise ValueError("invalid_max_attempts")
-        if operation_ledger is not None and not isinstance(operation_ledger, ProviderOperationLedger):
+        if operation_ledger is not None and type(operation_ledger) is not ProviderOperationLedger:
             raise TypeError("invalid_provider_operation_ledger")
         self.router = router or ProviderRouter()
         self.max_attempts = max_attempts
@@ -87,7 +87,7 @@ class ResilientProviderExecutor:
         operation_id: str | None = None,
         authorize_capability: str = "provider_execute",
     ) -> ResilientProviderResult:
-        if not isinstance(principal_id, str) or not principal_id.strip():
+        if type(principal_id) is not str or not principal_id.strip():
             raise PermissionError("provider_principal_required")
         if not callable(authorize):
             raise TypeError("provider_authorizer_required")
@@ -98,7 +98,7 @@ class ResilientProviderExecutor:
                 raise ValueError("stable_provider_operation_id_required_with_ledger")
             operation_id = uuid4().hex
         if (
-            not isinstance(operation_id, str)
+            type(operation_id) is not str
             or not operation_id.strip()
             or len(operation_id.encode("utf-8")) > 128
         ):
