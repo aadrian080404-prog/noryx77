@@ -74,7 +74,7 @@ class JarvisRuntimeBridge:
         material = (
             b"noryx7/jarvis-provider-operation/v1\x00"
             + execution_id.encode("utf-8")
-            + b"\\0"
+            + b"\x00"
             + step_id.encode("utf-8")
         )
         return hashlib.sha256(material).hexdigest()
