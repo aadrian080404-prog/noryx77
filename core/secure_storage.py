@@ -12,6 +12,8 @@ from threading import RLock
 
 from .crypto import AuthenticatedCipher, EncryptedEnvelope
 
+from .sqlite_utils import enable_wal
+
 
 @dataclass(frozen=True)
 class StoredCiphertext:
@@ -59,7 +61,7 @@ class EncryptedRecordStore:
         self._closed = False
         if sqlite_path is not None:
             self._db = sqlite3.connect(sqlite_path, check_same_thread=False, isolation_level=None)
-            self._db.execute("PRAGMA journal_mode=WAL")
+            enable_wal(self._db)
             self._db.execute("PRAGMA synchronous=FULL")
             self._db.execute(
                 """
