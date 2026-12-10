@@ -18,6 +18,8 @@ import time
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
+from core.sqlite_utils import enable_wal
+
 
 _DOMAIN = "noryx7/browser-session-proof/v1"
 _PUBLIC_KEY_SIZE = 32
@@ -154,7 +156,7 @@ class PrincipalKeyRegistry:
             self._db = sqlite3.connect(
                 sqlite_path, timeout=30, isolation_level=None, check_same_thread=False,
             )
-            self._db.execute("PRAGMA journal_mode=WAL")
+            enable_wal(self._db)
             self._db.execute("PRAGMA synchronous=FULL")
             self._db.execute(
                 "CREATE TABLE IF NOT EXISTS principal_keys ("
