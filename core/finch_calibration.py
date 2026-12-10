@@ -88,7 +88,7 @@ class FINCHScoreCalibrator:
             (min_training_samples, "min_training_samples"),
             (min_holdout_samples, "min_holdout_samples"),
         ):
-            if isinstance(value, bool) or not isinstance(value, int) or value < 2:
+            if type(value) is not int or value < 2:
                 raise ValueError(f"invalid_{name}")
         self.min_training_samples = min_training_samples
         self.min_holdout_samples = min_holdout_samples
@@ -109,9 +109,9 @@ class FINCHScoreCalibrator:
 
     @staticmethod
     def _validate_samples(samples: Sequence[CalibrationSample], minimum: int) -> tuple[CalibrationSample, ...]:
-        if not isinstance(samples, (tuple, list)) or len(samples) < minimum:
+        if type(samples) not in (tuple, list) or len(samples) < minimum:
             raise ValueError("insufficient_calibration_samples")
-        if any(not isinstance(item, CalibrationSample) for item in samples):
+        if any(type(item) is not CalibrationSample for item in samples):
             raise TypeError("calibration_sample_required")
         ids = [item.evidence_id for item in samples]
         if len(set(ids)) != len(ids):
