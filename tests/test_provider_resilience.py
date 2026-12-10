@@ -158,7 +158,7 @@ def test_operation_id_is_required_to_be_bounded_and_nonempty():
             principal_id="user",
             logical_target="provider:chat",
             authorize=lambda p, c, t: True,
-            operation_id="\\ud800",
+            operation_id=chr(0xD800),
         )
 
 
