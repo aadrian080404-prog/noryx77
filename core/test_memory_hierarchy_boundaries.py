@@ -28,11 +28,12 @@ def test_memory_hierarchy_rejects_derived_record_and_invalid_field_types():
 
 def test_memory_hierarchy_rejects_integer_level_aliases_and_invalid_unicode():
     hierarchy = MemoryHierarchy()
+    bad_unicode = chr(0xD800)
     with pytest.raises(ValueError, match="invalid_memory_level"):
         hierarchy.put(MemoryRecord("key", "value", 0))
     with pytest.raises(ValueError, match="invalid_memory_record_unicode"):
-        hierarchy.put(MemoryRecord("\\ud800", "value", MemoryLevel.L0))
-    assert hierarchy.get("\\ud800") is None
+        hierarchy.put(MemoryRecord(bad_unicode, "value", MemoryLevel.L0))
+    assert hierarchy.get(bad_unicode) is None
 
 
 def test_memory_hierarchy_bounds_utf8_bytes_and_promotes_atomically():
