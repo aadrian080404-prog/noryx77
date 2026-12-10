@@ -1796,3 +1796,13 @@ No distributed, cryptographic, production-readiness or financial-finality claim 
 5. Establish independent verifier provenance, trusted FINCH holdout data, OS/network egress enforcement, external key custody, membership-safe distributed quorum and settlement/accounting finality.
 
 No claim of production readiness, impenetrable security, distributed execution, cross-database atomicity or financial finality is made. `main` and `architecture-freeze-2026-09-06` remain untouched.
+
+
+## 61. Principal-proof SQLite WAL convergence — W01/W09 (2026-12-10)
+
+- Source review found that `PrincipalKeyRegistry` and `PrincipalProofAuthority` still performed direct one-shot `PRAGMA journal_mode=WAL` initialization, despite the shared bounded initializer already being adopted by the other durable SQLite stores.
+- Both principal-proof constructors now call `core.sqlite_utils.enable_wal`, which retries only transient SQLite BUSY/LOCKED outcomes with bounded backoff and requires the exact WAL mode. No journal-mode downgrade is accepted.
+- Added a regression test that observes both constructors using the shared initializer and verifies the resulting WAL mode.
+- This is a startup-contention hardening change for the W01 trust-anchor and one-time challenge stores. It does not change proof statements, challenge consumption, key revocation, principal session claims or the active-principal lease.
+- Code commits: `b9596210b5393fad7e1e72ecd9c5e331a426084d` and `e88dcb2bfde1445ba3ff9d22d87e862e3a9fe3f6`.
+- Exact-head CI is required; no passing count is claimed for these new commits until the workflows complete.
