@@ -120,3 +120,19 @@ def test_http_provider_does_not_accept_credentials_in_endpoint():
         assert str(exc) == "http_provider_credentials_must_not_be_in_url"
     else:
         raise AssertionError("credentials in endpoint must be rejected")
+
+
+def test_http_provider_preserves_explicit_effect_contract_metadata():
+    provider = build_http_provider(
+        name="http-pure",
+        capabilities=frozenset({"lookup"}),
+        config=HttpProviderConfig(
+            endpoint="https://provider.example/v1",
+        ),
+        effect_class="pure",
+        contract_version="2026-01",
+    )
+    assert provider.effect_class == "pure"
+    assert provider.contract_version == "2026-01"
+    assert provider.supports_idempotency_key is True
+
