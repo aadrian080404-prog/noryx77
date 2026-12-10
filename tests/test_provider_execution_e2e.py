@@ -248,3 +248,12 @@ def test_jarvis_strict_provider_profile_rejects_unknown_effect_before_dispatch()
     assert result.accepted is False
     assert calls == []
     assert runtime.state.get(request_id, principal_id="user") is None
+
+
+def test_jarvis_provider_operation_identity_length_prefix_prevents_delimiter_collisions():
+    from core.jarvis_runtime_bridge import JarvisRuntimeBridge
+
+    first = JarvisRuntimeBridge._provider_operation_id("a\x00b", "c")
+    second = JarvisRuntimeBridge._provider_operation_id("a", "b\x00c")
+    assert first != second
+    assert first == JarvisRuntimeBridge._provider_operation_id("a\x00b", "c")
