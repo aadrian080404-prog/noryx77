@@ -453,3 +453,24 @@ def test_run_if_unchanged_preserves_caller_owned_transaction(tmp_path):
             registry._db.execute("ROLLBACK")
     assert not registry._db.in_transaction
     registry.close()
+
+
+def test_sqlite_skill_qualification_uses_shared_bounded_wal_initializer(tmp_path, monkeypatch):
+    import core.skill_qualification as qualification_module
+
+    calls = []
+    original_enable_wal = qualification_module.enable_wal
+
+    def tracked_enable_wal(db, **kwargs):
+        calls.append(db)
+        return original_enable_wal(db, **kwargs)
+
+    monkeypatch.setattr(qualification_module, "enable_wal", tracked_enable_wal)
+    registry = SkillQualificationRegistry(
+        sqlite_path=str(tmp_path / "shared-wal-qualification.sqlite3")
+    )
+    try:
+        assert calls == [registry._db]
+        assert registry._db.execute("PRAGMA journal_mode").fetchone() == ("wal",)
+    finally:
+        registry.close()
