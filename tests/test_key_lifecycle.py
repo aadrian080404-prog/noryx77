@@ -457,3 +457,22 @@ def test_sqlite_key_state_change_fails_closed_on_tampered_audit_chain(tmp_path, 
         "SELECT state FROM key_lifecycle_records WHERE key_id='signing' AND version=1"
     ).fetchone() == ("active",)
     lifecycle.close()
+
+
+def test_sqlite_key_lifecycle_uses_shared_bounded_wal_initializer(tmp_path, monkeypatch):
+    import core.key_lifecycle as key_lifecycle_module
+
+    calls = []
+    original_enable_wal = key_lifecycle_module.enable_wal
+
+    def tracked_enable_wal(db, **kwargs):
+        calls.append(db)
+        return original_enable_wal(db, **kwargs)
+
+    monkeypatch.setattr(key_lifecycle_module, "enable_wal", tracked_enable_wal)
+    lifecycle = KeyLifecycle(sqlite_path=str(tmp_path / "shared-wal-key-lifecycle.sqlite3"))
+    try:
+        assert calls == [lifecycle._db]
+        assert lifecycle._db.execute("PRAGMA journal_mode").fetchone() == ("wal",)
+    finally:
+        lifecycle.close()
