@@ -171,7 +171,7 @@ def test_jarvis_effectful_provider_uses_gateway_ledger_and_request_stable_id(tmp
 
     def provider(parameters):
         calls.append(parameters)
-        return {"accepted": True, "operation_id": parameters["operation_id"]}
+        return {"accepted": True}
 
     runtime = JarvisRuntime(provider_operation_ledger=ledger)
     runtime.register_provider(
@@ -203,12 +203,10 @@ def test_jarvis_effectful_provider_uses_gateway_ledger_and_request_stable_id(tmp
         + request_id.encode("utf-8") + b"\\0" + step_id.encode("utf-8")
     ).hexdigest()
     assert result.accepted is True
-    assert result.results[0].output["output"] == {
-        "accepted": True, "operation_id": expected_operation_id,
-    }
-    assert calls == [{
-        "payload": {"value": 7}, "operation_id": expected_operation_id,
-    }]
+    assert result.results[0].output["output"] == {"accepted": True}
+    # Non-idempotent providers need not accept an idempotency header; the
+    # stable ID remains durable in NORYX7's operation ledger for reconciliation.
+    assert calls == [{"payload": {"value": 7}}]
     record = ledger.get(expected_operation_id)
     assert record is not None
     assert record.status == "succeeded"
