@@ -94,7 +94,7 @@ def test_membership_digest_is_order_independent_and_epoch_content_sensitive():
         ["node-a", "node-b", "node-c"], ensure_ascii=False, separators=(",", ":"),
     ).encode("utf-8")
     expected = hashlib.sha256(
-        b"noryx7/federation-membership/v1\\x00" + expected_payload
+        b"noryx7/federation-membership/v1\x00" + expected_payload
     ).hexdigest()
     assert first.membership_digest == expected
     assert first.membership_digest == reordered.membership_digest
