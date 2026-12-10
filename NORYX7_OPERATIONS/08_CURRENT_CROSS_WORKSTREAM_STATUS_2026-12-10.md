@@ -290,3 +290,40 @@ This addendum records the W05/W12 integration and its exact-HEAD verification bo
 - No cross-system atomic transaction between provider effect, JARVIS state commit and memory is claimed.
 
 PR #213 remains open, draft and unmerged. `main` and `architecture-freeze-2026-09-06` remain untouched. This integration does not enable parallel HYPERSYNTH execution or alter the W02/W04 recovery gate.
+
+
+## 14. Identity-digest boundary hardening — exact code HEAD 413e4db0fe3fed334f0c909a41c2fd0ac9e7064a (2026-12-11)
+
+### W05 — JARVIS provider operation identity
+- Corrected the provider-operation digest domain separator to an actual NUL byte.
+- A follow-up boundary review found that a delimiter alone is not sufficient because the current Request and PlanStep ID validators do not prohibit embedded NUL characters.
+- Replaced delimiter-only concatenation with an unambiguous length-prefixed encoding: domain separator, 8-byte big-endian execution-ID byte length, UTF-8 execution ID, 8-byte big-endian step-ID byte length, UTF-8 step ID.
+- The bridge requires exact string types and strict UTF-8 encoding for both identity fields.
+- The bridge overwrites planner-supplied __jarvis_operation_id; a planner cannot choose the ledger identity.
+- Regression tests pin the exact length-prefixed digest, verify that planner-supplied identity is ignored, and prove that the formerly colliding pairs ("a\x00b", "c") and ("a", "b\x00c") now produce different IDs.
+
+### W11 — federation membership digest
+- Corrected the membership digest domain separator from the two literal characters backslash/zero to an actual NUL byte.
+- Added a test pinning the canonical digest value using the actual NUL domain separator, while preserving order-independence and membership-content sensitivity.
+- Membership remains a fixed-epoch commitment and journal evidence; this change does not add transport, reconfiguration or distributed consensus.
+
+### Exact-HEAD verification — 413e4db0fe3fed334f0c909a41c2fd0ac9e7064a
+- NORYX7 Tests: **1,547 passed and 34 subtests passed**.
+- NORYX7 Core Verification: **1,547 passed and 34 subtests passed**.
+- JARVIS Polyglot Verification: **28 Python tests passed**; Rust and Go jobs succeeded.
+- Source Secrecy: success.
+- Runner Smoke: success.
+- Foundation Verification: pending at the latest observation; no Foundation success is claimed.
+- All results above are tied to the exact code HEAD stated here. This documentation update creates a newer HEAD; the results must not be transferred to that new commit without rerunning CI.
+
+### Cross-workstream status retained
+- W01/W10 identity and qualification remain distinct from authorization; external revocation and independently signed qualification authority remain open.
+- W02/W04 durable SQLite recovery state does not establish cross-process admission leases/fencing; durable-controller concurrent admission remains deliberately denied.
+- W03 encrypted memory can persist ciphertext, while StateJournal's compatibility default remains plaintext-capable unless composition requires encryption; the protected OperationalNORYXRuntime profile defaults to requiring encryption.
+- W06 output verification remains structural rather than an independent semantic proof.
+- W07 the holdout gate prevents evidence-ID overlap and one-fit reuse, but does not establish an independently governed real-world holdout source.
+- W08 egress remains application-level; no OS firewall, DNS pinning, socket enforcement or physical radio control is claimed.
+- W09 SQLite lifecycle metadata is not external KMS/HSM custody, revocation authority or disaster recovery.
+- W12 provider ledger replay fencing is present, but remote idempotency, signed receipts, settlement and double-entry finality remain unproven.
+
+PR #213 remains open, draft and unmerged. main and architecture-freeze-2026-09-06 remain untouched. No production-readiness or distributed-execution claim is made.
