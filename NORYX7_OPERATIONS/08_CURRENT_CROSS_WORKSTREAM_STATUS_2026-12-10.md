@@ -204,3 +204,48 @@ This addendum records source-level boundaries observed on the current integratio
 At the latest poll, the five non-Foundation workflows for `bbe11959263806f03d732039eb9d4866269365a1` had completed successfully. Both Python test workflows reported **1,543 passed and 34 subtests passed**. Foundation had completed Python compilation and the complete pytest step, while the NORYX Browser/Android verification step was still running. Therefore the exact-HEAD six-workflow gate remains pending; no Foundation success is claimed in this addendum.
 
 PR #213 remains open, draft and unmerged. `main` and `architecture-freeze-2026-09-06` remain untouched. This addendum is documentation only and does not change runtime behavior.
+
+
+## 12. Cross-workstream revalidation — exact code HEAD ca97c34c232309d96bce99fe60e6ee665f846ebc (2026-12-11)
+
+This addendum refreshes the source-level evidence against the current branch code, rather than carrying forward earlier HEAD observations. It is documentation-only.
+
+### W01 / W10 — qualification and identity
+- The operational skill-qualification registry supports optional durable SQLite state and guarded snapshot refresh. This is stronger than an in-process-only registry, but it does not by itself establish an independent signed reviewer authority, federated trust roots or external revocation governance.
+- Qualification remains an eligibility gate, not a substitute for principal authentication, per-action authorization or ActionGate.
+
+### W02 / W04 — canonical execution and recovery
+- `core/recovery.py` persists recovery state and epoch in SQLite.
+- Its source explicitly denies `run_concurrent_if_normal` for a durable controller because active-operation admission accounting remains process-local; durable cross-process leases and fencing are not present in this path.
+- Keep canonical HYPERSYNTH execution sequential under this controller until durable ownership, expiry/renewal, cancellation/drain and cross-process fencing are implemented and tested. A local concurrency primitive is not a distributed worker scheduler.
+
+### W03 / W09 — state, memory and key authority
+- `StateJournal` still supports a plaintext-compatible legacy mode unless composition supplies a cipher and key ID and enables `require_encryption=True`. Production composition must set the requirement explicitly.
+- `EncryptedMemoryStore` requires a key ID for each write (or a configured default) and can use the optional durable encrypted record backend. This does not imply the separate StateJournal is encrypted.
+- `KeyLifecycle` documents that SQLite stores lifecycle metadata only; raw key custody remains the responsibility of an external KMS/HSM adapter. External custody, independent revocation and disaster recovery are not proven by local metadata persistence.
+
+### W05 / W12 — HTTP metadata is plumbed; JARVIS still bypasses the canonical gateway
+- The current HTTP provider builder and `JarvisRuntime.register_http_provider` now accept and preserve explicit `effect_class` and `contract_version` metadata. The default remains `unknown`, preserving legacy compatibility.
+- Source inspection of `jarvis/core/runtime.py` confirms that `register_provider` registers into both `provider_execution` and `provider_resilience`, but `_execute_provider_capability` still invokes `self.provider_resilience.execute` directly.
+- The JARVIS runtime constructs `ProviderExecutionGateway()` without a durable ledger, and the canonical provider capability callback does not call that gateway. The callback also does not pass a caller-stable operation ID to the resilience executor; without a ledger the executor may generate one locally.
+- Consequently, the JARVIS route still does not enforce the versioned effect-class policy, does not require a durable ledger for effectful providers, and does not provide caller-recoverable operation identity for crash reconciliation. Explicit HTTP metadata being available is not equivalent to dispatch enforcement.
+- Do not mark W05 universal provider-effect coverage complete. Do not treat `Idempotency-Key` support as proof of provider-side idempotency, signed receipts or settlement finality.
+
+### W06 / W07 — verification and calibration
+- `VerificationEngine.verify_output` remains a structural output check; it is not an independent semantic verifier, authenticated provenance system or formal proof.
+- FINCH retains the explicit heuristic severity semantics. The isotonic calibrator has a separate holdout gate and rejects training/holdout evidence-ID overlap, but no independently sourced, trusted production holdout dataset is established by these source changes alone.
+
+### W08 — egress
+- SQLite-backed policy and expiring leases provide application-level persistence and cross-instance visibility. The source explicitly does not install an OS firewall, pin DNS answers or control a physical radio. Redirect validation and socket-level enforcement remain separate integration work.
+
+### W11 — federation
+- The vote journal binds persisted votes to a fixed membership epoch and digest, revalidates the durable snapshot and signatures, and rejects conflicting membership within an epoch.
+- It remains an evidence journal/quorum evaluator, not distributed consensus transport, membership reconfiguration, replicated state or partition-safe finality.
+
+### Exact-HEAD verification boundary
+- At the time of this addendum, five workflows on HEAD `ca97c34c232309d96bce99fe60e6ee665f846ebc` had completed successfully: NORYX7 Tests, Core Verification, JARVIS Polyglot Verification, Source Secrecy and Runner Smoke.
+- Both Python test workflows reported **1,544 passed and 34 subtests passed**.
+- Foundation Verification had started and was in progress; its dependency-install step was running. No Foundation success is claimed here.
+- This addendum is documentation-only and will produce a new HEAD. The above CI evidence applies only to the exact code HEAD stated above and must not be transferred to the documentation commit.
+
+PR #213 remains open, draft and unmerged. `main` and `architecture-freeze-2026-09-06` remain untouched. No production-readiness, universal ledger, independent semantic-proof, distributed consensus or distributed execution claim is made.
