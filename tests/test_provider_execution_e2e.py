@@ -199,7 +199,7 @@ def test_jarvis_effectful_provider_uses_gateway_ledger_and_request_stable_id(tmp
     )
 
     expected_operation_id = hashlib.sha256(
-        b"noryx7/jarvis-provider-operation/v1\\0"
+        b"noryx7/jarvis-provider-operation/v1\x00"
         + request_id.encode("utf-8") + b"\\0" + step_id.encode("utf-8")
     ).hexdigest()
     assert result.accepted is True
