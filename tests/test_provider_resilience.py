@@ -149,3 +149,44 @@ def test_operation_id_is_required_to_be_bounded_and_nonempty():
             authorize=lambda p, c, t: True,
             operation_id=" ",
         )
+
+
+
+def test_provider_resilience_rejects_derived_authority_inputs():
+    class ExtendedInt(int):
+        pass
+
+    class ExtendedString(str):
+        pass
+
+    class ExtendedLedger:
+        pass
+
+    with pytest.raises(ValueError, match="invalid_max_attempts"):
+        ResilientProviderExecutor(max_attempts=ExtendedInt(2))
+    with pytest.raises(TypeError, match="invalid_provider_operation_ledger"):
+        ResilientProviderExecutor(operation_ledger=ExtendedLedger())
+
+    executor = ResilientProviderExecutor()
+    executor.register(Provider("only", frozenset({"chat"}), lambda p: {"ok": True}))
+    with pytest.raises(PermissionError, match="provider_principal_required"):
+        executor.execute(
+            "chat", {}, principal_id=ExtendedString("principal"),
+            logical_target="provider:chat", authorize=lambda *_: True,
+        )
+    with pytest.raises(ValueError, match="invalid_provider_operation_id"):
+        executor.execute(
+            "chat", {}, principal_id="principal", logical_target="provider:chat",
+            authorize=lambda *_: True, operation_id=ExtendedString("stable-op"),
+        )
+
+
+def test_provider_failure_rejects_derived_effect_classification():
+    class ExtendedString(str):
+        pass
+
+    with pytest.raises(ValueError, match="invalid_provider_effect_status"):
+        ProviderExecutionFailure(
+            "derived effect classification",
+            effect_status=ExtendedString("not_applied"),
+        )
