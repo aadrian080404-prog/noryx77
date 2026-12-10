@@ -18,6 +18,27 @@ def _wall_clock_seconds() -> int:
     """Return epoch seconds in the integer format required by attestation claims."""
     return int(time.time())
 
+def _enable_wal_with_retry(db: sqlite3.Connection) -> None:
+    """Enable WAL safely when independent processes open the same new database."""
+    deadline = time.monotonic() + 30.0
+    delay = 0.005
+    while True:
+        try:
+            row = db.execute("PRAGMA journal_mode=WAL").fetchone()
+            if type(row) is not tuple or len(row) != 1 or row[0] != "wal":
+                raise RuntimeError("attestation_nonce_store_wal_unavailable")
+            return
+        except sqlite3.OperationalError as exc:
+            code = getattr(exc, "sqlite_errorcode", None)
+            primary_code = code & 0xFF if type(code) is int else None
+            if primary_code not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                raise
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise
+            time.sleep(min(delay, remaining))
+            delay = min(delay * 2, 0.1)
+
 
 @dataclass(frozen=True)
 class Attestation:
@@ -57,12 +78,21 @@ class RuntimeIdentity:
             sqlite_path, timeout=30, isolation_level=None, check_same_thread=False
         )
         if self._db is not None:
-            self._db.execute("PRAGMA journal_mode=WAL")
-            self._db.execute("PRAGMA synchronous=FULL")
-            self._db.execute(
-                "CREATE TABLE IF NOT EXISTS runtime_attestation_nonces ("
-                "nonce TEXT PRIMARY KEY, runtime_id TEXT NOT NULL, consumed_at INTEGER NOT NULL)"
-            )
+            try:
+                # journal_mode is a database-wide transition. Two fresh
+                # processes can race while both open the same SQLite file;
+                # retry only transient BUSY/LOCKED outcomes and fail closed
+                # if WAL cannot be established within the bounded window.
+                _enable_wal_with_retry(self._db)
+                self._db.execute("PRAGMA synchronous=FULL")
+                self._db.execute(
+                    "CREATE TABLE IF NOT EXISTS runtime_attestation_nonces ("
+                    "nonce TEXT PRIMARY KEY, runtime_id TEXT NOT NULL, consumed_at INTEGER NOT NULL)"
+                )
+            except BaseException:
+                self._db.close()
+                self._db = None
+                raise
         self._closed = False
 
     def bind(self, attestation: Attestation) -> None:
