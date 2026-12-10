@@ -72,7 +72,7 @@ class JarvisRuntimeBridge:
     def _provider_operation_id(execution_id: str, step_id: str) -> str:
         """Stable identity for one provider effect within one admitted request."""
         material = (
-            b"noryx7/jarvis-provider-operation/v1\\0"
+            b"noryx7/jarvis-provider-operation/v1\x00"
             + execution_id.encode("utf-8")
             + b"\\0"
             + step_id.encode("utf-8")
