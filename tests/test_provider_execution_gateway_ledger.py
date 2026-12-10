@@ -94,7 +94,7 @@ def test_reconciled_applied_operation_remains_fenced_against_replay(tmp_path):
         raise TimeoutError("response lost after dispatch")
 
     gateway = ProviderExecutionGateway(operation_ledger=ledger)
-    gateway.register(Provider("primary", frozenset({"payment"}), provider))
+    gateway.register(Provider("primary", frozenset({"payment"}), provider, effect_class="non_idempotent"))
     with pytest.raises(ProviderOutcomeIndeterminate):
         gateway.execute(
             "payment", {"amount": 25}, principal_id="principal",
@@ -134,7 +134,7 @@ def test_reconciled_not_applied_operation_can_resume_with_same_stable_id(tmp_pat
         return {"settled": True}
 
     gateway = ProviderExecutionGateway(operation_ledger=ledger)
-    gateway.register(Provider("primary", frozenset({"payment"}), provider))
+    gateway.register(Provider("primary", frozenset({"payment"}), provider, effect_class="non_idempotent"))
     with pytest.raises(ProviderOutcomeIndeterminate):
         gateway.execute(
             "payment", {"amount": 25}, principal_id="principal",
