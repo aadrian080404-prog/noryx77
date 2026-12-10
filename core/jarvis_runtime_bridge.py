@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 from typing import Any
 
 from core.contracts import ActionSpec, VerificationResult
@@ -68,6 +69,17 @@ class JarvisRuntimeBridge:
         )
 
     @staticmethod
+    def _provider_operation_id(execution_id: str, step_id: str) -> str:
+        """Stable identity for one provider effect within one admitted request."""
+        material = (
+            b"noryx7/jarvis-provider-operation/v1\\0"
+            + execution_id.encode("utf-8")
+            + b"\\0"
+            + step_id.encode("utf-8")
+        )
+        return hashlib.sha256(material).hexdigest()
+
+    @staticmethod
     def _runtime_step(step: PlanStep) -> RuntimePlanStep:
         return RuntimePlanStep(
             step_id=step.step_id,
@@ -104,6 +116,15 @@ class JarvisRuntimeBridge:
             ):
                 raise PermissionError("capability_denied")
 
+            action_parameters = dict(envelope.parameters)
+            if envelope.action_type == "provider_execute":
+                # Reserved field is overwritten, never trusted from the planner.
+                action_parameters["__jarvis_operation_id"] = (
+                    self._provider_operation_id(
+                        envelope.execution_id, envelope.step_id
+                    )
+                )
+
             action = ActionSpec(
                 action_id=f"{envelope.execution_id}:{envelope.step_id}:{envelope.nonce}",
                 # JARVIS capabilities and Core action types are distinct
@@ -113,7 +134,7 @@ class JarvisRuntimeBridge:
                 action_type="jarvis_capability",
                 target=envelope.target,
                 parameters={
-                    **dict(envelope.parameters),
+                    **action_parameters,
                     "__jarvis_step_id": envelope.step_id,
                     "__jarvis_capability": envelope.action_type,
                     "__jarvis_principal_id": request.principal_id,
