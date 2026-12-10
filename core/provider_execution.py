@@ -48,7 +48,11 @@ class ProviderExecutionGateway:
     def __init__(
         self, router: ProviderRouter | None = None, *,
         operation_ledger: ProviderOperationLedger | None = None,
+        require_explicit_effect_class: bool = False,
     ) -> None:
+        if type(require_explicit_effect_class) is not bool:
+            raise TypeError("invalid_explicit_provider_effect_policy")
+        self.require_explicit_effect_class = require_explicit_effect_class
         self.router = router or ProviderRouter()
         if operation_ledger is not None and type(operation_ledger) is not ProviderOperationLedger:
             raise TypeError("invalid_provider_operation_ledger")
@@ -92,7 +96,14 @@ class ProviderExecutionGateway:
         if not callable(authorize):
             raise TypeError("provider_authorizer_required")
 
-        if self._resilient is not None:
+        provider = self.router.resolve(capability)
+        effect_class = provider.effect_class
+        if effect_class == "unknown":
+            if self.require_explicit_effect_class or self.operation_ledger is not None:
+                raise PermissionError("provider_effect_class_required")
+        elif effect_class in {"idempotent", "non_idempotent"}:
+            if self.operation_ledger is None or self._resilient is None:
+                raise PermissionError("provider_operation_ledger_required")
             if operation_id is None:
                 raise ValueError("stable_provider_operation_id_required_with_ledger")
             result = self._resilient.execute(
@@ -109,8 +120,9 @@ class ProviderExecutionGateway:
                 output=result.output, operation_id=result.operation_id,
                 attempts=result.attempts,
             )
+        # Pure providers never enter the side-effect ledger. Their call still
+        # crosses the normal per-call ExecutionFabric authorization boundary.
 
-        provider = self.router.resolve(capability)
 
         adapter = _ProviderAdapter(provider)
         fabric = ExecutionFabric(
