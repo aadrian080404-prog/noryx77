@@ -74,3 +74,33 @@ No claim is made of impenetrable security, production readiness, distributed exe
 ## 5. Principal-proof startup hardening — W01/W09 (2026-12-10)
 
 Both `PrincipalKeyRegistry` and `PrincipalProofAuthority` now initialize SQLite WAL through the shared bounded retry helper. This closes the duplicated one-shot journal-mode initialization path and aligns principal trust-anchor/challenge stores with the other durable subsystems. A focused regression test asserts both constructors use the helper and leave the database in WAL mode. The change does not add enrollment, external key custody or distributed authority.
+
+
+## 6. Cross-workstream persistence hardening and exact-HEAD CI — 2026-12-10
+
+Exact verified HEAD: `23ec2baf14258605d568d00ccab9fcf84b3e9fb8`.
+
+All six GitHub Actions workflows completed successfully for this exact HEAD:
+
+| Workflow | Exact result |
+|---|---|
+| NORYX7 tests | 1,531 passed |
+| NORYX7 Core Verification | 1,531 passed; 34 subtests passed |
+| NORYX7 Foundation Verification | 1,531 passed; Android Browser: BUILD SUCCESSFUL |
+| JARVIS Polyglot Verification | success |
+| Source Secrecy | success |
+| Runner Smoke | success |
+
+Additional SQLite initialization convergence:
+
+- W03/W09: `core/key_lifecycle.py` now uses the shared bounded `enable_wal` initializer; its regression test verifies the helper invocation and resulting WAL mode.
+- W03/W10: `core/skill_qualification.py` now uses the same initializer; its regression test verifies the helper invocation and resulting WAL mode.
+- W03: `test_postcommit_memory_reconciliation_is_idempotent_across_runtime_connections` exercises two runtime instances and concurrent reconciliation against shared durable state. The complete Foundation suite confirms the test collection includes the new test.
+
+The shared initializer remains fail-closed: it retries only SQLite BUSY/LOCKED outcomes within a bounded deadline and rejects any result other than WAL. These changes align local durable-store initialization; they do not provide cross-database ACID, external KMS/HSM custody, distributed leases, or universal provider-ledger coverage.
+
+## 7. Remaining cross-workstream gates
+
+The previously listed W01–W12 gaps remain materially unchanged. In particular, do not interpret SQLite WAL convergence as distributed transaction safety; do not promote the worker-envelope opt-in to a default before full authority coverage; do not introduce concurrent HYPERSYNTH execution before durable Recovery leases, cancellation/drain and external-effect reconciliation are demonstrated; and do not claim provider settlement, independent semantic verification, production FINCH holdout governance, OS-enforced egress, external key custody, federation reconfiguration safety, or financial finality.
+
+PR #213 remains open/draft/unmerged. The `main` branch and frozen `architecture-freeze-2026-09-06` baseline remain untouched.
