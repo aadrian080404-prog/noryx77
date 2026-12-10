@@ -6,6 +6,8 @@ import sqlite3
 from threading import Condition, RLock
 from typing import Callable, TypeVar
 
+from .sqlite_utils import enable_wal
+
 
 class RecoveryState(str, Enum):
     NORMAL = "normal"
@@ -46,7 +48,7 @@ class RecoveryController:
         self._state = RecoveryState.NORMAL
         self._epoch = 0
         if self._db is not None:
-            self._db.execute("PRAGMA journal_mode=WAL")
+            enable_wal(self._db)
             self._db.execute("PRAGMA synchronous=FULL")
             self._db.execute(
                 "CREATE TABLE IF NOT EXISTS recovery_state ("
