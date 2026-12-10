@@ -172,3 +172,15 @@ The earlier section 6 described an implementation gap that has since changed. On
 - The canonical HYPERSYNTH plan loop remains sequential. The separate bounded AgentCoordinator is not substituted into it; SQLite-backed Recovery explicitly rejects its process-local concurrent-admission API until durable cross-process leases exist.
 
 Exact-HEAD CI: all six workflows succeeded; NORYX7 tests and Core Verification each report **1,528 passed**, Core Verification includes **34 subtests**, Foundation reports **1,528 passed** and Android Browser verification **BUILD SUCCESSFUL**. This supersedes the older "not yet constructed/passed" statement, but does not close W01, independent W06 verification, W08/W09 external enforcement/custody, W11 distributed consensus or W12 financial finality.
+
+
+## 13. Live gateway proof integration and durable-store startup convergence — 2026-12-10
+
+The previous W01 wording that the proof primitive was not connected to the HTTP gateway is superseded by the current source:
+
+- `POST /v1/session/challenge` decodes the exact base64 session-body bytes, validates the client label and requests a challenge bound to POST `/v1/session`, audience, key ID/version, client label and SHA-256 of those exact bytes.
+- `POST /v1/session` consumes the challenge and Ed25519 signature before issuing an `authenticated_user_principal` session. When a durable proof authority is configured, legacy bootstrap-only session issuance is rejected.
+- `POST /v1/execute` verifies the session, obtains an active-principal lease against key revocation and passes a validated `AuthenticatedUserPrincipal` to the protected runtime. Gateway construction requires a durable proof authority and protected worker-envelope runtime.
+- End-to-end tests cover successful challenge/session issuance, invalid proof, duplicate JSON keys, exact-body binding, revoked-session denial and revocation serialization against an in-flight dispatch.
+- Enrollment governance remains authority-controlled and pre-enrolled; no public self-enrollment workflow or external KMS/HSM custody is implied. The authenticated profile is opt-in at gateway construction; legacy deployments without a proof authority retain the explicitly untrusted client-label bootstrap profile.
+- Both durable proof stores now use the shared bounded SQLite WAL initializer. This prevents a one-shot journal-mode race at concurrent startup; it does not create distributed consensus or external trust custody.
