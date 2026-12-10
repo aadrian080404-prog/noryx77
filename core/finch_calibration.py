@@ -109,7 +109,9 @@ class FINCHScoreCalibrator:
 
     @staticmethod
     def _validate_samples(samples: Sequence[CalibrationSample], minimum: int) -> tuple[CalibrationSample, ...]:
-        if type(samples) not in (tuple, list) or len(samples) < minimum:
+        if type(samples) not in (tuple, list):
+            raise TypeError("calibration_samples_sequence_required")
+        if len(samples) < minimum:
             raise ValueError("insufficient_calibration_samples")
         if any(type(item) is not CalibrationSample for item in samples):
             raise TypeError("calibration_sample_required")
