@@ -1,6 +1,7 @@
 """Shared fail-closed SQLite initialization primitives."""
 from __future__ import annotations
 
+import math
 import sqlite3
 import time
 
@@ -14,7 +15,7 @@ def enable_wal(db: sqlite3.Connection, *, timeout_seconds: float = 30.0) -> None
     """
     if not isinstance(db, sqlite3.Connection):
         raise TypeError("sqlite_connection_required")
-    if type(timeout_seconds) not in (int, float) or timeout_seconds <= 0:
+    if type(timeout_seconds) not in (int, float) or not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
         raise ValueError("sqlite_wal_timeout_must_be_positive")
     deadline = time.monotonic() + float(timeout_seconds)
     delay = 0.005
