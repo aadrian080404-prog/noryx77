@@ -158,3 +158,89 @@ def test_jarvis_provider_generic_failure_does_not_retry_secondary():
     assert calls == ["primary"]
     assert runtime.state.get(request_id, principal_id="user") is None
     assert runtime.execution_traces[request_id].verify() is True
+
+
+def test_jarvis_effectful_provider_uses_gateway_ledger_and_request_stable_id(tmp_path):
+    import hashlib
+
+    from core.provider_operation_ledger import ProviderOperationLedger
+    from core.provider_router import Provider
+
+    ledger = ProviderOperationLedger(str(tmp_path / "jarvis-provider-ledger.sqlite"))
+    calls = []
+
+    def provider(parameters):
+        calls.append(parameters)
+        return {"accepted": True, "operation_id": parameters["operation_id"]}
+
+    runtime = JarvisRuntime(provider_operation_ledger=ledger)
+    runtime.register_provider(
+        Provider(
+            "durable-writer", frozenset({"write"}), provider,
+            effect_class="non_idempotent", contract_version="2026-12",
+        )
+    )
+    runtime.grant("user", "provider_execute", "provider:write")
+
+    request_id = "jarvis-ledger-request-001"
+    step_id = "ledger-step"
+    plan = Plan(
+        request_id=request_id,
+        steps=(PlanStep(
+            step_id=step_id,
+            capability="provider_execute",
+            target="provider:write",
+            parameters={"provider_capability": "write", "payload": {"value": 7}},
+        ),),
+    )
+    frontend = _wake()
+    result = JarvisFacade(runtime=runtime, frontend=frontend).accept_input(
+        frontend.build_input("scrivi tramite provider"), plan,
+    )
+
+    expected_operation_id = hashlib.sha256(
+        b"noryx7/jarvis-provider-operation/v1\\0"
+        + request_id.encode("utf-8") + b"\\0" + step_id.encode("utf-8")
+    ).hexdigest()
+    assert result.accepted is True
+    assert result.results[0].output["output"] == {
+        "accepted": True, "operation_id": expected_operation_id,
+    }
+    assert calls == [{
+        "payload": {"value": 7}, "operation_id": expected_operation_id,
+    }]
+    record = ledger.get(expected_operation_id)
+    assert record is not None
+    assert record.status == "succeeded"
+    assert record.attempt_count == 1
+    assert record.provider == "durable-writer"
+    assert runtime.state.get(request_id, principal_id="user").state.status == "committed"
+    ledger.close()
+
+
+def test_jarvis_strict_provider_profile_rejects_unknown_effect_before_dispatch():
+    from core.provider_router import Provider
+
+    calls = []
+    runtime = JarvisRuntime(require_explicit_provider_effect_class=True)
+    runtime.register_provider(
+        Provider("legacy", frozenset({"chat"}), lambda p: calls.append(p))
+    )
+    runtime.grant("user", "provider_execute", "provider:chat")
+
+    request_id = "jarvis-strict-unknown-001"
+    plan = Plan(
+        request_id=request_id,
+        steps=(PlanStep(
+            step_id="strict-step", capability="provider_execute",
+            target="provider:chat",
+            parameters={"provider_capability": "chat", "payload": {"message": "x"}},
+        ),),
+    )
+    frontend = _wake()
+    result = JarvisFacade(runtime=runtime, frontend=frontend).accept_input(
+        frontend.build_input("usa provider"), plan,
+    )
+    assert result.accepted is False
+    assert calls == []
+    assert runtime.state.get(request_id, principal_id="user") is None
