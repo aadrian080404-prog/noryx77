@@ -11,6 +11,8 @@ from typing import Sequence
 
 from .federation_quorum import FederationQuorum, NodeVote, QuorumResult
 
+from .sqlite_utils import enable_wal
+
 
 class FederationVoteJournal:
     def __init__(self, path: str) -> None:
@@ -24,7 +26,7 @@ class FederationVoteJournal:
         self._lock = RLock()
         self._closed = False
         self._db = sqlite3.connect(path, timeout=30, isolation_level=None, check_same_thread=False)
-        self._db.execute("PRAGMA journal_mode=WAL")
+        enable_wal(self._db)
         self._db.execute("PRAGMA synchronous=FULL")
         self._db.execute(
             """
