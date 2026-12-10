@@ -1688,3 +1688,34 @@ All six CI workflows, when green, establish only the tested repository state. Th
 4. W08/W09: move beyond application-level egress leases and local key providers to OS/network enforcement and external KMS/HSM custody.
 5. W11/W12: establish membership-safe distributed consensus and independently reconciled financial settlement/double-entry finality.
 
+
+
+## 57. Cross-process attestation nonce-store initialization — W09/W10 (2026-12-10)
+
+### Failure observed on exact PR HEAD `a810c7e6ac05e87d5a36b35d3bead33ab392c57d`
+- The NORYX7 Tests workflow completed with **1,517 passed, 34 subtests passed and 1 failed**.
+- The failing regression was `tests/test_attestation.py::test_runtime_identity_nonce_is_single_use_across_os_processes`.
+- Both spawned processes opened the same new SQLite file. One failed during `PRAGMA journal_mode=WAL` with `sqlite3.OperationalError: database is locked`; the other then failed at the synchronization barrier. The nonce uniqueness assertion was therefore never reached.
+- The other five workflows on that exact SHA completed successfully, but their results do not turn the full test workflow green.
+
+### Corrective implementation
+- Source commit: `62252de9249c7bd7f970faf5673326b7dfd8119e` (`core/attestation.py`).
+- Added bounded retry with exponential backoff for SQLite BUSY/LOCKED outcomes while enabling WAL.
+- The helper requires SQLite to report WAL mode explicitly; non-transient errors and timeout remain failures.
+- Initialization closes the connection and propagates the error if WAL/schema setup cannot complete. It does not silently fall back to a weaker journal mode.
+- The existing OS-process nonce single-use regression remains the acceptance test; it was not weakened or skipped.
+
+### Verification status
+- The corrective source commit is present on `integration/postit-inventory-2026-12-02`.
+- No workflow run has yet been returned for source commit `62252de9249c7bd7f970faf5673326b7dfd8119e`.
+- Therefore the retry implementation is **not yet CI-verified** and no passing test count is claimed for it.
+- The previous 1,517-pass / 1-failure result belongs only to `a810c7e6ac05e87d5a36b35d3bead33ab392c57d`; it must not be transferred to the corrective commit.
+
+### Remaining coordinated gates — unchanged
+1. W03/W05: make post-commit memory reconciliation safe against concurrent cross-process repairers; complete provider status reconciliation and distinguish provider success, settlement and accounting finality.
+2. W01/W02/W04: finish canonical worker-envelope enforcement across the actual HYPERSYNTH runtime while preserving ActionGate, ToolExecutor, UIF, identity and Recovery semantics; only then evaluate bounded pure-step concurrency.
+3. W06/W07/W10: independently govern verifier identity/provenance, validate FINCH calibration on audited holdout populations, and bind qualification evidence to external authority.
+4. W08/W09: establish OS/network-level egress enforcement and external KMS/HSM custody, rotation, revocation and recovery.
+5. W11/W12: establish authenticated membership transitions, quorum-intersection safety, distributed proposal/payload recovery and independently reconciled financial settlement with idempotent double-entry records.
+
+No distributed, cryptographic, production-readiness or financial-finality claim is inferred from this corrective change.
