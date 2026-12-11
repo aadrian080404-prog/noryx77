@@ -398,11 +398,11 @@ def test_tool_executor_pins_provider_effect_and_version_across_failover(
         )
 
     router.register(Provider(
-        "primary", frozenset({"payment"}), primary,
+        "primary", frozenset({"payments"}), primary,
         effect_class="non_idempotent", contract_version="contract-v1",
     ))
     router.register(Provider(
-        "secondary", frozenset({"payment"}),
+        "secondary", frozenset({"payments"}),
         lambda payload: secondary_calls.append(payload) or {"charged": True},
         effect_class=secondary_effect_class,
         contract_version=secondary_contract_version,
@@ -419,12 +419,12 @@ def test_tool_executor_pins_provider_effect_and_version_across_failover(
         require_explicit_effect_class=True,
     )
     tool.capabilities.register(
-        "payment", lambda *_: {"legacy_handler_must_not_run": True},
+        "payments", lambda *_: {"legacy_handler_must_not_run": True},
         effect_class="non_idempotent",
     )
     principal, _ = AgentIdentityAuthority.generate("principal-1")
     action = ActionSpec(
-        "action-1", "payment", target="merchant:1", execution_id="execution-1",
+        "action-1", "payments", target="merchant:1", execution_id="execution-1",
     )
 
     output, verification = tool.execute(
