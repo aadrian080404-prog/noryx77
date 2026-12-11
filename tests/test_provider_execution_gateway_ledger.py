@@ -325,3 +325,46 @@ def test_gateway_failover_rejects_provider_with_mismatched_effect_contract(tmp_p
     assert record.attempt_count == 1
     assert calls == []
     ledger.close()
+
+
+def test_gateway_retries_prepared_operation_after_authorization_is_restored(tmp_path):
+    ledger = ProviderOperationLedger(str(tmp_path / "gateway-auth-retry.sqlite"))
+    calls = []
+    gateway = ProviderExecutionGateway(operation_ledger=ledger)
+    gateway.register(
+        Provider(
+            "primary", frozenset({"write"}),
+            lambda payload: calls.append(payload) or {"written": True},
+            effect_class="non_idempotent",
+        )
+    )
+
+    def denied(*_):
+        return False
+
+    with pytest.raises(PermissionError, match="execution_not_authorized"):
+        gateway.execute(
+            "write", {"value": 1}, principal_id="principal",
+            logical_target="resource:1", authorize_capability="provider_write",
+            authorize=denied, operation_id="stable-auth-retry-1",
+        )
+
+    prepared = ledger.get("stable-auth-retry-1")
+    assert prepared.status == "prepared"
+    assert prepared.attempt_count == 0
+    assert calls == []
+
+    result = gateway.execute(
+        "write", {"value": 1}, principal_id="principal",
+        logical_target="resource:1", authorize_capability="provider_write",
+        authorize=lambda *_: True, operation_id="stable-auth-retry-1",
+    )
+
+    completed = ledger.get("stable-auth-retry-1")
+    assert result.operation_id == "stable-auth-retry-1"
+    assert result.output == {"written": True}
+    assert completed.status == "succeeded"
+    assert completed.attempt_count == 1
+    assert completed.provider == "primary"
+    assert len(calls) == 1
+    ledger.close()
