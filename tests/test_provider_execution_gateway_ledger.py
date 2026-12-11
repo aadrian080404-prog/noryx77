@@ -402,7 +402,7 @@ def test_tool_executor_pins_provider_effect_and_version_across_failover(
         effect_class="non_idempotent", contract_version="contract-v1",
     ))
     router.register(Provider(
-        "secondary", frozenset({"payment}),
+        "secondary", frozenset({"payment"}),
         lambda payload: secondary_calls.append(payload) or {"charged": True},
         effect_class=secondary_effect_class,
         contract_version=secondary_contract_version,
