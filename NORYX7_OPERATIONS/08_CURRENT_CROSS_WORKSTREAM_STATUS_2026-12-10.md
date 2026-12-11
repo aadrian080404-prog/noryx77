@@ -345,3 +345,40 @@ PR #213 remains open, draft and unmerged. main and architecture-freeze-2026-09-0
 - NORYX7 Tests and Core Verification were still running; no count is claimed for this head yet.
 - Foundation Verification remained pending with no job returned at the last observation.
 - These are in-progress observations for the exact code HEAD above. This documentation update creates a newer HEAD and requires its own CI verification.
+
+
+## 16. Canonical provider contract and JARVIS retry identity — code HEAD e3fc27009e1f8ff23df94b38ffdc54e007565884
+
+### W05 / W12 — provider contract pinned through ToolExecutor
+- The canonical ToolExecutor now resolves the selected provider's declared effect class and contract version before dispatch.
+- An explicit provider effect class must match the capability's declared effect class. The compatibility profile may still accept a legacy provider whose class is unknown, but it pins failover to that same unknown class and version; strict mode rejects unknown classes.
+- The ResilientProviderExecutor receives the selected provider's effect class and contract version as immutable expectations for the attempt sequence. A secondary provider with a different effect class or contract version is rejected before its handler is invoked.
+- Added regression coverage for both mismatched effect class and mismatched contract version after a typed not_applied result. The ledger remains at one attempt and the secondary provider is not called.
+- This is failover contract consistency; it does not establish provider-side idempotency, remote status reconciliation, signed receipts or settlement finality.
+
+### W05 — stable JARVIS operation identity at the actual ledger boundary
+- Moved the length-prefixed v2 JARVIS operation-ID derivation into a shared helper used by both JarvisRuntimeBridge and ToolExecutor.
+- For delegated JARVIS capabilities, ToolExecutor recomputes the operation ID from the admitted execution ID and plan step ID, then compares it with the bridge-supplied reserved identity. Mismatches and malformed identities fail closed.
+- The provider ledger therefore uses the stable execution/step identity rather than the bridge action ID, which includes a per-dispatch nonce and is not stable across retries.
+- Added an end-to-end ledger regression test with two distinct bridge nonces for the same execution/step: the second dispatch is fenced by the same durable operation record and does not call the provider again.
+- The v2 identity format remains length-prefixed and versioned. Existing persisted v1 operation IDs must be reconciled by their stored ID; no automatic replay or migration is claimed.
+
+### Exact-HEAD verification — e3fc27009e1f8ff23df94b38ffdc54e007565884
+- NORYX7 Tests: **1,554 passed and 34 subtests passed**.
+- Core Verification: success; the test job also reports **1,554 passed and 34 subtests passed**.
+- JARVIS Polyglot Verification: Python **28 passed**; Rust and Go jobs succeeded.
+- Source Secrecy: success.
+- Runner Smoke: success.
+- Foundation Verification: pending with no job returned at the latest poll; no Foundation success is claimed.
+- All results are tied to the exact code HEAD above. This operations-document update creates a newer documentation HEAD and requires a separate CI cycle.
+
+### Cross-workstream gates retained
+- W01/W10: external principal revocation and independently signed qualification authority remain open.
+- W02/W04: canonical HYPERSYNTH remains sequential; durable cross-process leases, fencing, cancellation and drain are required before parallel execution.
+- W03/W09: external KMS/HSM custody, key revocation/recovery and strict encryption composition remain open.
+- W06/W07: independent semantic verification and a governed real-world FINCH holdout remain open.
+- W08: OS/network-level egress enforcement remains unproven.
+- W11: fixed-membership vote journaling is not distributed consensus or membership reconfiguration.
+- W12: signed provider receipts, settlement and double-entry financial finality remain unproven.
+
+PR #213 remains open, draft and unmerged. `main` and `architecture-freeze-2026-09-06` remain untouched. No production-readiness or distributed-execution claim is made.
