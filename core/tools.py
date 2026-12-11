@@ -174,6 +174,21 @@ class ToolExecutor:
                 return None, VerificationResult(
                     False, "tool_identity", "stable_provider_operation_id_required",
                 )
+            # Pin the complete provider effect contract before the first
+            # attempt. A later provider is eligible for failover only when it
+            # matches both the selected provider's effect class and version.
+            try:
+                provider_contract = self.provider_executor.router.resolve(
+                    capability_name,
+                )
+            except (LookupError, ValueError):
+                return None, VerificationResult(
+                    False, "tool_policy", "provider_route_unavailable",
+                )
+            if provider_contract.effect_class != metadata.effect_class:
+                return None, VerificationResult(
+                    False, "tool_policy", "provider_effect_class_mismatch",
+                )
             operation_id = provider_operation_id(
                 effective_execution_id, action.action_id,
             )
@@ -183,6 +198,8 @@ class ToolExecutor:
                 logical_target=action.target,
                 authorize=lambda *_: True,
                 operation_id=operation_id,
+                expected_effect_class=provider_contract.effect_class,
+                expected_contract_version=provider_contract.contract_version,
             ).output
         else:
             dispatch = lambda: handler(action.target, dict(action.parameters))
