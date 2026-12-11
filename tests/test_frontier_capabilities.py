@@ -4,11 +4,15 @@ from core.device_fabric import Device, DeviceFabric
 from core.multimodal import MediaRef, Modality, MultimodalInput
 from core.tool_protocol import ToolRegistry, ToolSpec
 
-def test_provider_failover():
-    r=ProviderRouter()
-    r.register(Provider("bad",frozenset({"chat"}),lambda _: (_ for _ in ()).throw(RuntimeError())))
-    r.register(Provider("good",frozenset({"chat"}),lambda x: x["ok"]))
-    assert r.execute("chat",{"ok":7})==7
+def test_provider_router_does_not_infer_safe_failover_from_generic_exception():
+    r = ProviderRouter()
+    secondary_calls = []
+    r.register(Provider("bad", frozenset({"chat"}), lambda _: (_ for _ in ()).throw(RuntimeError())))
+    r.register(Provider("good", frozenset({"chat"}), lambda x: secondary_calls.append(x) or x["ok"]))
+    import pytest
+    with pytest.raises(RuntimeError):
+        r.execute("chat", {"ok": 7})
+    assert secondary_calls == []
 
 def test_job_supervisor_bounded_retry():
     s=JobSupervisor(max_attempts=2); s.submit("j")

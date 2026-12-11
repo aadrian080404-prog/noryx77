@@ -21,6 +21,8 @@ T = TypeVar("T")
 
 
 def _identity_field(value: str) -> bytes:
+    if type(value) is not str:
+        raise TypeError("identity_field_must_be_exact_text")
     encoded = value.encode("utf-8")
     if not encoded or len(encoded) > MAX_ID_SIZE:
         raise ValueError("identity_field_size_exceeded")
@@ -34,12 +36,18 @@ class AgentIdentity:
     version: int = IDENTITY_VERSION
 
     def is_well_formed(self) -> bool:
+        if type(self.agent_id) is not str:
+            return False
+        try:
+            encoded_agent_id = self.agent_id.encode("utf-8")
+        except UnicodeEncodeError:
+            return False
         return (
-            isinstance(self.agent_id, str)
-            and bool(self.agent_id.strip())
-            and len(self.agent_id.encode("utf-8")) <= MAX_ID_SIZE
-            and isinstance(self.public_key, bytes)
+            bool(self.agent_id.strip())
+            and len(encoded_agent_id) <= MAX_ID_SIZE
+            and type(self.public_key) is bytes
             and len(self.public_key) == PUBLIC_KEY_SIZE
+            and type(self.version) is int
             and self.version == IDENTITY_VERSION
         )
 
@@ -52,11 +60,11 @@ class AgentAttestation:
 
     def is_well_formed(self) -> bool:
         return (
-            isinstance(self.identity, AgentIdentity)
+            type(self.identity) is AgentIdentity
             and self.identity.is_well_formed()
-            and isinstance(self.statement, bytes)
+            and type(self.statement) is bytes
             and len(self.statement) <= MAX_STATEMENT_SIZE
-            and isinstance(self.signature, bytes)
+            and type(self.signature) is bytes
             and len(self.signature) == SIGNATURE_SIZE
         )
 
@@ -68,8 +76,8 @@ def _identity_bytes(identity: AgentIdentity) -> bytes:
 
 
 def _attestation_message(identity: AgentIdentity, statement: bytes) -> bytes:
-    if not isinstance(statement, bytes):
-        raise TypeError("statement_must_be_bytes")
+    if type(statement) is not bytes:
+        raise TypeError("statement_must_be_exact_bytes")
     if len(statement) > MAX_STATEMENT_SIZE:
         raise ValueError("statement_size_exceeded")
     return _identity_bytes(identity) + len(statement).to_bytes(8, "big") + statement
@@ -83,7 +91,7 @@ class IdentityRegistry:
         self._lock = threading.RLock()
 
     def register(self, identity: AgentIdentity) -> None:
-        if not isinstance(identity, AgentIdentity) or not identity.is_well_formed():
+        if type(identity) is not AgentIdentity or not identity.is_well_formed():
             raise ValueError("invalid_agent_identity")
         with self._lock:
             if identity.agent_id in self._keys:
@@ -91,13 +99,13 @@ class IdentityRegistry:
             self._keys[identity.agent_id] = bytes(identity.public_key)
 
     def revoke(self, agent_id: str) -> None:
-        if not isinstance(agent_id, str) or not agent_id.strip():
+        if type(agent_id) is not str or not agent_id.strip():
             raise ValueError("invalid_agent_id")
         with self._lock:
             self._keys.pop(agent_id, None)
 
     def is_trusted(self, identity: AgentIdentity) -> bool:
-        if not isinstance(identity, AgentIdentity) or not identity.is_well_formed():
+        if type(identity) is not AgentIdentity or not identity.is_well_formed():
             return False
         with self._lock:
             return self._keys.get(identity.agent_id) == identity.public_key
@@ -109,7 +117,7 @@ class IdentityRegistry:
         callback is intended for bounded cryptographic verification and state
         commit only; it must not perform external I/O or invoke agent code.
         """
-        if not isinstance(agent_id, str) or not agent_id.strip():
+        if type(agent_id) is not str or not agent_id.strip():
             raise ValueError("invalid_agent_id")
         if not callable(callback):
             raise TypeError("callback must be callable")
@@ -125,9 +133,13 @@ class AgentIdentityAuthority:
 
     @staticmethod
     def generate(agent_id: str) -> tuple[AgentIdentity, Ed25519PrivateKey]:
-        if not isinstance(agent_id, str) or not agent_id.strip():
+        if type(agent_id) is not str or not agent_id.strip():
             raise ValueError("invalid_agent_id")
-        if len(agent_id.encode("utf-8")) > MAX_ID_SIZE:
+        try:
+            encoded_agent_id = agent_id.encode("utf-8")
+        except UnicodeEncodeError:
+            raise ValueError("invalid_agent_id") from None
+        if len(encoded_agent_id) > MAX_ID_SIZE:
             raise ValueError("agent_id_size_exceeded")
         private_key = Ed25519PrivateKey.generate()
         public_key = private_key.public_key().public_bytes(
@@ -138,7 +150,7 @@ class AgentIdentityAuthority:
 
     @staticmethod
     def sign(identity: AgentIdentity, private_key: Ed25519PrivateKey, statement: bytes) -> AgentAttestation:
-        if not identity.is_well_formed() or not isinstance(private_key, Ed25519PrivateKey):
+        if type(identity) is not AgentIdentity or not identity.is_well_formed() or not isinstance(private_key, Ed25519PrivateKey):
             raise ValueError("invalid_identity_signing_context")
         raw_public = private_key.public_key().public_bytes(
             serialization.Encoding.Raw,
@@ -151,10 +163,11 @@ class AgentIdentityAuthority:
 
     @staticmethod
     def verify(attestation: AgentAttestation, registry: IdentityRegistry | None = None) -> bool:
-        if not isinstance(attestation, AgentAttestation) or not attestation.is_well_formed():
+        if type(attestation) is not AgentAttestation or not attestation.is_well_formed():
             return False
-        if registry is not None and not registry.is_trusted(attestation.identity):
-            return False
+        if registry is not None:
+            if type(registry) is not IdentityRegistry or not registry.is_trusted(attestation.identity):
+                return False
         try:
             Ed25519PublicKey.from_public_bytes(attestation.identity.public_key).verify(
                 attestation.signature,
@@ -166,6 +179,8 @@ class AgentIdentityAuthority:
 
     @staticmethod
     def verify_identity(identity: AgentIdentity, registry: IdentityRegistry | None = None) -> bool:
-        if not isinstance(identity, AgentIdentity) or not identity.is_well_formed():
+        if type(identity) is not AgentIdentity or not identity.is_well_formed():
             return False
-        return registry is None or registry.is_trusted(identity)
+        if registry is None:
+            return True
+        return type(registry) is IdentityRegistry and registry.is_trusted(identity)

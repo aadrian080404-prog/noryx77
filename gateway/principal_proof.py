@@ -1,0 +1,675 @@
+"""Ed25519 principal proof primitives with optional durable SQLite state.
+
+Enrollment remains authority-controlled; the HTTP gateway accepts only
+pre-enrolled keys and requires durable key and one-time challenge state when
+the authenticated session profile is enabled.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from contextlib import contextmanager
+import hashlib
+import json
+import secrets
+import sqlite3
+import threading
+import time
+
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+from core.sqlite_utils import enable_wal
+
+
+_DOMAIN = "noryx7/browser-session-proof/v1"
+_PUBLIC_KEY_SIZE = 32
+_SIGNATURE_SIZE = 64
+_MAX_FIELD_BYTES = 1024
+
+
+def _text(value: object, field: str) -> str:
+    if type(value) is not str or not value.strip():
+        raise ValueError(f"{field}_required")
+    try:
+        encoded_length = len(value.encode("utf-8"))
+    except UnicodeEncodeError:
+        raise ValueError(f"{field}_invalid_unicode") from None
+    if encoded_length > _MAX_FIELD_BYTES:
+        raise ValueError(f"{field}_too_long")
+    return value
+
+
+def _durable_sqlite_path(value: object, field: str) -> str:
+    if type(value) is not str or not value.strip() or value == ":memory:":
+        raise ValueError(f"{field}_required")
+    try:
+        encoded_length = len(value.encode("utf-8"))
+    except UnicodeEncodeError:
+        raise ValueError(f"{field}_invalid_unicode") from None
+    if encoded_length > 4096:
+        raise ValueError(f"{field}_invalid")
+    return value
+
+
+@dataclass(frozen=True, slots=True)
+class PrincipalKeyRecord:
+    principal_id: str
+    key_id: str
+    key_version: int
+    public_key: bytes
+    authority_ref: str
+
+    def is_well_formed(self) -> bool:
+        try:
+            _text(self.principal_id, "principal_id")
+            _text(self.key_id, "key_id")
+            _text(self.authority_ref, "authority_ref")
+        except (TypeError, ValueError):
+            return False
+        return (
+            type(self.key_version) is int
+            and self.key_version > 0
+            and type(self.public_key) is bytes
+            and len(self.public_key) == _PUBLIC_KEY_SIZE
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class PrincipalChallenge:
+    challenge_id: str
+    nonce: str
+    principal_id: str
+    key_id: str
+    key_version: int
+    session_client_id: str | None
+    audience: str
+    method: str
+    target: str
+    body_sha256: str
+    issued_at: int
+    expires_at: int
+    statement: bytes
+
+
+@dataclass(frozen=True, slots=True)
+class AuthenticatedPrincipal:
+    """Authority-derived user identity plus the exact request proof it completed.
+
+    This is deliberately distinct from worker AgentIdentity. The request
+    bindings let a session issuer validate what was signed instead of treating
+    a successful signature as an unscoped login assertion.
+    """
+
+    principal_id: str
+    key_id: str
+    key_version: int
+    challenge_id: str
+    audience: str
+    authenticated_at: int
+    session_client_id: str | None = None
+    method: str | None = None
+    target: str | None = None
+    body_sha256: str | None = None
+    issued_at: int | None = None
+    expires_at: int | None = None
+
+    def is_well_formed(self) -> bool:
+        try:
+            _text(self.principal_id, "principal_id")
+            _text(self.key_id, "key_id")
+            _text(self.challenge_id, "challenge_id")
+            _text(self.audience, "audience")
+            if self.session_client_id is not None:
+                _text(self.session_client_id, "session_client_id")
+            _text(self.method, "method")
+            _text(self.target, "target")
+        except (TypeError, ValueError):
+            return False
+        return (
+            type(self.key_version) is int and self.key_version > 0
+            and type(self.authenticated_at) is int and self.authenticated_at > 0
+            and type(self.issued_at) is int and self.issued_at > 0
+            and type(self.expires_at) is int and self.expires_at > self.issued_at
+            and type(self.method) is str and self.method.isascii()
+            and self.method.isalpha() and self.method.upper() == self.method
+            and type(self.target) is str and self.target.startswith("/")
+            and not self.target.startswith("//") and "#" not in self.target
+            and not any(ord(char) <= 32 or ord(char) == 127 for char in self.target)
+            and type(self.body_sha256) is str
+            and len(self.body_sha256) == 64
+            and all(char in "0123456789abcdef" for char in self.body_sha256)
+        )
+
+
+class PrincipalKeyRegistry:
+    """Explicit trust-anchor store; SQLite mode persists public-key enrollment and revocation."""
+
+    def __init__(self, *, sqlite_path: str | None = None) -> None:
+        if sqlite_path is not None:
+            _durable_sqlite_path(sqlite_path, "durable_principal_registry_path")
+        self._records: dict[tuple[str, int], PrincipalKeyRecord] = {}
+        self._revoked: set[tuple[str, int]] = set()
+        self._lock = threading.RLock()
+        self._closed = False
+        self._db = None
+        if sqlite_path is not None:
+            self._db = sqlite3.connect(
+                sqlite_path, timeout=30, isolation_level=None, check_same_thread=False,
+            )
+            enable_wal(self._db)
+            self._db.execute("PRAGMA synchronous=FULL")
+            self._db.execute(
+                "CREATE TABLE IF NOT EXISTS principal_keys ("
+                "key_id TEXT NOT NULL, key_version INTEGER NOT NULL, principal_id TEXT NOT NULL, "
+                "public_key BLOB NOT NULL, authority_ref TEXT NOT NULL, revoked INTEGER NOT NULL DEFAULT 0, "
+                "PRIMARY KEY(key_id, key_version))"
+            )
+            for row in self._db.execute(
+                "SELECT principal_id, key_id, key_version, public_key, authority_ref, revoked "
+                "FROM principal_keys"
+            ):
+                record, revoked = self._record_from_row(row)
+                identity = (record.key_id, record.key_version)
+                if identity in self._records:
+                    raise RuntimeError("persisted_principal_key_malformed")
+                self._records[identity] = record
+                if revoked:
+                    self._revoked.add(identity)
+
+    @staticmethod
+    def _record_from_row(row) -> tuple[PrincipalKeyRecord, bool]:
+        """Hydrate a persisted trust anchor without coercion or truthiness."""
+        try:
+            if type(row) is not tuple or len(row) != 6:
+                raise ValueError
+            principal_id, key_id, key_version, public_key, authority_ref, revoked = row
+            if (
+                type(principal_id) is not str
+                or type(key_id) is not str
+                or type(key_version) is not int
+                or type(public_key) is not bytes
+                or type(authority_ref) is not str
+                or type(revoked) is not int
+                or revoked not in (0, 1)
+            ):
+                raise ValueError
+            record = PrincipalKeyRecord(
+                principal_id, key_id, key_version, public_key, authority_ref,
+            )
+            if not record.is_well_formed():
+                raise ValueError
+            return record, revoked == 1
+        except (TypeError, ValueError, UnicodeError):
+            raise RuntimeError("persisted_principal_key_malformed") from None
+
+    @property
+    def durable(self) -> bool:
+        return self._db is not None and not self._closed
+
+    def _ensure_open(self) -> None:
+        if self._closed:
+            raise RuntimeError("principal_key_registry_closed")
+
+    def close(self) -> None:
+        with self._lock:
+            if self._db is not None and not self._closed:
+                self._db.close()
+            self._closed = True
+
+    def register(self, record: PrincipalKeyRecord) -> None:
+        if type(record) is not PrincipalKeyRecord or not record.is_well_formed():
+            raise ValueError("invalid_principal_key_record")
+        identity = (record.key_id, record.key_version)
+        with self._lock:
+            self._ensure_open()
+            if self._db is None:
+                if identity in self._records:
+                    raise ValueError("principal_key_version_already_registered")
+                prior = [
+                    (version, existing)
+                    for (key_id, version), existing in self._records.items()
+                    if key_id == record.key_id
+                ]
+                if prior:
+                    previous_version, previous_record = max(prior, key=lambda item: item[0])
+                    if previous_record.principal_id != record.principal_id:
+                        raise ValueError("principal_key_binding_conflict")
+                    if record.key_version <= previous_version:
+                        raise ValueError("principal_key_version_not_monotonic")
+            else:
+                self._db.execute("BEGIN IMMEDIATE")
+                try:
+                    rows = self._db.execute(
+                        "SELECT key_version, principal_id FROM principal_keys WHERE key_id=? "
+                        "ORDER BY key_version DESC", (record.key_id,),
+                    ).fetchall()
+                    if any(row[0] == record.key_version for row in rows):
+                        raise ValueError("principal_key_version_already_registered")
+                    if rows:
+                        if rows[0][1] != record.principal_id:
+                            raise ValueError("principal_key_binding_conflict")
+                        if record.key_version <= rows[0][0]:
+                            raise ValueError("principal_key_version_not_monotonic")
+                    self._db.execute(
+                        "INSERT INTO principal_keys "
+                        "(key_id,key_version,principal_id,public_key,authority_ref,revoked) "
+                        "VALUES (?,?,?,?,?,0)",
+                        (record.key_id, record.key_version, record.principal_id,
+                         record.public_key, record.authority_ref),
+                    )
+                    self._db.execute("COMMIT")
+                except BaseException:
+                    if self._db.in_transaction:
+                        self._db.execute("ROLLBACK")
+                    raise
+            self._records[identity] = record
+
+    def revoke(self, key_id: str, key_version: int) -> None:
+        _text(key_id, "key_id")
+        if type(key_version) is not int or key_version <= 0:
+            raise ValueError("invalid_key_version")
+        with self._lock:
+            self._ensure_open()
+            identity = (key_id, key_version)
+            if self._db is None:
+                if identity not in self._records:
+                    raise PermissionError("principal_key_unknown")
+                self._revoked.add(identity)
+                return
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                cursor = self._db.execute(
+                    "UPDATE principal_keys SET revoked=1 WHERE key_id=? AND key_version=?",
+                    identity,
+                )
+                if cursor.rowcount != 1:
+                    raise PermissionError("principal_key_unknown")
+                self._db.execute("COMMIT")
+                self._revoked.add(identity)
+            except BaseException:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
+
+    def get_active(self, key_id: str, key_version: int) -> PrincipalKeyRecord:
+        _text(key_id, "key_id")
+        if type(key_version) is not int or key_version <= 0:
+            raise ValueError("invalid_key_version")
+        with self._lock:
+            self._ensure_open()
+            identity = (key_id, key_version)
+            if self._db is None:
+                record = self._records.get(identity)
+                if record is None or identity in self._revoked:
+                    raise PermissionError("principal_key_not_active")
+                return record
+            row = self._db.execute(
+                "SELECT principal_id,key_id,key_version,public_key,authority_ref,revoked "
+                "FROM principal_keys WHERE key_id=? AND key_version=?", identity,
+            ).fetchone()
+            if row is None:
+                raise PermissionError("principal_key_not_active")
+            record, revoked = self._record_from_row(row)
+            if revoked:
+                raise PermissionError("principal_key_not_active")
+            self._records[identity] = record
+            self._revoked.discard(identity)
+            return record
+
+    def with_active_key(self, key_id: str, key_version: int, callback):
+        """Hold revocation stable across instances during bounded signature verification."""
+        _text(key_id, "key_id")
+        if type(key_version) is not int or key_version <= 0:
+            raise ValueError("invalid_key_version")
+        if not callable(callback):
+            raise TypeError("callback_must_be_callable")
+        with self._lock:
+            self._ensure_open()
+            identity = (key_id, key_version)
+            if self._db is None:
+                record = self._records.get(identity)
+                if record is None or identity in self._revoked:
+                    raise PermissionError("principal_key_not_active")
+                return callback(record)
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._db.execute(
+                    "SELECT principal_id,key_id,key_version,public_key,authority_ref,revoked "
+                    "FROM principal_keys WHERE key_id=? AND key_version=?", identity,
+                ).fetchone()
+                if row is None:
+                    raise PermissionError("principal_key_not_active")
+                record, revoked = self._record_from_row(row)
+                if revoked:
+                    raise PermissionError("principal_key_not_active")
+                result = callback(record)
+                self._db.execute("COMMIT")
+                self._records[identity] = record
+                self._revoked.discard(identity)
+                return result
+            except BaseException:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
+
+
+class PrincipalProofAuthority:
+    """Single-use Ed25519 verifier with bounded in-memory or SQLite replay state.
+
+    SQLite mode persists local key records, revocations and one-time challenges
+    with transactional cross-instance consumption. It is not a distributed
+    authority, authenticated enrollment workflow, or production login path.
+    """
+
+    def __init__(
+        self,
+        registry: PrincipalKeyRegistry,
+        *,
+        audience: str,
+        challenge_ttl_seconds: int = 120,
+        max_pending_challenges: int = 10000,
+        sqlite_path: str | None = None,
+    ) -> None:
+        if type(registry) is not PrincipalKeyRegistry:
+            raise ValueError("principal_registry_required")
+        if sqlite_path is not None and not registry.durable:
+            raise ValueError("durable_principal_registry_required")
+        self._registry = registry
+        self._audience = _text(audience, "audience")
+        if type(challenge_ttl_seconds) is not int or not 1 <= challenge_ttl_seconds <= 600:
+            raise ValueError("invalid_challenge_ttl")
+        if type(max_pending_challenges) is not int or max_pending_challenges < 1:
+            raise ValueError("invalid_challenge_capacity")
+        self._ttl = challenge_ttl_seconds
+        self._capacity = max_pending_challenges
+        if sqlite_path is not None:
+            _durable_sqlite_path(sqlite_path, "durable_principal_challenge_path")
+        self._pending: dict[str, PrincipalChallenge] = {}
+        self._lock = threading.RLock()
+        self._closed = False
+        self._db = None
+        if sqlite_path is not None:
+            self._db = sqlite3.connect(
+                sqlite_path, timeout=30, isolation_level=None, check_same_thread=False,
+            )
+            enable_wal(self._db)
+            self._db.execute("PRAGMA synchronous=FULL")
+            self._db.execute(
+                "CREATE TABLE IF NOT EXISTS principal_challenges ("
+                "challenge_id TEXT PRIMARY KEY, nonce TEXT NOT NULL, principal_id TEXT NOT NULL, "
+                "key_id TEXT NOT NULL, key_version INTEGER NOT NULL, session_client_id TEXT, "
+                "audience TEXT NOT NULL, method TEXT NOT NULL, target TEXT NOT NULL, "
+                "body_sha256 TEXT NOT NULL, issued_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, "
+                "statement BLOB NOT NULL)"
+            )
+
+    @property
+    def durable(self) -> bool:
+        """True only when both challenge replay state and trust anchors persist."""
+        return self._db is not None and not self._closed and self._registry.durable
+
+    def require_active_principal(self, *, principal_id: str, key_id: str, key_version: int) -> None:
+        """Revalidate the session's user key against the live revocation authority."""
+        _text(principal_id, "principal_id")
+        record = self._registry.get_active(key_id, key_version)
+        if record.principal_id != principal_id:
+            raise PermissionError("principal_session_key_binding_mismatch")
+
+    @contextmanager
+    def active_principal_lease(self, *, principal_id: str, key_id: str, key_version: int):
+        """Hold revocation authority stable for the complete protected dispatch.
+
+        SQLite BEGIN IMMEDIATE serializes cross-process revocation with this
+        lease. In-memory mode is process-local and is not accepted by the
+        authenticated HTTP profile.
+        """
+        _text(principal_id, "principal_id")
+        with self._registry._lock:
+            self._registry._ensure_open()
+            database = self._registry._db
+            if database is not None:
+                database.execute("BEGIN IMMEDIATE")
+            try:
+                record = self._registry.get_active(key_id, key_version)
+                if record.principal_id != principal_id:
+                    raise PermissionError("principal_session_key_binding_mismatch")
+                yield record
+                if database is not None:
+                    database.execute("COMMIT")
+            except BaseException:
+                if database is not None and database.in_transaction:
+                    database.execute("ROLLBACK")
+                raise
+
+    def close(self) -> None:
+        with self._lock:
+            if self._db is not None and not self._closed:
+                self._db.close()
+            self._closed = True
+
+    @staticmethod
+    def _statement(
+        *, challenge_id: str, nonce: str, principal_id: str, key_id: str,
+        key_version: int, session_client_id: str | None, audience: str,
+        method: str, target: str, body_sha256: str, issued_at: int, expires_at: int,
+    ) -> bytes:
+        payload = {
+            "audience": audience,
+            "body_sha256": body_sha256,
+            "challenge_id": challenge_id,
+            "domain": _DOMAIN,
+            "expires_at": expires_at,
+            "issued_at": issued_at,
+            "key_id": key_id,
+            "key_version": key_version,
+            "method": method,
+            "nonce": nonce,
+            "principal_id": principal_id,
+            "session_client_id": session_client_id,
+            "target": target,
+        }
+        return json.dumps(
+            payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+        ).encode("utf-8")
+
+    def issue_challenge(
+        self, *, key_id: str, key_version: int, method: str, target: str,
+        body: bytes, session_client_id: str | None = None,
+    ) -> PrincipalChallenge:
+        _text(key_id, "key_id")
+        if type(key_version) is not int or key_version <= 0:
+            raise ValueError("invalid_key_version")
+        method = _text(method, "method")
+        if method.upper() != method or not method.isascii() or not method.isalpha():
+            raise ValueError("invalid_http_method")
+        target = _text(target, "target")
+        if (
+            not target.startswith("/")
+            or target.startswith("//")
+            or "#" in target
+            or any(ord(char) <= 32 or ord(char) == 127 for char in target)
+        ):
+            raise ValueError("invalid_request_target")
+        if type(body) is not bytes:
+            raise ValueError("request_body_must_be_bytes")
+        if session_client_id is not None:
+            _text(session_client_id, "session_client_id")
+        issued_at = int(time.time())
+        record = self._registry.get_active(key_id, key_version)
+        expires_at = issued_at + self._ttl
+        challenge_id = secrets.token_urlsafe(24)
+        nonce = secrets.token_urlsafe(32)
+        digest = hashlib.sha256(body).hexdigest()
+        statement = self._statement(
+            challenge_id=challenge_id, nonce=nonce,
+            principal_id=record.principal_id, key_id=key_id,
+            key_version=key_version, session_client_id=session_client_id,
+            audience=self._audience, method=method, target=target,
+            body_sha256=digest, issued_at=issued_at, expires_at=expires_at,
+        )
+        challenge = PrincipalChallenge(
+            challenge_id, nonce, record.principal_id, key_id, key_version,
+            session_client_id, self._audience, method, target, digest,
+            issued_at, expires_at, statement,
+        )
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("principal_proof_authority_closed")
+            if self._db is None:
+                self._prune(issued_at)
+                if len(self._pending) >= self._capacity:
+                    raise PermissionError("principal_challenge_capacity_exceeded")
+                self._pending[challenge_id] = challenge
+            else:
+                self._db.execute("BEGIN IMMEDIATE")
+                try:
+                    self._db.execute(
+                        "DELETE FROM principal_challenges WHERE expires_at<=?", (issued_at,),
+                    )
+                    count = self._db.execute(
+                        "SELECT COUNT(*) FROM principal_challenges",
+                    ).fetchone()[0]
+                    if count >= self._capacity:
+                        raise PermissionError("principal_challenge_capacity_exceeded")
+                    self._db.execute(
+                        "INSERT INTO principal_challenges VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (challenge.challenge_id, challenge.nonce, challenge.principal_id,
+                         challenge.key_id, challenge.key_version, challenge.session_client_id,
+                         challenge.audience, challenge.method, challenge.target,
+                         challenge.body_sha256, challenge.issued_at, challenge.expires_at,
+                         challenge.statement),
+                    )
+                    self._db.execute("COMMIT")
+                except BaseException:
+                    if self._db.in_transaction:
+                        self._db.execute("ROLLBACK")
+                    raise
+        return challenge
+
+    def _prune(self, now: int) -> None:
+        expired = [
+            challenge_id for challenge_id, challenge in self._pending.items()
+            if challenge.expires_at <= now
+        ]
+        for challenge_id in expired:
+            self._pending.pop(challenge_id, None)
+
+    @staticmethod
+    def _challenge_from_row(row) -> PrincipalChallenge:
+        """Validate a consumed SQLite challenge row before using its claims."""
+        try:
+            if type(row) is not tuple or len(row) != 13:
+                raise ValueError
+            (
+                challenge_id, nonce, principal_id, key_id, key_version,
+                session_client_id, audience, method, target, body_sha256,
+                issued_at, expires_at, statement,
+            ) = row
+            for value, field in (
+                (challenge_id, "challenge_id"), (nonce, "nonce"),
+                (principal_id, "principal_id"), (key_id, "key_id"),
+                (audience, "audience"), (method, "method"), (target, "target"),
+            ):
+                _text(value, field)
+            if session_client_id is not None:
+                _text(session_client_id, "session_client_id")
+            if (
+                type(key_version) is not int or key_version <= 0
+                or type(body_sha256) is not str
+                or len(body_sha256) != 64
+                or any(char not in "0123456789abcdef" for char in body_sha256)
+                or type(issued_at) is not int
+                or type(expires_at) is not int
+                or expires_at <= issued_at
+                or type(statement) is not bytes
+                or not method.isascii() or method.upper() != method or not method.isalpha()
+                or not target.startswith("/") or target.startswith("//")
+                or "#" in target
+                or any(ord(char) <= 32 or ord(char) == 127 for char in target)
+            ):
+                raise ValueError
+            return PrincipalChallenge(*row)
+        except (TypeError, ValueError, UnicodeError):
+            raise RuntimeError("persisted_principal_challenge_malformed") from None
+
+    def verify_and_consume(
+        self, *, challenge_id: str, signature: bytes,
+    ) -> AuthenticatedPrincipal:
+        _text(challenge_id, "challenge_id")
+        # Consume before validating or verifying the proof: every attempt for
+        # a known challenge is single-use, including malformed signatures.
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("principal_proof_authority_closed")
+            if self._db is None:
+                challenge = self._pending.pop(challenge_id, None)
+            else:
+                self._db.execute("BEGIN IMMEDIATE")
+                try:
+                    row = self._db.execute(
+                        "SELECT challenge_id,nonce,principal_id,key_id,key_version,session_client_id,"
+                        "audience,method,target,body_sha256,issued_at,expires_at,statement "
+                        "FROM principal_challenges WHERE challenge_id=?",
+                        (challenge_id,),
+                    ).fetchone()
+                    if row is not None:
+                        self._db.execute(
+                            "DELETE FROM principal_challenges WHERE challenge_id=?",
+                            (challenge_id,),
+                        )
+                    self._db.execute("COMMIT")
+                except BaseException:
+                    if self._db.in_transaction:
+                        self._db.execute("ROLLBACK")
+                    raise
+                # Parsing happens after the committed deletion: malformed
+                # persisted rows remain consumed and cannot be replayed.
+                challenge = self._challenge_from_row(row) if row is not None else None
+        if challenge is None:
+            raise PermissionError("principal_challenge_unknown_or_replayed")
+        expected_statement = self._statement(
+            challenge_id=challenge.challenge_id,
+            nonce=challenge.nonce,
+            principal_id=challenge.principal_id,
+            key_id=challenge.key_id,
+            key_version=challenge.key_version,
+            session_client_id=challenge.session_client_id,
+            audience=challenge.audience,
+            method=challenge.method,
+            target=challenge.target,
+            body_sha256=challenge.body_sha256,
+            issued_at=challenge.issued_at,
+            expires_at=challenge.expires_at,
+        )
+        if type(challenge.statement) is not bytes or challenge.statement != expected_statement:
+            raise PermissionError("principal_challenge_record_integrity_failure")
+        if type(signature) is not bytes or len(signature) != _SIGNATURE_SIZE:
+            raise PermissionError("principal_proof_invalid")
+        def verify(record: PrincipalKeyRecord) -> AuthenticatedPrincipal:
+            # Sample server time only after acquiring the key-registry authority
+            # lock/transaction. Queueing behind SQLite or revocation must not
+            # extend the lifetime of a single-use challenge.
+            verified_at = int(time.time())
+            if verified_at < challenge.issued_at or verified_at >= challenge.expires_at:
+                raise PermissionError("principal_challenge_expired")
+            if record.principal_id != challenge.principal_id:
+                raise PermissionError("principal_key_binding_mismatch")
+            try:
+                Ed25519PublicKey.from_public_bytes(record.public_key).verify(
+                    signature, challenge.statement,
+                )
+            except (InvalidSignature, ValueError, TypeError) as exc:
+                raise PermissionError("principal_proof_invalid") from exc
+            principal = AuthenticatedPrincipal(
+                record.principal_id, record.key_id, record.key_version,
+                challenge.challenge_id, challenge.audience, verified_at,
+                challenge.session_client_id, challenge.method, challenge.target,
+                challenge.body_sha256, challenge.issued_at, challenge.expires_at,
+            )
+            if not principal.is_well_formed():
+                raise PermissionError("principal_proof_claims_malformed")
+            return principal
+
+        return self._registry.with_active_key(
+            challenge.key_id, challenge.key_version, verify,
+        )

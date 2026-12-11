@@ -1,31 +1,112 @@
+from dataclasses import dataclass
+import hashlib
+
 from .actions import ActionGate
 from .contracts import ActionSpec, VerificationResult
 from .limits import RuntimeLimits
 from .policy import PolicyEngine
 from .security import SecurityBoundary
+from .identity import AgentIdentity
+from .provider_resilience import ResilientProviderExecutor
+
+
+
+
+def jarvis_provider_operation_id(execution_id: str, step_id: str) -> str:
+    """Bind one JARVIS provider effect to its stable execution and plan-step identity."""
+    if (
+        type(execution_id) is not str or not execution_id.strip()
+        or type(step_id) is not str or not step_id.strip()
+    ):
+        raise ValueError("provider_operation_identity_required")
+    try:
+        execution_bytes = execution_id.encode("utf-8", errors="strict")
+        step_bytes = step_id.encode("utf-8", errors="strict")
+    except UnicodeEncodeError:
+        raise ValueError("provider_operation_identity_invalid_unicode") from None
+    if len(execution_bytes) > 256 or len(step_bytes) > 256:
+        raise ValueError("provider_operation_identity_too_long")
+    material = (
+        b"noryx7/jarvis-provider-operation/v2\x00"
+        + len(execution_bytes).to_bytes(8, "big")
+        + execution_bytes
+        + len(step_bytes).to_bytes(8, "big")
+        + step_bytes
+    )
+    return hashlib.sha256(material).hexdigest()
+
+
+def provider_operation_id(execution_id: str, action_id: str) -> str:
+    """Return the canonical stable ID shared by envelopes and provider dispatch."""
+    if type(execution_id) is not str or not execution_id.strip():
+        raise ValueError("provider_execution_identity_required")
+    if type(action_id) is not str or not action_id.strip():
+        raise ValueError("stable_provider_operation_id_required")
+    try:
+        execution_bytes = execution_id.encode("utf-8")
+        action_bytes = action_id.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ValueError("provider_operation_identity_invalid_unicode") from None
+    return hashlib.sha256(
+        b"noryx7/provider-operation/v1\x00"
+        + execution_bytes + b"\x00" + action_bytes
+    ).hexdigest()
+
+
+@dataclass(frozen=True, slots=True)
+class CapabilityMetadata:
+    """Versioned capability contract; effect class is explicit, never inferred."""
+    name: str
+    version: str
+    effect_class: str
+    risk_class: str
 
 
 class CapabilityRegistry:
     """Explicit registry of capabilities. Unknown capabilities are denied."""
+    EFFECT_CLASSES = frozenset({"pure", "idempotent", "non_idempotent", "unknown"})
+
     def __init__(self):
         self._capabilities = {}
 
-    def register(self, name, handler, *, risk_class="normal"):
-        if not isinstance(name, str) or not name.strip() or not callable(handler):
+    def register(
+        self, name, handler, *, risk_class="normal",
+        version="1", effect_class="unknown",
+    ):
+        if type(name) is not str or not name.strip() or not callable(handler):
             raise ValueError("invalid_capability")
         if name in self._capabilities:
             raise ValueError("capability_already_registered")
-        if not isinstance(risk_class, str) or not risk_class.strip():
+        if type(risk_class) is not str or not risk_class.strip():
             raise ValueError("invalid_capability_risk")
-        self._capabilities[name] = (handler, risk_class)
+        if (
+            type(version) is not str or not version.strip()
+            or len(version.encode("utf-8")) > 64
+        ):
+            raise ValueError("invalid_capability_version")
+        if type(effect_class) is not str or effect_class not in self.EFFECT_CLASSES:
+            raise ValueError("invalid_capability_effect_class")
+        self._capabilities[name] = (handler, risk_class, version, effect_class)
 
     def resolve(self, name):
+        if type(name) is not str:
+            return None
         item = self._capabilities.get(name)
         return None if item is None else item[0]
 
     def risk(self, name):
+        if type(name) is not str:
+            return None
         item = self._capabilities.get(name)
         return None if item is None else item[1]
+
+    def metadata(self, name):
+        if type(name) is not str:
+            return None
+        item = self._capabilities.get(name)
+        if item is None:
+            return None
+        return CapabilityMetadata(name, item[2], item[3], item[1])
 
     def names(self):
         return tuple(sorted(self._capabilities))
@@ -34,7 +115,7 @@ class CapabilityRegistry:
 class ToolExecutor:
     """Tool boundary: capability lookup -> canonical ActionGate -> execution -> verification."""
 
-    def __init__(self, policy_or_gate, verifier):
+    def __init__(self, policy_or_gate, verifier, *, provider_executor=None, require_explicit_effect_class=False):
         if type(policy_or_gate) is object:
             raise ValueError("canonical_gate_or_policy_required")
         if isinstance(policy_or_gate, ActionGate):
@@ -51,7 +132,13 @@ class ToolExecutor:
         # verifier is exercised at the verification boundary, not rejected
         # here. This lets fail-closed tests inject malformed verifiers and
         # prove that forged verification results are rejected during runtime.
+        if provider_executor is not None and type(provider_executor) is not ResilientProviderExecutor:
+            raise TypeError("invalid_resilient_provider_executor")
+        if type(require_explicit_effect_class) is not bool:
+            raise TypeError("invalid_explicit_effect_class_policy")
         self.verifier = verifier
+        self.provider_executor = provider_executor
+        self.require_explicit_effect_class = require_explicit_effect_class
         self.capabilities = CapabilityRegistry()
 
     def execute(
@@ -73,11 +160,17 @@ class ToolExecutor:
             capability_name = parameters.pop("__jarvis_capability", None)
 
         handler = self.capabilities.resolve(capability_name)
-        if handler is None:
+        metadata = self.capabilities.metadata(capability_name)
+        if handler is None or metadata is None:
             return None, VerificationResult(
                 False,
                 "tool_policy",
                 "unknown_capability",
+            )
+
+        if self.require_explicit_effect_class and metadata.effect_class == "unknown":
+            return None, VerificationResult(
+                False, "tool_policy", "explicit_capability_effect_class_required",
             )
 
         effective_execution_id = (
@@ -86,10 +179,86 @@ class ToolExecutor:
             else execution_id
         )
 
+        # Declared side-effecting capabilities must pass through the durable
+        # provider ledger. Unknown-effect capabilities are denied in strict
+        # runtimes by require_explicit_effect_class; non-strict legacy runtimes
+        # retain their compatibility handler path and are not production-safe.
+        if metadata.effect_class in {"idempotent", "non_idempotent"}:
+            if self.provider_executor is None or self.provider_executor.operation_ledger is None:
+                return None, VerificationResult(
+                    False, "tool_policy", "provider_operation_ledger_required",
+                )
+            if type(principal) is not AgentIdentity or not principal.is_well_formed():
+                return None, VerificationResult(
+                    False, "tool_identity", "authenticated_provider_principal_required",
+                )
+            if type(effective_execution_id) is not str or not effective_execution_id.strip():
+                return None, VerificationResult(
+                    False, "tool_identity", "provider_execution_identity_required",
+                )
+            if type(action.action_id) is not str or not action.action_id.strip():
+                return None, VerificationResult(
+                    False, "tool_identity", "stable_provider_operation_id_required",
+                )
+            # Pin the complete provider effect contract before the first
+            # attempt. A later provider is eligible for failover only when it
+            # matches both the selected provider's effect class and version.
+            try:
+                provider_contract = self.provider_executor.router.resolve(
+                    capability_name,
+                )
+            except (LookupError, ValueError):
+                return None, VerificationResult(
+                    False, "tool_policy", "provider_route_unavailable",
+                )
+            if (
+                provider_contract.effect_class != metadata.effect_class
+                and (
+                    provider_contract.effect_class != "unknown"
+                    or self.require_explicit_effect_class
+                )
+            ):
+                return None, VerificationResult(
+                    False, "tool_policy", "provider_effect_class_mismatch",
+                )
+            if action.action_type == "jarvis_capability":
+                step_id = parameters.get("__jarvis_step_id")
+                supplied_operation_id = parameters.get("__jarvis_operation_id")
+                try:
+                    operation_id = jarvis_provider_operation_id(
+                        effective_execution_id, step_id,
+                    )
+                except (TypeError, ValueError):
+                    return None, VerificationResult(
+                        False, "tool_identity", "invalid_jarvis_provider_operation_identity",
+                    )
+                if (
+                    type(supplied_operation_id) is not str
+                    or supplied_operation_id != operation_id
+                ):
+                    return None, VerificationResult(
+                        False, "tool_identity", "jarvis_provider_operation_identity_mismatch",
+                    )
+            else:
+                operation_id = provider_operation_id(
+                    effective_execution_id, action.action_id,
+                )
+            dispatch = lambda: self.provider_executor.execute(
+                capability_name, parameters,
+                principal_id=principal.agent_id,
+                logical_target=action.target,
+                authorize=lambda *_: True,
+                operation_id=operation_id,
+                expected_effect_class=provider_contract.effect_class,
+                expected_contract_version=provider_contract.contract_version,
+            ).output
+        else:
+            dispatch = lambda: handler(action.target, dict(action.parameters))
+
         try:
             decision, output = self.action_gate.authorize_and_execute(
                 action,
-                lambda: handler(action.target, dict(action.parameters)),
+                dispatch,
                 calls_used,
                 execution_id=effective_execution_id,
                 grant=grant,

@@ -14,6 +14,8 @@ from .reasoning import Hypothesis, InternalSimulator, SimulationResult
 from .router import ResourceRouter
 from .security import SecurityBoundary
 from .verification import VerificationEngine
+from .skill_qualification import SkillQualificationRegistry
+from .runtime import NORYXRuntime
 
 
 class HypersynthTests(unittest.TestCase):
@@ -34,17 +36,46 @@ class HypersynthTests(unittest.TestCase):
 
     def test_full_controlled_cycle(self):
         result = self.kernel.run(self.task(execution_id="exec-1"))
-        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["status"], "completed_uncommitted")
         self.assertEqual(result["execution_id"], "exec-1")
         self.assertEqual(result["results"][0].execution_id, "exec-1")
-        self.assertEqual(result["state"].execution_id, "exec-1")
+        self.assertNotIn("state", result)
+        self.assertEqual(result["commit_status"], "blocked")
+        self.assertFalse(result["commit_eligible"])
+
+    def test_browser_origin_requires_matching_authenticated_principal(self):
+        browser_task = self.task(
+            task_id="browser:exec-browser",
+            execution_id="exec-browser",
+            constraints={
+                "_noryx7_origin": "noryx-browser",
+                "_noryx7_client_id": "client-42",
+            },
+        )
+
+        missing = self.kernel.run(browser_task)
+        self.assertEqual(missing["status"], "rejected")
+        self.assertEqual(missing["verification"].reason, "session_client_binding_mismatch")
+
+        substituted = self.kernel.run(
+            browser_task,
+            session_client_id="client-43",
+        )
+        self.assertEqual(substituted["status"], "rejected")
+        self.assertEqual(substituted["verification"].reason, "session_client_binding_mismatch")
+
+        accepted_binding = self.kernel.run(
+            browser_task,
+            session_client_id="client-42",
+        )
+        self.assertEqual(accepted_binding["status"], "completed_uncommitted")
 
     def test_missing_execution_id_gets_fresh_run_binding(self):
         task = self.task()
         first = self.kernel.run(task)
         second = self.kernel.run(task)
-        self.assertEqual(first["status"], "completed")
-        self.assertEqual(second["status"], "completed")
+        self.assertEqual(first["status"], "completed_uncommitted")
+        self.assertEqual(second["status"], "completed_uncommitted")
         self.assertTrue(first["execution_id"])
         self.assertTrue(second["execution_id"])
         self.assertNotEqual(first["execution_id"], second["execution_id"])
@@ -63,7 +94,7 @@ class HypersynthTests(unittest.TestCase):
         router.register(CapturingAgent())
         kernel = Hypersynth(self.verifier, router)
         result = kernel.run(self.task(execution_id="parent-exec"))
-        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["status"], "completed_uncommitted")
         self.assertEqual(seen, ["parent-exec"])
 
     def test_consensus_rejects_cross_execution_results(self):
@@ -102,7 +133,7 @@ class HypersynthTests(unittest.TestCase):
     def test_runtime_contains_audit(self):
         result = HypersynthRuntime(self.verifier, self.router).run(self.task())
         self.assertIn("audit", result)
-        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["status"], "completed_uncommitted")
 
     def test_disagreement_is_fail_closed(self):
         from .coordination import AgentCoordinator
@@ -159,18 +190,18 @@ class HypersynthTests(unittest.TestCase):
     def test_null_agent_output_is_rejected(self):
         class NullAgent:
             agent_id = "null"
-            def run(self, task): return AgentResult(self.agent_id, task.task_id, "completed", None, VerificationResult(True, "result"), task.execution_id)
+            def run(self, task): return AgentResult(self.agent_id, task.task_id, "completed", None, VerificationResult(True, "agent_result"), task.execution_id)
         router = ResourceRouter(); router.register(NullAgent())
         result = HypersynthRuntime(self.verifier, router).run(self.task(task_id="null"))
-        self.assertEqual(result["status"], "rejected"); self.assertEqual(result["phase"], "verification"); self.assertEqual(result["verification"].reason, "null_output")
+        self.assertEqual(result["status"], "rejected"); self.assertEqual(result["phase"], "execution"); self.assertEqual(result["verification"].reason, "worker_result_malformed")
 
     def test_agent_result_cannot_forge_selected_agent_identity(self):
         class ForgingAgent:
             agent_id = "real-agent"
-            def run(self, task): return AgentResult("forged-agent", task.task_id, "completed", "ok", VerificationResult(True, "result"), task.execution_id)
+            def run(self, task): return AgentResult("forged-agent", task.task_id, "completed", "ok", VerificationResult(True, "agent_result"), task.execution_id)
         router = ResourceRouter(); router.register(ForgingAgent())
         result = HypersynthRuntime(self.verifier, router).run(self.task(task_id="identity-tamper"))
-        self.assertEqual(result["status"], "rejected"); self.assertEqual(result["phase"], "verification"); self.assertEqual(result["verification"].reason, "agent_identity_mismatch")
+        self.assertEqual(result["status"], "rejected"); self.assertEqual(result["phase"], "execution"); self.assertEqual(result["verification"].reason, "worker_result_agent_mismatch")
 
     def test_simulation_identity_mismatch_is_fail_closed(self):
         class TamperingSimulator:
@@ -196,4 +227,119 @@ class HypersynthTests(unittest.TestCase):
         self.assertTrue(check.valid); self.assertEqual(check.reason, "reflection_ok"); self.assertEqual(reflection.agents_used, ("agent-1",))
 
 
+    def test_plan_step_budget_is_independent_of_agent_pool_size(self):
+        class FirstAgent(DeterministicAgent):
+            agent_id = "first-agent"
+
+        class SecondAgent(DeterministicAgent):
+            agent_id = "second-agent"
+
+        router = ResourceRouter()
+        router.register(FirstAgent(self.verifier))
+        router.register(SecondAgent(self.verifier))
+        kernel = Hypersynth(self.verifier, router, max_steps=4, max_agents=1)
+        task = self.task(
+            task_id="bounded-plan",
+            constraints={"subtasks": ["first", "second", "third"]},
+        )
+
+        result = kernel.run(task)
+
+        self.assertEqual(result["status"], "completed_uncommitted")
+        self.assertEqual(len(result["plan"].steps), 3)
+        self.assertEqual(len(result["results"]), 3)
+        self.assertEqual({item.agent_id for item in result["results"]}, {"first-agent"})
+
+
+    def test_runtime_operational_fabric_blocks_unqualified_dispatch(self):
+        qualifications = SkillQualificationRegistry(
+            authorize_approver=lambda actor, agent, skill, digest: actor == "reviewer",
+        )
+        runtime = HypersynthRuntime(self.verifier, self.router, qualification_registry=qualifications)
+        result = runtime.run(self.task(task_id="unqualified-runtime"))
+        self.assertEqual(result["status"], "rejected")
+        self.assertEqual(result["phase"], "allocation")
+        self.assertEqual(result["verification"].reason, "agent_skill_not_qualified")
+
+    def test_runtime_operational_fabric_dispatches_qualified_agent(self):
+        qualifications = SkillQualificationRegistry(
+            authorize_approver=lambda actor, agent, skill, digest: actor == "reviewer",
+        )
+        agent_id = self.router.available()[0]
+        evidence = "a" * 64
+        qualifications.propose(agent_id, "research", "1", proposer_id="owner")
+        qualifications.transition(agent_id, "research", "1", expected_status="proposed",
+                                   new_status="sandboxed", actor_id="sandbox", evidence_digest=evidence)
+        qualifications.transition(agent_id, "research", "1", expected_status="sandboxed",
+                                   new_status="tested", actor_id="test-runner", evidence_digest=evidence,
+                                   tests_passed=True)
+        qualifications.transition(agent_id, "research", "1", expected_status="tested",
+                                   new_status="approved", actor_id="reviewer", evidence_digest=evidence)
+        runtime = HypersynthRuntime(self.verifier, self.router, qualification_registry=qualifications)
+        result = runtime.run(self.task(task_id="qualified-runtime"))
+        self.assertEqual(result["status"], "completed_uncommitted")
+        self.assertTrue(result["verification"].valid)
+
+
+    def test_noryx_runtime_blocks_unqualified_direct_dispatch(self):
+        qualifications = SkillQualificationRegistry(
+            authorize_approver=lambda actor, agent, skill, digest: actor == "reviewer",
+        )
+        runtime = NORYXRuntime(qualification_registry=qualifications)
+        result = runtime.run(self.task(task_id="direct-unqualified"))
+        self.assertEqual(result["status"], "rejected")
+        self.assertEqual(result["reason"], "agent_skill_not_qualified")
+
+    def test_qualification_commit_snapshots_are_deduplicated_for_multi_step_plans(self):
+        qualifications = SkillQualificationRegistry(
+            authorize_approver=lambda actor, agent, skill, digest: actor == "reviewer",
+        )
+        agent_id = "deterministic"
+        qualifications.propose(agent_id, "research", "1", proposer_id="owner")
+        qualifications.transition(
+            agent_id, "research", "1", expected_status="proposed",
+            new_status="sandboxed", actor_id="sandbox", evidence_digest="a" * 64,
+        )
+        qualifications.transition(
+            agent_id, "research", "1", expected_status="sandboxed",
+            new_status="tested", actor_id="test-runner", evidence_digest="b" * 64,
+            tests_passed=True,
+        )
+        qualifications.transition(
+            agent_id, "research", "1", expected_status="tested",
+            new_status="approved", actor_id="reviewer", evidence_digest="a" * 64,
+        )
+        runtime = HypersynthRuntime(
+            self.verifier, self.router, qualification_registry=qualifications,
+        )
+        task = self.task(
+            task_id="qualified-multi-step",
+            constraints={"subtasks": ["one", "two", "three"]},
+        )
+        result = runtime.run(task)
+        self.assertEqual(result["status"], "completed_uncommitted")
+        snapshots = result["qualification_snapshots"]
+        self.assertEqual(len(snapshots), 1)
+        self.assertEqual(snapshots[0].agent_id, agent_id)
+        self.assertEqual(snapshots[0].skill_name, "research")
+
+    def test_noryx_runtime_dispatches_only_approved_agent(self):
+        qualifications = SkillQualificationRegistry(
+            authorize_approver=lambda actor, agent, skill, digest: actor == "reviewer",
+        )
+        evidence = "b" * 64
+        qualifications.propose("deterministic", "research", "1", proposer_id="owner")
+        qualifications.transition("deterministic", "research", "1", expected_status="proposed",
+                                   new_status="sandboxed", actor_id="sandbox", evidence_digest=evidence)
+        qualifications.transition("deterministic", "research", "1", expected_status="sandboxed",
+                                   new_status="tested", actor_id="test-runner", evidence_digest=evidence,
+                                   tests_passed=True)
+        qualifications.transition("deterministic", "research", "1", expected_status="tested",
+                                   new_status="approved", actor_id="reviewer", evidence_digest=evidence)
+        runtime = NORYXRuntime(qualification_registry=qualifications)
+        result = runtime.run(self.task(task_id="direct-qualified"))
+        self.assertEqual(result["status"], "completed")
+
+
 if __name__ == "__main__": unittest.main()
+

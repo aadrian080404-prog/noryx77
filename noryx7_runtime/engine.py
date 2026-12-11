@@ -8,6 +8,7 @@ from typing import Any, Callable, Iterable, Sequence
 from uuid import uuid4
 
 from core.authorization_replay import AuthorizationReplayGuard
+from core.attestation import RuntimeIdentity
 from core.identity import AgentIdentity, IdentityRegistry
 from core.multiauth import SignedApprovalAuthority, SignedAuthorizationProof
 from .adapters import ExecutionAdapter
@@ -36,7 +37,7 @@ class RuntimeResult:
 
 class RuntimeEngine:
     """Operational kernel for the NORYX7 data plane."""
-    def __init__(self, *, max_actions: int = 32, clock: Callable[[], float] = time.monotonic, scheduler: Scheduler | None = None, adapter: ExecutionAdapter | None = None, attestation_signer: AttestationSigner | None = None, identity_registry: IdentityRegistry | None = None, runtime_id: str | None = None, state_journal: StateJournal | None = None, multi_auth_authority: SignedApprovalAuthority | None = None, authorization_provider: AuthorizationProvider | None = None, high_risk_action_types: set[str] | frozenset[str] | None = None, authorization_epoch: int = 0, replay_guard: AuthorizationReplayGuard | None = None) -> None:
+    def __init__(self, *, max_actions: int = 32, clock: Callable[[], float] = time.monotonic, scheduler: Scheduler | None = None, adapter: ExecutionAdapter | None = None, attestation_signer: AttestationSigner | None = None, identity_registry: IdentityRegistry | None = None, runtime_id: str | None = None, state_journal: StateJournal | None = None, multi_auth_authority: SignedApprovalAuthority | None = None, authorization_provider: AuthorizationProvider | None = None, high_risk_action_types: set[str] | frozenset[str] | None = None, authorization_epoch: int = 0, replay_guard: AuthorizationReplayGuard | None = None, runtime_identity: RuntimeIdentity | None = None) -> None:
         if isinstance(max_actions, bool) or not isinstance(max_actions, int) or max_actions < 0: raise ValueError("max_actions must be a non-negative integer")
         if not callable(clock): raise TypeError("clock must be callable")
         if scheduler is not None and not isinstance(scheduler, Scheduler): raise TypeError("scheduler must be a Scheduler")
@@ -44,6 +45,9 @@ class RuntimeEngine:
         if attestation_signer is not None and not callable(getattr(attestation_signer, "sign", None)): raise TypeError("attestation_signer must expose sign")
         if adapter is not None and attestation_signer is None: raise ValueError("adapter-backed execution requires attestation_signer")
         if identity_registry is not None and not isinstance(identity_registry, IdentityRegistry): raise TypeError("identity_registry must be an IdentityRegistry")
+        if runtime_identity is not None and not isinstance(runtime_identity, RuntimeIdentity): raise TypeError("runtime_identity must be a RuntimeIdentity")
+        if runtime_identity is not None and not runtime_identity.is_bound(): raise PermissionError("runtime_attestation_required")
+        if runtime_identity is not None and runtime_id is not None and runtime_identity.runtime_id != runtime_id: raise ValueError("runtime_identity_id_mismatch")
         if state_journal is not None and not isinstance(state_journal, StateJournal): raise TypeError("state_journal must be a StateJournal")
         if runtime_id is not None and (not isinstance(runtime_id, str) or not runtime_id): raise ValueError("runtime_id must be a non-empty string")
         if multi_auth_authority is not None and not isinstance(multi_auth_authority, SignedApprovalAuthority): raise TypeError("multi_auth_authority must be a SignedApprovalAuthority")
@@ -67,7 +71,10 @@ class RuntimeEngine:
             if not isinstance(public_key, bytes): raise ValueError("identity-bound execution requires signer public key")
             if not identity_registry.is_trusted(AgentIdentity(str(adapter.agent_id), public_key)): raise PermissionError("adapter identity is not trusted")
         self._max_actions, self._clock = max_actions, clock; self._scheduler, self._adapter = scheduler or Scheduler(), adapter
-        self._attestation_signer, self._identity_registry = attestation_signer, identity_registry; self._state_journal = state_journal; self._runtime_id = runtime_id or uuid4().hex
+        self._attestation_signer, self._identity_registry = attestation_signer, identity_registry; self._state_journal = state_journal
+        self._runtime_identity = runtime_identity
+        self._runtime_identity_digest = runtime_identity.binding_digest() if runtime_identity is not None else None
+        self._runtime_id = runtime_identity.runtime_id if runtime_identity is not None else (runtime_id or uuid4().hex)
         self._multi_auth_authority, self._authorization_provider = multi_auth_authority, authorization_provider; self._high_risk_action_types = frozenset(high_risk_action_types); self._authorization_epoch = authorization_epoch; self._replay_guard = replay_guard
         if state_journal is not None and state_journal.runtime_id not in (None, self._runtime_id): raise ValueError("state journal runtime identity mismatch")
     @property
@@ -283,10 +290,20 @@ class RuntimeEngine:
                         action_digest,
                     )
 
-                output = self._dispatch(envelope, executor)
+                output = (
+                    self._runtime_identity.run_if_bound(
+                        self._runtime_identity_digest,
+                        lambda: self._dispatch(envelope, executor),
+                    )
+                    if self._runtime_identity is not None
+                    else self._dispatch(envelope, executor)
+                )
 
                 # Verification is performed before any commit.
-                verified = bool(verifier(envelope, output))
+                verification_result = verifier(envelope, output)
+                if type(verification_result) is not bool:
+                    raise TypeError("verification_result_must_be_boolean")
+                verified = verification_result
 
                 # Force JSON-compatible output at the attestation boundary.
                 output_digest = _digest(output)
@@ -376,29 +393,38 @@ class RuntimeEngine:
             # ----------------------------
             # Commit boundary
             # ----------------------------
+            journal_appended = False
             try:
-                if self._state_journal is not None:
-                    self._state_journal.append(attestation)
+                def commit_effects():
+                    nonlocal journal_appended
+                    if self._state_journal is not None:
+                        self._state_journal.append(attestation)
+                        journal_appended = True
+                    if committer is not None:
+                        committer(envelope, attestation, output)
 
-                if committer is not None:
-                    committer(
-                        envelope,
-                        attestation,
-                        output,
+                if self._runtime_identity is not None:
+                    self._runtime_identity.run_if_bound(
+                        self._runtime_identity_digest, commit_effects,
                     )
+                else:
+                    commit_effects()
 
             except Exception as exc:
-                # The journal append consumes the reservation. If the
-                # external commit boundary fails afterwards, restore the
-                # exact pre-dispatch reservation so the execution step
-                # remains permanently blocked from re-dispatch.
+                # A failed external commit must not leave a success-shaped
+                # journal entry. Roll back only this exact last append; the
+                # rollback restores the original reservation, keeping the
+                # possibly-dispatched action fenced against duplicate effects.
                 if self._state_journal is not None and reservation is not None:
                     try:
-                        self._state_journal.restore_reservation(reservation)
+                        if journal_appended:
+                            self._state_journal.rollback_last(attestation)
+                        else:
+                            self._state_journal.restore_reservation(reservation)
                     except Exception as restore_exc:
-                        # Losing the reservation after journal consumption would
-                        # reopen the execution step for duplicate dispatch. Fail closed.
-                        raise RuntimeError("reservation_restore_failed") from restore_exc
+                        # If the journal cannot be reconciled, fail closed:
+                        # never report success or release the dispatch fence.
+                        raise RuntimeError("journal_rollback_failed") from restore_exc
                 return self._result(
                     lifecycle,
                     ExecutionStatus.FAILED,

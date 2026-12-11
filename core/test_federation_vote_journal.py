@@ -1,0 +1,321 @@
+import pytest
+
+from core.federation_quorum import FederationQuorum, NodeVote
+from core.federation_vote_journal import FederationVoteJournal
+
+
+DIGEST = "d" * 64
+
+
+def make_vote(node_id, approved=True, signature=b"valid"):
+    return NodeVote(node_id, 12, DIGEST, approved, signature)
+
+
+def make_quorum():
+    return FederationQuorum(
+        ("node-a", "node-b", "node-c"),
+        epoch=12,
+        verify_signature=lambda vote: vote.signature == b"valid",
+    )
+
+
+def test_durable_votes_accumulate_to_quorum_across_submissions(tmp_path):
+    journal = FederationVoteJournal(str(tmp_path / "votes.sqlite"))
+    quorum = make_quorum()
+
+    first = journal.submit(quorum, (make_vote("node-a"),), proposal_digest=DIGEST, epoch=12)
+    assert first.status == "no_quorum"
+    second = journal.submit(quorum, (make_vote("node-b"),), proposal_digest=DIGEST, epoch=12)
+    assert second.status == "approved"
+    assert second.agreeing_nodes == ("node-a", "node-b")
+    journal.close()
+
+
+def test_vote_journal_recovers_votes_after_restart(tmp_path):
+    path = str(tmp_path / "votes.sqlite")
+    first = FederationVoteJournal(path)
+    first.submit(make_quorum(), (make_vote("node-a"),), proposal_digest=DIGEST, epoch=12)
+    first.close()
+
+    reopened = FederationVoteJournal(path)
+    result = reopened.submit(make_quorum(), (make_vote("node-b"),), proposal_digest=DIGEST, epoch=12)
+    assert result.status == "approved"
+    assert tuple(v.node_id for v in reopened.votes(epoch=12, proposal_digest=DIGEST)) == ("node-a", "node-b")
+    reopened.close()
+
+
+def test_vote_journal_rejects_conflicting_second_vote_from_same_node(tmp_path):
+    journal = FederationVoteJournal(str(tmp_path / "votes.sqlite"))
+    quorum = make_quorum()
+    journal.submit(quorum, (make_vote("node-a"),), proposal_digest=DIGEST, epoch=12)
+
+    with pytest.raises(PermissionError, match="conflicting_persisted_node_vote"):
+        journal.submit(
+            quorum, (make_vote("node-a", approved=False),),
+            proposal_digest=DIGEST, epoch=12,
+        )
+    assert len(journal.votes(epoch=12, proposal_digest=DIGEST)) == 1
+    journal.close()
+
+
+def test_invalid_signature_is_not_persisted(tmp_path):
+    journal = FederationVoteJournal(str(tmp_path / "votes.sqlite"))
+    with pytest.raises(PermissionError, match="invalid_node_vote_signature"):
+        journal.submit(
+            make_quorum(), (make_vote("node-a", signature=b"forged"),),
+            proposal_digest=DIGEST, epoch=12,
+        )
+    assert journal.votes(epoch=12, proposal_digest=DIGEST) == ()
+    journal.close()
+
+
+def test_conflicting_votes_from_two_journal_instances_have_single_winner(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    path = str(tmp_path / "concurrent-votes.sqlite")
+    first = FederationVoteJournal(path)
+    second = FederationVoteJournal(path)
+    quorum = make_quorum()
+
+    def submit(journal, vote):
+        try:
+            return journal.submit(quorum, (vote,), proposal_digest=DIGEST, epoch=12)
+        except PermissionError as exc:
+            return exc
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(
+            lambda pair: submit(*pair),
+            ((first, make_vote("node-a", approved=True)),
+             (second, make_vote("node-a", approved=False))),
+        ))
+
+    successes = [result for result in results if not isinstance(result, Exception)]
+    failures = [result for result in results if isinstance(result, Exception)]
+    assert len(successes) == 1
+    assert len(failures) == 1
+    assert "conflicting_persisted_node_vote" in str(failures[0])
+    persisted = first.votes(epoch=12, proposal_digest=DIGEST)
+    assert len(persisted) == 1
+    assert persisted[0].approved is not isinstance(results[0], Exception)
+    first.close()
+    second.close()
+
+
+def test_journal_pins_membership_to_epoch_and_rejects_reconfiguration(tmp_path):
+    journal = FederationVoteJournal(str(tmp_path / "membership-pinned.sqlite"))
+    first = make_quorum()
+    journal.submit(first, (make_vote("node-a"),), proposal_digest=DIGEST, epoch=12)
+    changed = FederationQuorum(
+        ("node-a", "node-b", "node-d"), epoch=12,
+        verify_signature=lambda vote: vote.signature == b"valid",
+    )
+    with pytest.raises(PermissionError, match="federation_membership_changed_within_epoch"):
+        journal.submit(
+            changed, (NodeVote("node-b", 12, DIGEST, True, b"valid"),),
+            proposal_digest=DIGEST, epoch=12,
+        )
+    assert tuple(v.node_id for v in journal.votes(epoch=12, proposal_digest=DIGEST)) == ("node-a",)
+    journal.close()
+
+
+def test_journal_fails_closed_on_legacy_votes_without_epoch_membership_binding(tmp_path):
+    journal = FederationVoteJournal(str(tmp_path / "legacy-membership.sqlite"))
+    journal._db.execute(
+        "INSERT INTO federation_votes (epoch, proposal_digest, node_id, approved, signature) "
+        "VALUES (?, ?, ?, ?, ?)", (12, DIGEST, "node-a", 1, b"valid"),
+    )
+    with pytest.raises(RuntimeError, match="persisted_federation_membership_unbound"):
+        journal.submit(
+            make_quorum(), (make_vote("node-b"),), proposal_digest=DIGEST, epoch=12,
+        )
+    assert tuple(v.node_id for v in journal.votes(epoch=12, proposal_digest=DIGEST)) == ("node-a",)
+    journal.close()
+
+
+def test_vote_journal_requires_file_backed_storage():
+    with pytest.raises(ValueError, match="durable_federation_vote_path_required"):
+        FederationVoteJournal(":memory:")
+
+@pytest.mark.parametrize(
+    ("column", "value"),
+    [("approved", 2), ("signature", "not-a-binary-signature")],
+)
+def test_vote_journal_rejects_malformed_persisted_evidence(tmp_path, column, value):
+    journal = FederationVoteJournal(str(tmp_path / "tampered-votes.sqlite"))
+    journal.submit(
+        make_quorum(), (make_vote("node-a"),),
+        proposal_digest=DIGEST, epoch=12,
+    )
+    journal._db.execute(
+        f"UPDATE federation_votes SET {column}=? WHERE node_id=?",
+        (value, "node-a"),
+    )
+
+    with pytest.raises(RuntimeError, match="persisted_federation_vote_malformed"):
+        journal.votes(epoch=12, proposal_digest=DIGEST)
+    journal.close()
+
+
+
+def test_vote_journal_rejects_malformed_duplicate_before_comparison(tmp_path):
+    journal = FederationVoteJournal(str(tmp_path / "duplicate-tamper.sqlite"))
+    quorum = make_quorum()
+    vote = make_vote("node-a")
+    journal.submit(quorum, (vote,), proposal_digest=DIGEST, epoch=12)
+    journal._db.execute(
+        "UPDATE federation_votes SET approved=2 WHERE node_id=?", ("node-a",),
+    )
+    with pytest.raises(RuntimeError, match="persisted_federation_vote_malformed"):
+        journal.submit(quorum, (vote,), proposal_digest=DIGEST, epoch=12)
+    journal.close()
+
+
+def test_corrupt_existing_vote_rolls_back_new_submission(tmp_path):
+    journal = FederationVoteJournal(str(tmp_path / "corrupt-existing-vote.sqlite"))
+    quorum = make_quorum()
+    journal.submit(
+        quorum, (make_vote("node-a"),),
+        proposal_digest=DIGEST, epoch=12,
+    )
+    journal._db.execute(
+        "UPDATE federation_votes SET approved=2 WHERE node_id=?", ("node-a",)
+    )
+
+    with pytest.raises(RuntimeError, match="persisted_federation_vote_malformed"):
+        journal.submit(
+            quorum, (make_vote("node-b"),),
+            proposal_digest=DIGEST, epoch=12,
+        )
+
+    rows = journal._db.execute(
+        "SELECT node_id FROM federation_votes WHERE epoch=? AND proposal_digest=? ORDER BY node_id",
+        (12, DIGEST),
+    ).fetchall()
+    assert rows == [("node-a",)]
+    journal.close()
+
+def test_evaluate_persisted_revalidates_current_signature_verifier(tmp_path):
+    journal = FederationVoteJournal(str(tmp_path / "verified-read.sqlite"))
+    original = make_quorum()
+    journal.submit(original, (make_vote("node-a"), make_vote("node-b")), proposal_digest=DIGEST, epoch=12)
+    rejecting = FederationQuorum(("node-a", "node-b", "node-c"), epoch=12, verify_signature=lambda vote: False)
+    with pytest.raises(PermissionError, match="invalid_node_vote_signature"):
+        journal.evaluate_persisted(rejecting, epoch=12, proposal_digest=DIGEST)
+    journal.close()
+
+
+def test_evaluate_persisted_rejects_changed_membership_even_on_read(tmp_path):
+    journal = FederationVoteJournal(str(tmp_path / "verified-membership-read.sqlite"))
+    journal.submit(make_quorum(), (make_vote("node-a"),), proposal_digest=DIGEST, epoch=12)
+    changed = FederationQuorum(("node-a", "node-b", "node-d"), epoch=12, verify_signature=lambda vote: vote.signature == b"valid")
+    with pytest.raises(PermissionError, match="federation_membership_changed_within_epoch"):
+        journal.evaluate_persisted(changed, epoch=12, proposal_digest=DIGEST)
+    journal.close()
+
+
+def test_evaluate_persisted_requires_membership_binding_for_existing_votes(tmp_path):
+    journal = FederationVoteJournal(str(tmp_path / "unbound-read.sqlite"))
+    journal._db.execute(
+        "INSERT INTO federation_votes (epoch, proposal_digest, node_id, approved, signature) VALUES (?, ?, ?, ?, ?)",
+        (12, DIGEST, "node-a", 1, b"valid"),
+    )
+    with pytest.raises(RuntimeError, match="persisted_federation_membership_unbound"):
+        journal.evaluate_persisted(make_quorum(), epoch=12, proposal_digest=DIGEST)
+    journal.close()
+
+
+def test_vote_journal_rejects_derived_quorum_and_vote_containers(tmp_path):
+    class DerivedQuorum(FederationQuorum):
+        def evaluate(self, votes, *, proposal_digest, epoch):
+            raise AssertionError("derived quorum must not execute")
+
+    class DerivedVotes(list):
+        pass
+
+    journal = FederationVoteJournal(str(tmp_path / "derived-inputs.sqlite"))
+    derived = DerivedQuorum(
+        ("node-a", "node-b", "node-c"), epoch=12,
+        verify_signature=lambda vote: vote.signature == b"valid",
+    )
+    with pytest.raises(TypeError, match="federation_quorum_required"):
+        journal.submit(derived, (), proposal_digest=DIGEST, epoch=12)
+    with pytest.raises(TypeError, match="vote_sequence_required"):
+        journal.submit(make_quorum(), DerivedVotes(), proposal_digest=DIGEST, epoch=12)
+    assert journal.votes(epoch=12, proposal_digest=DIGEST) == ()
+    journal.close()
+
+
+def test_vote_journal_rejects_string_subclass_path():
+    class DerivedPath(str):
+        pass
+
+    with pytest.raises(ValueError, match="durable_federation_vote_path_required"):
+        FederationVoteJournal(DerivedPath("/tmp/derived-votes.sqlite"))
+
+
+def test_vote_journal_rolls_back_submission_on_base_exception(tmp_path, monkeypatch):
+    journal = FederationVoteJournal(str(tmp_path / "vote-base-exception.sqlite"))
+    def interrupt(*_args, **_kwargs):
+        raise KeyboardInterrupt()
+    monkeypatch.setattr(journal, "_load", interrupt)
+
+    with pytest.raises(KeyboardInterrupt):
+        journal.submit(
+            make_quorum(), (make_vote("node-a"), make_vote("node-b")),
+            proposal_digest=DIGEST, epoch=12,
+        )
+
+    assert journal._db.in_transaction is False
+    assert journal._db.execute(
+        "SELECT COUNT(*) FROM federation_epoch_memberships WHERE epoch=12"
+    ).fetchone()[0] == 0
+    assert journal._db.execute(
+        "SELECT COUNT(*) FROM federation_votes WHERE epoch=12"
+    ).fetchone()[0] == 0
+    journal.close()
+
+
+
+def test_federation_vote_journal_rejects_malformed_unicode_database_path():
+    with pytest.raises(ValueError, match="durable_federation_vote_path_invalid_unicode"):
+        FederationVoteJournal("bad-" + chr(0xD800) + ".sqlite")
+
+
+def test_federation_vote_journal_rejects_oversized_database_path():
+    with pytest.raises(ValueError, match="durable_federation_vote_path_invalid"):
+        FederationVoteJournal("x" * 4097)
+
+
+def test_evaluate_persisted_reads_membership_and_votes_in_one_snapshot(tmp_path):
+    journal = FederationVoteJournal(str(tmp_path / "votes-read-snapshot.sqlite"))
+    quorum = make_quorum()
+    journal.submit(quorum, (make_vote("node-a"),), proposal_digest=DIGEST, epoch=12)
+    original = journal._load
+
+    def assert_snapshot(epoch, proposal_digest):
+        assert journal._db.in_transaction
+        return original(epoch, proposal_digest)
+
+    journal._load = assert_snapshot
+    result = journal.evaluate_persisted(quorum, epoch=12, proposal_digest=DIGEST)
+    assert result.status == "no_quorum"
+    assert not journal._db.in_transaction
+    journal.close()
+
+
+def test_evaluate_persisted_preserves_caller_owned_transaction(tmp_path):
+    journal = FederationVoteJournal(str(tmp_path / "votes-caller-transaction.sqlite"))
+    quorum = make_quorum()
+    journal.submit(quorum, (make_vote("node-a"),), proposal_digest=DIGEST, epoch=12)
+
+    journal._db.execute("BEGIN")
+    try:
+        result = journal.evaluate_persisted(quorum, epoch=12, proposal_digest=DIGEST)
+        assert result.status == "no_quorum"
+        assert journal._db.in_transaction
+    finally:
+        if journal._db.in_transaction:
+            journal._db.execute("ROLLBACK")
+    assert not journal._db.in_transaction
+    journal.close()

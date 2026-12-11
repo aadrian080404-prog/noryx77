@@ -14,15 +14,27 @@ class TaskSpec:
     execution_id: str = ""
 
     def is_well_formed(self) -> bool:
+        def valid_text(value: object, *, required: bool = True, max_bytes: int | None = None) -> bool:
+            if type(value) is not str:
+                return False
+            try:
+                encoded_length = len(value.encode("utf-8"))
+            except UnicodeEncodeError:
+                return False
+            return (not required or bool(value.strip())) and (
+                max_bytes is None or encoded_length <= max_bytes
+            )
+
         return (
-            isinstance(self.task_id, str) and bool(self.task_id.strip())
-            and isinstance(self.task_type, str) and bool(self.task_type.strip())
-            and isinstance(self.objective, str) and bool(self.objective.strip())
-            and isinstance(self.constraints, Mapping)
-            and isinstance(self.verification_requirements, tuple)
-            and all(isinstance(item, str) and bool(item.strip()) for item in self.verification_requirements)
-            and isinstance(self.risk_class, str) and bool(self.risk_class.strip())
-            and isinstance(self.execution_id, str) and len(self.execution_id.encode("utf-8")) <= 256
+            valid_text(self.task_id)
+            and valid_text(self.task_type)
+            and valid_text(self.objective)
+            and type(self.constraints) is dict
+            and all(type(key) is str for key in self.constraints)
+            and type(self.verification_requirements) is tuple
+            and all(valid_text(item) for item in self.verification_requirements)
+            and valid_text(self.risk_class)
+            and valid_text(self.execution_id, required=False, max_bytes=256)
         )
 
 
@@ -37,14 +49,26 @@ class ActionSpec:
     execution_id: str = ""
 
     def is_well_formed(self) -> bool:
+        def valid_text(value: object, *, required: bool = True, max_bytes: int | None = None) -> bool:
+            if type(value) is not str:
+                return False
+            try:
+                encoded_length = len(value.encode("utf-8"))
+            except UnicodeEncodeError:
+                return False
+            return (not required or bool(value.strip())) and (
+                max_bytes is None or encoded_length <= max_bytes
+            )
+
         return (
-            isinstance(self.action_id, str) and bool(self.action_id.strip())
-            and isinstance(self.action_type, str) and bool(self.action_type.strip())
-            and isinstance(self.target, str)
-            and isinstance(self.parameters, Mapping)
-            and isinstance(self.risk_class, str) and bool(self.risk_class.strip())
-            and isinstance(self.requires_authorization, bool)
-            and isinstance(self.execution_id, str) and len(self.execution_id.encode("utf-8")) <= 256
+            valid_text(self.action_id)
+            and valid_text(self.action_type)
+            and valid_text(self.target, required=False)
+            and type(self.parameters) is dict
+            and all(type(key) is str for key in self.parameters)
+            and valid_text(self.risk_class)
+            and type(self.requires_authorization) is bool
+            and valid_text(self.execution_id, required=False, max_bytes=256)
         )
 
 
@@ -56,12 +80,14 @@ class VerificationResult:
     details: tuple[str, ...] = ()
 
     def is_well_formed(self) -> bool:
+        # Verification objects cross trust boundaries. Exact built-in field
+        # types prevent subclasses from overriding comparisons or strip().
         return (
-            isinstance(self.valid, bool)
-            and isinstance(self.stage, str) and bool(self.stage.strip())
-            and isinstance(self.reason, str)
-            and isinstance(self.details, tuple)
-            and all(isinstance(item, str) for item in self.details)
+            type(self.valid) is bool
+            and type(self.stage) is str and bool(self.stage.strip())
+            and type(self.reason) is str
+            and type(self.details) is tuple
+            and all(type(item) is str for item in self.details)
         )
 
 
@@ -75,10 +101,85 @@ class AgentResult:
     execution_id: str = ""
 
     def is_well_formed(self) -> bool:
+        # A verification attached to an agent result is evidence crossing
+        # the worker boundary. Require the canonical contract itself, and
+        # validate its fields rather than trusting a subclass override.
+        verification_well_formed = (
+            self.verification is None
+            or (
+                type(self.verification) is VerificationResult
+                and self.verification.is_well_formed()
+            )
+        )
+        def valid_text(value: object, *, max_bytes: int | None = None) -> bool:
+            if type(value) is not str:
+                return False
+            try:
+                encoded_length = len(value.encode("utf-8"))
+            except UnicodeEncodeError:
+                return False
+            return bool(value.strip()) and (
+                max_bytes is None or encoded_length <= max_bytes
+            )
+
+        def valid_optional_execution_id(value: object) -> bool:
+            if type(value) is not str:
+                return False
+            try:
+                return len(value.encode("utf-8")) <= 256
+            except UnicodeEncodeError:
+                return False
+
         return (
-            isinstance(self.agent_id, str) and bool(self.agent_id.strip())
-            and isinstance(self.task_id, str) and bool(self.task_id.strip())
-            and isinstance(self.status, str) and bool(self.status.strip())
-            and (self.verification is None or isinstance(self.verification, VerificationResult))
-            and isinstance(self.execution_id, str) and len(self.execution_id.encode("utf-8")) <= 256
+            valid_text(self.agent_id)
+            and valid_text(self.task_id)
+            and valid_text(self.status)
+            and verification_well_formed
+            and valid_optional_execution_id(self.execution_id)
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class AuthenticatedUserPrincipal:
+    """Verified end-user identity carried separately from a worker AgentIdentity.
+
+    This is a typed projection of claims from a verified gateway session. It is
+    not a signature, credential, or authority token; the gateway remains
+    responsible for proof verification and live key-revocation checks.
+    """
+
+    principal_id: str
+    key_id: str
+    key_version: int
+    challenge_id: str
+    audience: str
+    session_client_id: str
+    method: str
+    target: str
+    body_sha256: str
+    issued_at: int
+    expires_at: int
+
+    def is_well_formed(self) -> bool:
+        import re
+
+        text_fields = (
+            self.principal_id, self.key_id, self.challenge_id, self.audience,
+            self.session_client_id, self.method, self.target, self.body_sha256,
+        )
+        if any(type(value) is not str for value in text_fields):
+            return False
+        try:
+            if any(not value.strip() or len(value.encode("utf-8")) > 256 for value in text_fields):
+                return False
+        except UnicodeEncodeError:
+            return False
+        return (
+            type(self.key_version) is int and self.key_version > 0
+            and type(self.issued_at) is int and self.issued_at > 0
+            and type(self.expires_at) is int and self.expires_at > self.issued_at
+            and self.method == "POST"
+            and self.target == "/v1/session"
+            and re.fullmatch(r"[0-9a-f]{64}", self.body_sha256) is not None
+            and self.audience == "noryx7-gateway"
         )

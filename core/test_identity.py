@@ -4,7 +4,7 @@ from dataclasses import replace
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from .identity import AgentIdentityAuthority, IdentityRegistry
+from .identity import AgentIdentity, AgentAttestation, AgentIdentityAuthority, IdentityRegistry
 
 
 class AgentIdentityTests(unittest.TestCase):
@@ -104,5 +104,156 @@ class AgentIdentityTests(unittest.TestCase):
         self.assertFalse(AgentIdentityAuthority.verify(forged))
 
 
+    def test_identity_rejects_invalid_unicode_agent_ids(self):
+        identity, _ = AgentIdentityAuthority.generate("agent-a")
+        malformed = replace(identity, agent_id="agent-\ud800")
+        self.assertFalse(malformed.is_well_formed())
+        self.assertFalse(AgentIdentityAuthority.verify_identity(malformed))
+        with self.assertRaisesRegex(ValueError, "invalid_agent_identity"):
+            IdentityRegistry().register(malformed)
+        with self.assertRaisesRegex(ValueError, "invalid_agent_id"):
+            AgentIdentityAuthority.generate("agent-\ud800")
+
+    def test_identity_rejects_boolean_version(self):
+        identity, _ = AgentIdentityAuthority.generate("agent-a")
+        forged = replace(identity, version=True)
+        self.assertFalse(forged.is_well_formed())
+        self.assertFalse(AgentIdentityAuthority.verify_identity(forged))
+
+    def test_identity_rejects_string_subclass_agent_id(self):
+        identity, _ = AgentIdentityAuthority.generate("agent-a")
+        class HostileString(str):
+            def strip(self, *args, **kwargs):
+                raise AssertionError("untrusted_string_method_called")
+        forged = replace(identity, agent_id=HostileString("agent-a"))
+        self.assertFalse(forged.is_well_formed())
+
+    def test_identity_rejects_bytes_subclass_public_key(self):
+        identity, _ = AgentIdentityAuthority.generate("agent-a")
+        class HostileBytes(bytes):
+            pass
+        forged = replace(identity, public_key=HostileBytes(identity.public_key))
+        self.assertFalse(forged.is_well_formed())
+
+
+    def test_attestation_rejects_bytes_subclasses(self):
+        identity, private_key = AgentIdentityAuthority.generate("agent-a")
+        attestation = AgentIdentityAuthority.sign(identity, private_key, b"boot-state:v1")
+
+        class HostileBytes(bytes):
+            pass
+
+        forged_statement = replace(attestation, statement=HostileBytes(attestation.statement))
+        forged_signature = replace(attestation, signature=HostileBytes(attestation.signature))
+        self.assertFalse(forged_statement.is_well_formed())
+        self.assertFalse(AgentIdentityAuthority.verify(forged_statement))
+        self.assertFalse(forged_signature.is_well_formed())
+        self.assertFalse(AgentIdentityAuthority.verify(forged_signature))
+
+    def test_attestation_subclass_is_rejected(self):
+        from core.identity import AgentAttestation
+
+        identity, private_key = AgentIdentityAuthority.generate("agent-a")
+        attestation = AgentIdentityAuthority.sign(identity, private_key, b"boot-state:v1")
+
+        class ExtendedAttestation(AgentAttestation):
+            pass
+
+        forged = ExtendedAttestation(attestation.identity, attestation.statement, attestation.signature)
+        self.assertFalse(AgentIdentityAuthority.verify(forged))
+
+
+    def test_identity_registry_rejects_derived_identity_types(self):
+        identity, _ = AgentIdentityAuthority.generate("agent-a")
+
+        class ExtendedIdentity(AgentIdentity):
+            pass
+
+        derived = ExtendedIdentity(identity.agent_id, identity.public_key, identity.version)
+        registry = IdentityRegistry()
+        with self.assertRaisesRegex(ValueError, "invalid_agent_identity"):
+            registry.register(derived)
+        self.assertFalse(registry.is_trusted(derived))
+        self.assertFalse(AgentIdentityAuthority.verify_identity(derived))
+
+    def test_identity_registry_revoke_rejects_hostile_string_subclass(self):
+        class HostileString(str):
+            def strip(self, *args, **kwargs):
+                raise AssertionError("untrusted_string_method_called")
+
+        registry = IdentityRegistry()
+        with self.assertRaisesRegex(ValueError, "invalid_agent_id"):
+            registry.revoke(HostileString("agent-a"))
+
+    def test_identity_authority_rejects_hostile_input_subclasses(self):
+        class HostileString(str):
+            def strip(self, *args, **kwargs):
+                raise AssertionError("untrusted_string_method_called")
+
+        class HostileBytes(bytes):
+            pass
+
+        with self.assertRaisesRegex(ValueError, "invalid_agent_id"):
+            AgentIdentityAuthority.generate(HostileString("agent-a"))
+
+        identity, private_key = AgentIdentityAuthority.generate("agent-a")
+        with self.assertRaisesRegex(TypeError, "statement_must_be_exact_bytes"):
+            AgentIdentityAuthority.sign(identity, private_key, HostileBytes(b"statement"))
+
+    def test_identity_registry_rejects_extended_attestation_identity(self):
+        identity, private_key = AgentIdentityAuthority.generate("agent-a")
+        registry = IdentityRegistry()
+        attestation = AgentIdentityAuthority.sign(identity, private_key, b"boot-state:v1")
+        registry.register(identity)
+        class ExtendedIdentity(AgentIdentity):
+            pass
+        extended = ExtendedIdentity(identity.agent_id, identity.public_key, identity.version)
+        forged = AgentAttestation(extended, attestation.statement, attestation.signature)
+        self.assertFalse(AgentIdentityAuthority.verify(forged, registry))
+
+
+    def test_identity_verification_rejects_substituted_registry(self):
+        identity, private_key = AgentIdentityAuthority.generate("agent-a")
+        attestation = AgentIdentityAuthority.sign(identity, private_key, b"boot-state:v1")
+
+        class ForgedRegistry:
+            def is_trusted(self, candidate):
+                return True
+
+        forged_registry = ForgedRegistry()
+        self.assertFalse(AgentIdentityAuthority.verify(attestation, forged_registry))
+        self.assertFalse(AgentIdentityAuthority.verify_identity(identity, forged_registry))
+
+
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_revocation_waits_for_trusted_identity_critical_section(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+
+        identity, _ = AgentIdentityAuthority.generate("agent-fenced")
+        registry = IdentityRegistry()
+        registry.register(identity)
+        entered = Event()
+        release = Event()
+
+        def guarded_callback(trusted_identity):
+            self.assertEqual(trusted_identity, identity)
+            entered.set()
+            self.assertTrue(release.wait(5))
+            return "commit-complete"
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            commit = pool.submit(
+                registry.with_trusted_identity, "agent-fenced", guarded_callback
+            )
+            self.assertTrue(entered.wait(5))
+            revoke = pool.submit(registry.revoke, "agent-fenced")
+            self.assertFalse(revoke.done())
+            release.set()
+            self.assertEqual(commit.result(timeout=5), "commit-complete")
+            revoke.result(timeout=5)
+
+        self.assertFalse(registry.is_trusted(identity))

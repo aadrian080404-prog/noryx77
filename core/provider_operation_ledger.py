@@ -1,0 +1,564 @@
+"""Durable idempotency and effect-state ledger for external provider operations.
+
+A dispatched operation is never assumed to have failed merely because its
+caller lost the response. The SQLite record survives process restart and keeps
+indeterminate effects fenced until an explicit reconciliation decision.
+"""
+from __future__ import annotations
+
+import hashlib
+import sqlite3
+from dataclasses import dataclass
+from threading import RLock
+from typing import Any, Callable
+
+from .canonical_digest import canonical_json_bytes
+
+from .sqlite_utils import enable_wal
+
+
+@dataclass(frozen=True)
+class ProviderOperation:
+    operation_id: str
+    principal_id: str
+    capability: str
+    logical_target: str
+    request_digest: str
+    status: str
+    attempt_count: int
+    provider: str
+    receipt_digest: str
+    reconciler_id: str
+
+
+class ProviderOperationLedger:
+    """SQLite-backed operation journal; it stores digests, not provider payloads."""
+
+    _STATES = frozenset({
+        "prepared", "dispatched", "succeeded", "not_applied", "indeterminate",
+        "reconciled_not_applied", "reconciled_applied",
+    })
+
+    def __init__(
+        self,
+        path: str,
+        *,
+        authorize_reconciler: Callable[[str, str], bool] | None = None,
+        authorize_reconciler_transaction: Callable[[sqlite3.Connection, str, str], bool] | None = None,
+    ) -> None:
+        if type(path) is not str or not path.strip() or path == ":memory:":
+            raise ValueError("durable_operation_ledger_path_required")
+        try:
+            path_length = len(path.encode("utf-8"))
+        except UnicodeEncodeError:
+            raise ValueError("durable_operation_ledger_path_invalid_unicode") from None
+        if path_length > 4096:
+            raise ValueError("durable_operation_ledger_path_invalid")
+        if authorize_reconciler is not None and authorize_reconciler_transaction is not None:
+            raise ValueError("choose_one_reconciler_authority")
+        if authorize_reconciler_transaction is not None and not callable(authorize_reconciler_transaction):
+            raise TypeError("transactional_reconciler_authority_required")
+        self._authorize_reconciler = authorize_reconciler
+        self._authorize_reconciler_transaction = authorize_reconciler_transaction
+        self._lock = RLock()
+        self._closed = False
+        self._db = sqlite3.connect(path, timeout=30, isolation_level=None, check_same_thread=False)
+        enable_wal(self._db)
+        self._db.execute("PRAGMA synchronous=FULL")
+        self._db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS provider_operations (
+                operation_id TEXT PRIMARY KEY,
+                principal_id TEXT NOT NULL,
+                capability TEXT NOT NULL,
+                logical_target TEXT NOT NULL,
+                request_digest TEXT NOT NULL,
+                status TEXT NOT NULL,
+                attempt_count INTEGER NOT NULL DEFAULT 0,
+                provider TEXT NOT NULL DEFAULT '',
+                receipt_digest TEXT NOT NULL DEFAULT '',
+                reconciler_id TEXT NOT NULL DEFAULT ''
+            )
+            """
+        )
+
+        self._db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS provider_operation_events (
+                operation_id TEXT NOT NULL,
+                event_sequence INTEGER NOT NULL,
+                status TEXT NOT NULL,
+                provider TEXT NOT NULL,
+                receipt_digest TEXT NOT NULL,
+                reconciler_id TEXT NOT NULL,
+                previous_event_digest TEXT NOT NULL,
+                event_digest TEXT NOT NULL,
+                PRIMARY KEY(operation_id, event_sequence)
+            )
+            """
+        )
+
+    def _ensure_open(self) -> None:
+        if self._closed:
+            raise RuntimeError("provider_operation_ledger_closed")
+
+    @staticmethod
+    def _text(value: str, field: str, limit: int = 256) -> str:
+        if type(value) is not str or not value.strip():
+            raise ValueError(f"invalid_{field}")
+        try:
+            encoded_length = len(value.encode("utf-8"))
+        except UnicodeEncodeError:
+            raise ValueError(f"invalid_{field}") from None
+        if encoded_length > limit:
+            raise ValueError(f"invalid_{field}")
+        return value
+
+    @staticmethod
+    def _digest_request(principal_id: str, capability: str, target: str, payload: Any) -> str:
+        try:
+            canonical = canonical_json_bytes(
+                {"principal_id": principal_id, "capability": capability,
+                 "logical_target": target, "payload": payload}
+            )
+        except (TypeError, ValueError) as exc:
+            raise ValueError("provider_payload_not_canonicalizable") from exc
+        return hashlib.sha256(canonical).hexdigest()
+
+    @classmethod
+    def _record(cls, row) -> ProviderOperation:
+        if type(row) is not tuple or len(row) != 10:
+            raise RuntimeError("persisted_provider_operation_malformed")
+        (
+            operation_id, principal_id, capability, logical_target, request_digest,
+            status, attempt_count, provider, receipt_digest, reconciler_id,
+        ) = row
+        try:
+            cls._text(operation_id, "operation_id", 128)
+            cls._text(principal_id, "principal_id")
+            cls._text(capability, "capability")
+            cls._text(logical_target, "logical_target")
+            if (
+                type(request_digest) is not str
+                or len(request_digest) != 64
+                or any(ch not in "0123456789abcdef" for ch in request_digest)
+                or type(status) is not str
+                or status not in cls._STATES
+                or type(attempt_count) is not int
+                or attempt_count < 0
+                or type(provider) is not str
+                or type(receipt_digest) is not str
+                or type(reconciler_id) is not str
+            ):
+                raise ValueError("invalid_persisted_provider_operation")
+            if provider:
+                cls._text(provider, "provider")
+            if receipt_digest and (
+                len(receipt_digest) != 64
+                or any(ch not in "0123456789abcdef" for ch in receipt_digest)
+            ):
+                raise ValueError("invalid_persisted_receipt_digest")
+            if reconciler_id:
+                cls._text(reconciler_id, "reconciler_id")
+
+            # Validate the persisted state tuple as a whole, not only its
+            # individual column types. A syntactically valid row must not
+            # manufacture a terminal or retryable operation without the
+            # dispatch evidence required by that state.
+            has_dispatch = attempt_count >= 1 and bool(provider)
+            has_reconciliation = (
+                bool(receipt_digest) and bool(reconciler_id)
+                and reconciler_id != principal_id
+            )
+            if status == "prepared":
+                valid_state = (
+                    attempt_count == 0 and not provider
+                    and not receipt_digest and not reconciler_id
+                )
+            elif status in {"dispatched", "succeeded", "not_applied", "indeterminate"}:
+                valid_state = has_dispatch and not receipt_digest and not reconciler_id
+            else:
+                valid_state = has_dispatch and has_reconciliation
+            if not valid_state:
+                raise ValueError("invalid_persisted_provider_operation_state")
+            return ProviderOperation(*row)
+        except (TypeError, ValueError):
+            raise RuntimeError("persisted_provider_operation_malformed") from None
+
+
+    @staticmethod
+    def _append_event(
+        db, operation_id: str, status: str, provider: str,
+        receipt_digest: str, reconciler_id: str,
+    ) -> None:
+        previous = db.execute(
+            "SELECT event_sequence, event_digest FROM provider_operation_events "
+            "WHERE operation_id=? ORDER BY event_sequence DESC LIMIT 1",
+            (operation_id,),
+        ).fetchone()
+        if previous is None:
+            sequence, previous_digest = 1, "0" * 64
+        else:
+            if (
+                type(previous) is not tuple or len(previous) != 2
+                or type(previous[0]) is not int or previous[0] < 1
+                or type(previous[1]) is not str or len(previous[1]) != 64
+                or any(ch not in "0123456789abcdef" for ch in previous[1])
+            ):
+                raise RuntimeError("persisted_provider_event_chain_malformed")
+            sequence, previous_digest = previous[0] + 1, previous[1]
+        payload = {
+            "operation_id": operation_id,
+            "event_sequence": sequence,
+            "status": status,
+            "provider": provider,
+            "receipt_digest": receipt_digest,
+            "reconciler_id": reconciler_id,
+            "previous_event_digest": previous_digest,
+        }
+        digest = hashlib.sha256(canonical_json_bytes(payload)).hexdigest()
+        db.execute(
+            "INSERT INTO provider_operation_events VALUES (?,?,?,?,?,?,?,?)",
+            (operation_id, sequence, status, provider, receipt_digest,
+             reconciler_id, previous_digest, digest),
+        )
+
+    def history(self, operation_id: str) -> tuple[dict[str, Any], ...]:
+        operation_id = self._text(operation_id, "operation_id", 128)
+        with self._lock:
+            self._ensure_open()
+            rows = self._db.execute(
+                "SELECT event_sequence,status,provider,receipt_digest,reconciler_id,"
+                "previous_event_digest,event_digest FROM provider_operation_events "
+                "WHERE operation_id=? ORDER BY event_sequence",
+                (operation_id,),
+            ).fetchall()
+            expected_sequence = 1
+            previous_digest = "0" * 64
+            events = []
+            for row in rows:
+                if type(row) is not tuple or len(row) != 7:
+                    raise RuntimeError("persisted_provider_event_chain_malformed")
+                sequence, status, provider, receipt, reconciler, previous, digest = row
+                try:
+                    if type(provider) is str and provider:
+                        self._text(provider, "provider")
+                    if type(reconciler) is str and reconciler:
+                        self._text(reconciler, "reconciler_id")
+                except ValueError:
+                    raise RuntimeError("provider_operation_event_chain_integrity_failure") from None
+                payload = {
+                    "operation_id": operation_id,
+                    "event_sequence": sequence,
+                    "status": status,
+                    "provider": provider,
+                    "receipt_digest": receipt,
+                    "reconciler_id": reconciler,
+                    "previous_event_digest": previous,
+                }
+                if (
+                    type(sequence) is not int or sequence != expected_sequence
+                    or type(status) is not str or status not in self._STATES
+                    or type(provider) is not str or type(receipt) is not str
+                    or (receipt and (
+                        len(receipt) != 64
+                        or any(ch not in "0123456789abcdef" for ch in receipt)
+                    ))
+                    or type(reconciler) is not str
+                    or previous != previous_digest
+                    or type(digest) is not str
+                    or digest != hashlib.sha256(canonical_json_bytes(payload)).hexdigest()
+                ):
+                    raise RuntimeError("provider_operation_event_chain_integrity_failure")
+                events.append(payload | {"event_digest": digest})
+                expected_sequence += 1
+                previous_digest = digest
+
+            allowed = {
+                "prepared": {"dispatched"},
+                "dispatched": {
+                    "succeeded", "not_applied", "indeterminate",
+                    "reconciled_applied", "reconciled_not_applied",
+                },
+                "not_applied": {"dispatched"},
+                "indeterminate": {"reconciled_applied", "reconciled_not_applied"},
+                "reconciled_not_applied": {"dispatched"},
+                "succeeded": set(),
+                "reconciled_applied": set(),
+            }
+            for index, event in enumerate(events):
+                status = event["status"]
+                provider = event["provider"]
+                receipt = event["receipt_digest"]
+                reconciler = event["reconciler_id"]
+                if index == 0:
+                    valid_transition = (
+                        status == "prepared" and provider == ""
+                        and receipt == "" and reconciler == ""
+                    )
+                else:
+                    previous_status = events[index - 1]["status"]
+                    valid_transition = status in allowed.get(previous_status, set())
+                    if status == "dispatched":
+                        valid_transition = valid_transition and bool(provider) and not receipt and not reconciler
+                    elif status in {"succeeded", "not_applied", "indeterminate"}:
+                        valid_transition = valid_transition and bool(provider) and not receipt and not reconciler
+                    elif status in {"reconciled_applied", "reconciled_not_applied"}:
+                        valid_transition = (
+                            valid_transition and bool(provider)
+                            and type(receipt) is str and len(receipt) == 64
+                            and all(ch in "0123456789abcdef" for ch in receipt)
+                            and bool(reconciler)
+                        )
+                if (
+                    type(provider) is not str or type(receipt) is not str
+                    or type(reconciler) is not str or not valid_transition
+                ):
+                    raise RuntimeError("provider_operation_event_transition_invalid")
+            return tuple(events)
+
+    def prepare(
+        self, operation_id: str, *, principal_id: str, capability: str,
+        logical_target: str, payload: Any,
+    ) -> ProviderOperation:
+        operation_id = self._text(operation_id, "operation_id", 128)
+        principal_id = self._text(principal_id, "principal_id")
+        capability = self._text(capability, "capability")
+        logical_target = self._text(logical_target, "logical_target")
+        digest = self._digest_request(principal_id, capability, logical_target, payload)
+        with self._lock:
+            self._ensure_open()
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._db.execute(
+                    "SELECT operation_id, principal_id, capability, logical_target, request_digest, "
+                    "status, attempt_count, provider, receipt_digest, reconciler_id "
+                    "FROM provider_operations WHERE operation_id=?", (operation_id,),
+                ).fetchone()
+                if row is None:
+                    self._db.execute(
+                        "INSERT INTO provider_operations "
+                        "(operation_id, principal_id, capability, logical_target, request_digest, status) "
+                        "VALUES (?, ?, ?, ?, ?, 'prepared')",
+                        (operation_id, principal_id, capability, logical_target, digest),
+                    )
+                    self._append_event(
+                        self._db, operation_id, "prepared", "", "", "",
+                    )
+                else:
+                    current = self.get(operation_id)
+                    if current is None:
+                        raise RuntimeError("provider_operation_event_state_mismatch")
+                    if row[1:5] != (principal_id, capability, logical_target, digest):
+                        raise ValueError("provider_operation_id_payload_conflict")
+                self._db.execute("COMMIT")
+            except BaseException:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
+            return self.get(operation_id)
+
+    def begin_attempt(self, operation_id: str, provider: str) -> ProviderOperation:
+        provider = self._text(provider, "provider")
+        return self._transition(
+            operation_id, {"prepared", "not_applied", "reconciled_not_applied"},
+            "dispatched", provider=provider, increment_attempt=True,
+        )
+
+    def finish(self, operation_id: str, status: str, *, provider: str) -> ProviderOperation:
+        if type(status) is not str or status not in {"succeeded", "not_applied", "indeterminate"}:
+            raise ValueError("invalid_provider_operation_status")
+        provider = self._text(provider, "provider")
+        return self._transition(
+            operation_id, {"dispatched"}, status,
+            expected_provider=provider,
+        )
+
+    def reconcile(
+        self, operation_id: str, *, actor_id: str, outcome: str, receipt_digest: str,
+    ) -> ProviderOperation:
+        actor_id = self._text(actor_id, "reconciler_id")
+        if type(outcome) is not str or outcome not in {"applied", "not_applied"}:
+            raise ValueError("invalid_reconciliation_outcome")
+        if (
+            type(receipt_digest) is not str or len(receipt_digest) != 64
+            or any(ch not in "0123456789abcdef" for ch in receipt_digest)
+        ):
+            raise ValueError("reconciliation_receipt_digest_required")
+        with self._lock:
+            self._ensure_open()
+            transactional_authority = self._authorize_reconciler_transaction
+            if transactional_authority is not None:
+                # The authority read and the state transition share one
+                # SQLite write transaction. A concurrent revocation on this
+                # database is therefore ordered before or after this decision.
+                self._db.execute("BEGIN IMMEDIATE")
+                try:
+                    current = self.get(operation_id)
+                    if current is None:
+                        raise KeyError("provider_operation_not_found")
+                    if current.status not in {"dispatched", "indeterminate"}:
+                        raise RuntimeError("provider_operation_not_reconcilable")
+                    if actor_id == current.principal_id:
+                        raise PermissionError("independent_reconciler_required")
+                    try:
+                        allowed = transactional_authority(self._db, actor_id, operation_id)
+                    except Exception:
+                        allowed = False
+                    if allowed is not True:
+                        raise PermissionError("provider_reconciliation_not_authorized")
+                    new_status = "reconciled_applied" if outcome == "applied" else "reconciled_not_applied"
+                    result = self._transition(
+                        operation_id, {"dispatched", "indeterminate"}, new_status,
+                        receipt_digest=receipt_digest, reconciler_id=actor_id,
+                    )
+                    self._db.execute("COMMIT")
+                    return result
+                except BaseException:
+                    if self._db.in_transaction:
+                        self._db.execute("ROLLBACK")
+                    raise
+
+            # Compatibility mode: the legacy callback may consult an external
+            # authority and cannot make revocation atomic with this ledger.
+            current = self.get(operation_id)
+            if current is None:
+                raise KeyError("provider_operation_not_found")
+            if current.status not in {"dispatched", "indeterminate"}:
+                raise RuntimeError("provider_operation_not_reconcilable")
+            if actor_id == current.principal_id or self._authorize_reconciler is None:
+                raise PermissionError("independent_reconciler_required")
+            try:
+                allowed = self._authorize_reconciler(actor_id, operation_id)
+            except Exception:
+                allowed = False
+            if allowed is not True:
+                raise PermissionError("provider_reconciliation_not_authorized")
+            new_status = "reconciled_applied" if outcome == "applied" else "reconciled_not_applied"
+            return self._transition(
+                operation_id, {"dispatched", "indeterminate"}, new_status,
+                receipt_digest=receipt_digest, reconciler_id=actor_id,
+            )
+
+    def _transition(
+        self, operation_id: str, expected: set[str], status: str, *,
+        provider: str | None = None, expected_provider: str | None = None,
+        increment_attempt: bool = False, receipt_digest: str | None = None,
+        reconciler_id: str | None = None,
+    ) -> ProviderOperation:
+        operation_id = self._text(operation_id, "operation_id", 128)
+        with self._lock:
+            self._ensure_open()
+            owns_transaction = not self._db.in_transaction
+            if owns_transaction:
+                self._db.execute("BEGIN IMMEDIATE")
+            try:
+                current = self.get(operation_id)
+                if current is None:
+                    raise KeyError("provider_operation_not_found")
+                row = (current.status, current.provider)
+                if (
+                    type(row) is not tuple or len(row) != 2
+                    or type(row[0]) is not str or row[0] not in self._STATES
+                    or type(row[1]) is not str
+                    or (row[1] and not row[1].strip())
+                ):
+                    raise RuntimeError("persisted_provider_operation_malformed")
+                if row[0] not in expected:
+                    raise RuntimeError("provider_operation_state_conflict")
+                if expected_provider is not None and row[1] != expected_provider:
+                    raise PermissionError("provider_operation_provider_mismatch")
+                assignments = ["status=?"]
+                values: list[Any] = [status]
+                if provider is not None:
+                    assignments.append("provider=?")
+                    values.append(provider)
+                if increment_attempt:
+                    assignments.append("attempt_count=attempt_count+1")
+                    # A confirmed no-effect reconciliation may be retried,
+                    # but its previous receipt must not be misrepresented as
+                    # evidence for the newly dispatched attempt.
+                    assignments.extend(["receipt_digest=''", "reconciler_id=''"])
+                if receipt_digest is not None:
+                    assignments.append("receipt_digest=?")
+                    values.append(receipt_digest)
+                if reconciler_id is not None:
+                    assignments.append("reconciler_id=?")
+                    values.append(reconciler_id)
+                values.append(operation_id)
+                self._db.execute(
+                    f"UPDATE provider_operations SET {', '.join(assignments)} WHERE operation_id=?",
+                    values,
+                )
+                updated = self._db.execute(
+                    "SELECT status,provider,receipt_digest,reconciler_id "
+                    "FROM provider_operations WHERE operation_id=?",
+                    (operation_id,),
+                ).fetchone()
+                if type(updated) is not tuple or len(updated) != 4:
+                    raise RuntimeError("persisted_provider_operation_malformed")
+                self._append_event(self._db, operation_id, *updated)
+                if owns_transaction:
+                    self._db.execute("COMMIT")
+            except BaseException:
+                if owns_transaction and self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
+            return self.get(operation_id)
+
+    def get(self, operation_id: str) -> ProviderOperation | None:
+        operation_id = self._text(operation_id, "operation_id", 128)
+        with self._lock:
+            self._ensure_open()
+            # Read the current record and its append-only event chain from one
+            # SQLite snapshot. Without an explicit read transaction, another
+            # process could commit between these queries and create a mixed view.
+            owns_transaction = not self._db.in_transaction
+            if owns_transaction:
+                self._db.execute("BEGIN")
+            try:
+                row = self._db.execute(
+                    "SELECT operation_id, principal_id, capability, logical_target, request_digest, "
+                    "status, attempt_count, provider, receipt_digest, reconciler_id "
+                    "FROM provider_operations WHERE operation_id=?", (operation_id,),
+                ).fetchone()
+                record = None if row is None else self._record(row)
+                events = self.history(operation_id)
+                if record is None:
+                    if events:
+                        raise RuntimeError("provider_operation_event_state_mismatch")
+                    if owns_transaction:
+                        self._db.execute("COMMIT")
+                    return None
+                if not events:
+                    raise RuntimeError("provider_operation_event_chain_missing")
+                tail = events[-1]
+                if (
+                    tail["status"], tail["provider"], tail["receipt_digest"], tail["reconciler_id"]
+                ) != (
+                    record.status, record.provider, record.receipt_digest, record.reconciler_id
+                ):
+                    raise RuntimeError("provider_operation_event_state_mismatch")
+                dispatch_events = sum(event["status"] == "dispatched" for event in events)
+                if dispatch_events != record.attempt_count:
+                    raise RuntimeError("provider_operation_attempt_history_mismatch")
+                if owns_transaction:
+                    self._db.execute("COMMIT")
+                return record
+            except BaseException:
+                if owns_transaction and self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
+
+    def close(self) -> None:
+        with self._lock:
+            if not self._closed:
+                self._db.close()
+                self._closed = True
+
+    def __enter__(self) -> "ProviderOperationLedger":
+        self._ensure_open()
+        return self
+
+    def __exit__(self, exc_type, exc, traceback) -> None:
+        self.close()

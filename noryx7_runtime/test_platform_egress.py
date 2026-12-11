@@ -19,14 +19,14 @@ class FakePlatform:
         return True
 
 
-def make_adapter(*, agent_id="agent-1", egress_policy=None):
+def make_adapter(*, agent_id="agent-1", egress_policy=None, clock=lambda: 10):
     identity = DeviceIdentity("phone", "android", trust=DeviceTrust.VERIFIED)
     gate = DeviceCapabilityGate(identity)
     gate.grant(CapabilityGrant("network.request", "phone", 1000, 3))
     gate.grant(CapabilityGrant("notification", "phone", 1000, 3))
     boundary = AssistantIntegrationBoundary(device_boundary=DeviceRuntimeBoundary(gate))
     platform = FakePlatform()
-    adapter = PlatformExecutionAdapter(platform, boundary, agent_id=agent_id, epoch=3, clock=lambda: 10, egress_policy=egress_policy)
+    adapter = PlatformExecutionAdapter(platform, boundary, agent_id=agent_id, epoch=3, clock=clock, egress_policy=egress_policy)
     return adapter, platform
 
 
@@ -48,15 +48,16 @@ def test_network_action_requires_egress_policy():
 
 
 def test_allowed_egress_is_checked_before_platform_execution():
-    policy = EgressPolicy()
+    policy = EgressPolicy(clock=lambda: 10)
     policy.allow("agent-1", "api.example.com", 443, "tcp")
+    policy.open_network_lease("platform-test-lease", expires_at=100)
     adapter, platform = make_adapter(egress_policy=policy)
     assert adapter.execute(envelope()) is True
     assert len(platform.executed) == 1
 
 
 def test_denied_egress_blocks_platform_side_effect():
-    policy = EgressPolicy()
+    policy = EgressPolicy(clock=lambda: 10)
     policy.allow("agent-1", "other.example.com", 443, "tcp")
     adapter, platform = make_adapter(egress_policy=policy)
     with pytest.raises(PermissionError, match="egress_denied"):
@@ -65,7 +66,7 @@ def test_denied_egress_blocks_platform_side_effect():
 
 
 def test_egress_is_bound_to_agent_component():
-    policy = EgressPolicy()
+    policy = EgressPolicy(clock=lambda: 10)
     policy.allow("agent-2", "api.example.com", 443, "tcp")
     adapter, platform = make_adapter(agent_id="agent-1", egress_policy=policy)
     with pytest.raises(PermissionError, match="egress_denied"):
@@ -74,7 +75,7 @@ def test_egress_is_bound_to_agent_component():
 
 
 def test_egress_canonicalization_does_not_allow_host_suffix_bypass():
-    policy = EgressPolicy()
+    policy = EgressPolicy(clock=lambda: 10)
     policy.allow("agent-1", "api.example.com", 443, "tcp")
     adapter, platform = make_adapter(egress_policy=policy)
     with pytest.raises(PermissionError, match="egress_denied"):
@@ -83,7 +84,7 @@ def test_egress_canonicalization_does_not_allow_host_suffix_bypass():
 
 
 def test_egress_requires_exact_port_and_protocol():
-    policy = EgressPolicy()
+    policy = EgressPolicy(clock=lambda: 10)
     policy.allow("agent-1", "api.example.com", 443, "tcp")
     adapter, platform = make_adapter(egress_policy=policy)
     with pytest.raises(PermissionError, match="egress_denied"):
@@ -94,7 +95,7 @@ def test_egress_requires_exact_port_and_protocol():
 
 
 def test_malformed_destination_is_denied_before_platform_execution():
-    policy = EgressPolicy()
+    policy = EgressPolicy(clock=lambda: 10)
     policy.allow("agent-1", "api.example.com", 443, "tcp")
     adapter, platform = make_adapter(egress_policy=policy)
     with pytest.raises(PermissionError, match="invalid_egress_destination"):
@@ -107,3 +108,36 @@ def test_non_network_action_remains_platform_capability_gated():
     action = envelope(action_type="notification", target="device", parameters={"message": "ok"})
     assert adapter.execute(action) is True
     assert len(platform.executed) == 1
+
+
+def test_platform_adapter_enforces_lease_expiry_before_side_effect():
+    policy = EgressPolicy(clock=lambda: 10)
+    policy.allow("agent-1", "api.example.com", 443, "tcp")
+    policy.open_network_lease("expired-lease", expires_at=9)
+    adapter, platform = make_adapter(egress_policy=policy, clock=lambda: 10)
+    with pytest.raises(PermissionError, match="egress_denied"):
+        adapter.execute(envelope())
+    assert not platform.executed
+
+
+@pytest.mark.parametrize("clock_value", [True, 10.5, "10", -1])
+def test_platform_adapter_rejects_noncanonical_clock_before_side_effect(clock_value):
+    policy = EgressPolicy(clock=lambda: 10)
+    policy.allow("agent-1", "api.example.com", 443, "tcp")
+    adapter, platform = make_adapter(egress_policy=policy, clock=lambda: clock_value)
+    with pytest.raises(PermissionError, match="platform_clock_invalid"):
+        adapter.execute(envelope())
+    assert not platform.executed
+
+
+def test_platform_adapter_rejects_clock_exception_before_side_effect():
+    policy = EgressPolicy(clock=lambda: 10)
+    policy.allow("agent-1", "api.example.com", 443, "tcp")
+
+    def broken_clock():
+        raise RuntimeError("clock unavailable")
+
+    adapter, platform = make_adapter(egress_policy=policy, clock=broken_clock)
+    with pytest.raises(PermissionError, match="platform_clock_invalid"):
+        adapter.execute(envelope())
+    assert not platform.executed

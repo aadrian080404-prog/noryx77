@@ -60,8 +60,8 @@ class RuntimeRecovery:
             )
             try:
                 if identity_registry is not None:
-                    valid = bool(identity_registry.with_trusted_identity(entry.agent_id, lambda identity: RuntimeRecovery._verify_with_identity(identity, attestation, entry.signature, verifier)))
-                else: valid = bool(verifier.verify(attestation, entry.signature))
+                    valid = identity_registry.with_trusted_identity(entry.agent_id, lambda identity: RuntimeRecovery._verify_with_identity(identity, attestation, entry.signature, verifier)) is True
+                else: valid = verifier.verify(attestation, entry.signature) is True
             except Exception as exc: raise RecoveryError("attestation verification failed") from exc
             if not valid: raise RecoveryError("attestation verification failed")
             if runtime_id is not None or entry.previous_attestation_digest != "0" * 64:
@@ -72,4 +72,4 @@ class RuntimeRecovery:
     @staticmethod
     def _verify_with_identity(identity, attestation, signature, verifier):
         if hashlib.sha256(identity.public_key).hexdigest() != attestation.agent_key_fingerprint: return False
-        return bool(verifier.verify(attestation, signature))
+        return verifier.verify(attestation, signature) is True

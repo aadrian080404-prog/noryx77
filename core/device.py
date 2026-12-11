@@ -53,9 +53,9 @@ class CapabilityGrant:
     def __post_init__(self) -> None:
         _text(self.capability, "capability")
         _text(self.audience, "audience")
-        if not isinstance(self.expires_at, int) or self.expires_at < 0:
+        if type(self.expires_at) is not int or self.expires_at < 0:
             raise ValueError("invalid_expiry")
-        if not isinstance(self.epoch, int) or self.epoch < 0:
+        if type(self.epoch) is not int or self.epoch < 0:
             raise ValueError("invalid_epoch")
 
 
@@ -78,6 +78,8 @@ class DeviceCapabilityGate:
         self._grants.pop(capability, None)
 
     def allows(self, capability: str, *, now: int, epoch: int) -> bool:
+        if type(now) is not int or now < 0 or type(epoch) is not int or epoch < 0:
+            return False
         grant = self._grants.get(capability)
         return (
             self.identity.trust is DeviceTrust.VERIFIED

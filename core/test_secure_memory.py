@@ -1,4 +1,5 @@
 import unittest
+import math
 
 from .crypto import AuthenticatedCipher, InMemoryKeyProvider
 from .memory import MemoryItem
@@ -13,6 +14,18 @@ class EncryptedMemoryStoreTests(unittest.TestCase):
             namespace="long-term",
             max_items=2,
         )
+
+    def test_explicit_empty_key_id_does_not_fall_back_to_default(self):
+        store = EncryptedMemoryStore(
+            AuthenticatedCipher(InMemoryKeyProvider({"memory-key": b"m" * 32})),
+            namespace="key-selection",
+            key_id="memory-key",
+        )
+        with self.assertRaisesRegex(ValueError, "memory_key_id_required"):
+            store.put(MemoryItem("empty-key", {"value": 1}), key_id="")
+        self.assertEqual(len(store), 0)
+        store.put(MemoryItem("default-key", {"value": 2}))
+        self.assertEqual(store.get("default-key").content, {"value": 2})
 
     def test_round_trip_preserves_record(self):
         item = MemoryItem("m1", {"nested": [1, 2]}, kind="long_term", source="test", importance=0.8)
@@ -67,11 +80,177 @@ class EncryptedMemoryStoreTests(unittest.TestCase):
             self.store.put(item, key_id="memory-key")
         self.assertEqual(len(self.store), 0)
 
+
+    def test_exact_memory_item_and_metadata_types_are_required(self):
+        class DerivedMemoryItem(MemoryItem):
+            pass
+
+        with self.assertRaisesRegex(ValueError, "memory_item_required"):
+            self.store.put(DerivedMemoryItem("derived", {"x": 1}), key_id="memory-key")
+        with self.assertRaisesRegex(ValueError, "invalid_memory_importance"):
+            self.store.put(MemoryItem("bool-importance", 1, importance=True), key_id="memory-key")
+        with self.assertRaisesRegex(ValueError, "invalid_memory_importance"):
+            self.store.put(MemoryItem("nan-importance", 1, importance=math.nan), key_id="memory-key")
+        self.assertEqual(len(self.store), 0)
+
+    def test_memory_key_id_subclasses_are_rejected_without_coercion(self):
+        class HostileString(str):
+            def strip(self, *args, **kwargs):
+                raise AssertionError("untrusted_string_method_called")
+
+        with self.assertRaisesRegex(ValueError, "memory_key_id_required"):
+            self.store.put(MemoryItem("hostile-key", 1), key_id=HostileString("memory-key"))
+        with self.assertRaisesRegex(ValueError, "invalid_default_memory_key_id"):
+            EncryptedMemoryStore(
+                AuthenticatedCipher(InMemoryKeyProvider({"memory-key": b"m" * 32})),
+                key_id=HostileString("memory-key"),
+            )
+        self.assertEqual(len(self.store), 0)
+
+    def test_persisted_non_finite_json_numbers_are_rejected(self):
+        with self.assertRaisesRegex(ValueError, "invalid_persisted_memory"):
+            EncryptedMemoryStore._deserialize(
+                "memory-id",
+                b'{"schema_version":1,"memory_id":"memory-id","content":{"n":NaN},"kind":"working","source":"","importance":0.0,"execution_id":""}',
+            )
+
+    def test_duplicate_json_keys_are_rejected_at_every_nesting_level(self):
+        duplicate_root = (
+            b'{"schema_version":1,"schema_version":1,"memory_id":"memory-id",'
+            b'"content":{},"kind":"working","source":"","importance":0.0,"execution_id":""}'
+        )
+        duplicate_nested = (
+            b'{"schema_version":1,"memory_id":"memory-id","content":{"x":1,"x":2},'
+            b'"kind":"working","source":"","importance":0.0,"execution_id":""}'
+        )
+        for payload in (duplicate_root, duplicate_nested):
+            with self.subTest(payload=payload):
+                with self.assertRaisesRegex(ValueError, "invalid_persisted_memory"):
+                    EncryptedMemoryStore._deserialize("memory-id", payload)
+
+    def test_persisted_memory_requires_exact_root_schema(self):
+        valid = (
+            b'{"schema_version":1,"memory_id":"memory-id","content":{},'
+            b'"kind":"working","source":"","importance":0.0,"execution_id":""}'
+        )
+        unknown_field = valid[:-1] + b',"unexpected":true}'
+        missing_content = (
+            b'{"schema_version":1,"memory_id":"memory-id",'
+            b'"kind":"working","source":"","importance":0.0,"execution_id":""}'
+        )
+        oversized_id = (
+            b'{"schema_version":1,"memory_id":"' + (b"x" * 257)
+            + b'","content":{},"kind":"working","source":"","importance":0.0,"execution_id":""}'
+        )
+        for payload in (unknown_field, missing_content, oversized_id):
+            with self.subTest(payload=payload):
+                with self.assertRaisesRegex(ValueError, "invalid_persisted_memory"):
+                    EncryptedMemoryStore._deserialize("memory-id", payload)
+
+        # Schema v1 records predating execution_id remain readable.
+        legacy = (
+            b'{"schema_version":1,"memory_id":"memory-id","content":{},'
+            b'"kind":"working","source":"","importance":0.0}'
+        )
+        self.assertEqual(
+            EncryptedMemoryStore._deserialize("memory-id", legacy).execution_id,
+            "",
+        )
+
+    def test_read_and_filter_identifiers_require_exact_bounded_utf8_strings(self):
+        class HostileString(str):
+            def strip(self, *args, **kwargs):
+                raise AssertionError("untrusted_string_method_called")
+
+        self.store.put(MemoryItem("valid-id", {"value": 1}, execution_id="exec-1"), key_id="memory-key")
+        for invalid_id in (HostileString("valid-id"), "bad-\ud800", "x" * 257, ""):
+            with self.subTest(invalid_id=repr(invalid_id)):
+                with self.assertRaisesRegex(ValueError, "invalid_memory_id"):
+                    self.store.get(invalid_id)
+                with self.assertRaisesRegex(ValueError, "invalid_memory_id"):
+                    self.store.delete(invalid_id)
+
+        for invalid_execution in (HostileString("exec-1"), "bad-\ud800", "x" * 257, ""):
+            with self.subTest(invalid_execution=repr(invalid_execution)):
+                with self.assertRaisesRegex(ValueError, "invalid_memory_execution_id"):
+                    self.store.get("valid-id", execution_id=invalid_execution)
+
+        with self.assertRaisesRegex(ValueError, "invalid_memory_kind_filter"):
+            self.store.list(kind=HostileString("working"))
+        with self.assertRaisesRegex(ValueError, "invalid_memory_execution_filter"):
+            self.store.list(execution_id="x" * 257)
+        self.assertEqual(self.store.list(execution_id="exec-1")[0].memory_id, "valid-id")
+
+    def test_put_many_if_absent_is_idempotent_and_conflict_safe(self):
+        first = MemoryItem("same", {"value": "canonical"}, execution_id="exec-1")
+        second = MemoryItem("new", {"value": "new"}, execution_id="exec-1")
+        self.assertEqual(self.store.put_many_if_absent((first, second), key_id="memory-key"), 2)
+        self.assertEqual(self.store.put_many_if_absent((first, second), key_id="memory-key"), 0)
+        conflicting = MemoryItem("same", {"value": "replacement"}, execution_id="exec-1")
+        with self.assertRaisesRegex(ValueError, "committed_memory_record_conflict"):
+            self.store.put_many_if_absent((conflicting,), key_id="memory-key")
+        self.assertEqual(self.store.get("same"), first)
+
     def test_capacity_is_enforced(self):
         self.store.put(MemoryItem("m1", 1), key_id="memory-key")
         self.store.put(MemoryItem("m2", 2), key_id="memory-key")
         with self.assertRaises(MemoryError):
             self.store.put(MemoryItem("m3", 3), key_id="memory-key")
+
+
+
+
+    def test_sqlite_backend_survives_store_restart_with_external_key(self):
+        import os
+        import tempfile
+
+        key = b"p" * 32
+        item = MemoryItem("durable-1", {"secret": "persisted"}, execution_id="exec-durable")
+        with tempfile.TemporaryDirectory() as directory:
+            database = os.path.join(directory, "encrypted-memory.sqlite3")
+            first = EncryptedMemoryStore(
+                AuthenticatedCipher(InMemoryKeyProvider({"memory-key": key})),
+                namespace="durable-memory",
+                sqlite_path=database,
+            )
+            first.put(item, key_id="memory-key")
+            first.close()
+
+            reopened = EncryptedMemoryStore(
+                AuthenticatedCipher(InMemoryKeyProvider({"memory-key": key})),
+                namespace="durable-memory",
+                sqlite_path=database,
+            )
+            self.assertEqual(
+                reopened.get("durable-1", execution_id="exec-durable"),
+                item,
+            )
+            self.assertEqual(len(reopened), 1)
+            reopened.close()
+
+    def test_sqlite_backend_never_persists_plaintext(self):
+        import os
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as directory:
+            database = os.path.join(directory, "encrypted-memory.sqlite3")
+            store = EncryptedMemoryStore(
+                AuthenticatedCipher(InMemoryKeyProvider({"memory-key": b"q" * 32})),
+                namespace="durable-memory",
+                sqlite_path=database,
+            )
+            store.put(MemoryItem("secret-id", {"secret": "plaintext-marker"}), key_id="memory-key")
+            store.close()
+            with open(database, "rb") as handle:
+                raw = handle.read()
+            self.assertNotIn(b"plaintext-marker", raw)
+
+    def test_sqlite_backend_requires_file_backed_database(self):
+        with self.assertRaises(ValueError):
+            EncryptedMemoryStore(
+                AuthenticatedCipher(InMemoryKeyProvider({"memory-key": b"r" * 32})),
+                sqlite_path=":memory:",
+            )
 
 
 if __name__ == "__main__":

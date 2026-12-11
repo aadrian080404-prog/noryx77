@@ -9,6 +9,9 @@ on:
 permissions:
   contents: read
 
+# Do not cancel the full Foundation gate when a newer commit is pushed
+# to the same PR branch. A documentation-only update must not erase the
+# Android/build result for the source commit it supersedes.
 concurrency:
   group: noryx7-foundation-${{ github.ref }}
   cancel-in-progress: false

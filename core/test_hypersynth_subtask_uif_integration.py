@@ -75,7 +75,7 @@ class HypersynthSubtaskUIFIntegrationTests(unittest.TestCase):
             execution_id="execution-compound-uif",
         )
         result = kernel.run(task)
-        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["status"], "completed_uncommitted")
         self.assertEqual([item[0] for item in seen], ["compound-uif:0", "compound-uif:1"])
         self.assertEqual(seen[0][2]["_noryx7_specialist_domain"], "finance_economics")
         self.assertEqual(seen[1][2]["_noryx7_specialist_domain"], "software_engineering")

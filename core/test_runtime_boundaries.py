@@ -150,12 +150,48 @@ class RuntimeBoundaryTests(unittest.TestCase):
 
     def test_top_level_runtime_exposes_bounded_hypersynth_mode(self):
         result = self.runtime.run_hypersynth(TaskSpec("hs1", "compute", "test objective", "input"))
-        self.assertEqual(result["status"], "completed"); self.assertTrue(result["results"]); self.assertTrue(result["results"][-1].verification.valid); self.assertIn("hypersynth_start", [event["event"] for event in result["audit"]])
+        self.assertEqual(result["status"], "completed_uncommitted"); self.assertTrue(result["results"]); self.assertTrue(result["results"][-1].verification.valid); self.assertIn("hypersynth_start", [event["event"] for event in result["audit"]])
 
     def test_top_level_hypersynth_mode_uses_runtime_limits(self):
         runtime = NORYXRuntime(RuntimeLimits(max_input_chars=3))
         result = runtime.run_hypersynth(TaskSpec("hs2", "compute", "objective", "abcd"))
         self.assertEqual(result["status"], "rejected"); self.assertEqual(result["verification"].reason, "input_limit_exceeded")
+
+
+    def test_top_level_runtime_injects_provider_executor_into_canonical_tool_path(self):
+        import os
+        import tempfile
+        from .provider_operation_ledger import ProviderOperationLedger
+        from .provider_resilience import ResilientProviderExecutor
+
+        with tempfile.TemporaryDirectory() as directory:
+            ledger = ProviderOperationLedger(os.path.join(directory, "provider.sqlite"))
+            executor = ResilientProviderExecutor(operation_ledger=ledger)
+            runtime = NORYXRuntime(provider_executor=executor)
+            try:
+                self.assertIs(runtime.hypersynth.tool_executor.provider_executor, executor)
+                self.assertIs(runtime.tool_executor, runtime.hypersynth.tool_executor)
+                self.assertIs(runtime.hypersynth.kernel.tool_executor, runtime.hypersynth.tool_executor)
+            finally:
+                runtime.close()
+                ledger.close()
+
+
+    def test_top_level_runtime_injects_independent_verifier_into_uif(self):
+        def independent_verifier(task, assessments):
+            return VerificationResult(
+                True, "independent_semantic_verification", "external_test_verifier",
+            )
+
+        runtime = NORYXRuntime(independent_verifier=independent_verifier)
+        self.assertIs(
+            runtime.hypersynth.kernel.universal_intelligence.independent_verifier,
+            independent_verifier,
+        )
+        self.assertIs(
+            runtime.hypersynth.kernel.subtask_uif_router.fabric.independent_verifier,
+            independent_verifier,
+        )
 
 
 if __name__ == "__main__":

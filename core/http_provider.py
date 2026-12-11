@@ -90,6 +90,12 @@ class HttpJsonProvider:
                 raise RuntimeError("http_provider_credentials_unavailable")
             request_headers["Authorization"] = f"{self.config.authorization_scheme} {secret}"
 
+        operation_id = parameters.get("operation_id")
+        if operation_id is not None:
+            if not isinstance(operation_id, str) or not operation_id.strip() or len(operation_id.encode("utf-8")) > 128:
+                raise ValueError("http_provider_idempotency_key_invalid")
+            request_headers["Idempotency-Key"] = operation_id
+
         request = Request(self.config.endpoint, data=body, headers=request_headers, method="POST")
         try:
             with self._opener.open(
@@ -119,6 +125,8 @@ def build_http_provider(
     capabilities: frozenset[str],
     config: HttpProviderConfig,
     headers: Mapping[str, str] | None = None,
+    effect_class: str = "unknown",
+    contract_version: str = "1",
 ) -> Provider:
     if not name.strip() or not capabilities:
         raise ValueError("provider_contract_invalid")
@@ -126,4 +134,7 @@ def build_http_provider(
         name=name,
         capabilities=capabilities,
         handler=HttpJsonProvider(config, headers=headers),
+        supports_idempotency_key=True,
+        effect_class=effect_class,
+        contract_version=contract_version,
     )

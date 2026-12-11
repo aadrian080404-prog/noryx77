@@ -9,7 +9,36 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
+
+def _unit_interval(value: object) -> bool:
+    # bool is an int subclass but is not a meaningful confidence/strength.
+    if type(value) not in (int, float):
+        return False
+    try:
+        return 0 <= value <= 1
+    except (TypeError, ValueError, OverflowError):
+        return False
+
 from .contracts import TaskSpec, VerificationResult
+from .canonical_digest import canonical_sha256
+
+
+def _canonical_task(task: object, *, text_input: bool = False) -> bool:
+    """Reject derived contracts and hostile scalar fields before UIF access."""
+    if type(task) is not TaskSpec:
+        return False
+    if any(
+        type(getattr(task, field_name)) is not str
+        for field_name in ("task_id", "task_type", "objective", "risk_class", "execution_id")
+    ):
+        return False
+    if type(task.verification_requirements) is not tuple or any(
+        type(item) is not str for item in task.verification_requirements
+    ):
+        return False
+    if text_input and task.input is not None and type(task.input) is not str:
+        return False
+    return TaskSpec.is_well_formed(task)
 
 
 @dataclass(frozen=True)
@@ -21,10 +50,10 @@ class Evidence:
 
     def is_well_formed(self) -> bool:
         return (
-            isinstance(self.evidence_id, str) and bool(self.evidence_id.strip())
-            and isinstance(self.source, str) and bool(self.source.strip())
-            and isinstance(self.claim, str) and bool(self.claim.strip())
-            and isinstance(self.strength, (int, float)) and 0.0 <= float(self.strength) <= 1.0
+            type(self.evidence_id) is str and bool(self.evidence_id.strip())
+            and type(self.source) is str and bool(self.source.strip())
+            and type(self.claim) is str and bool(self.claim.strip())
+            and _unit_interval(self.strength)
         )
 
 
@@ -41,18 +70,17 @@ class DomainAssessment:
 
     def is_well_formed(self) -> bool:
         return (
-            isinstance(self.domain, str) and bool(self.domain.strip())
-            and isinstance(self.conclusion, str) and bool(self.conclusion.strip())
-            and isinstance(self.evidence, tuple)
-            and all(isinstance(item, Evidence) and item.is_well_formed() for item in self.evidence)
-            and isinstance(self.confidence, (int, float)) and 0.0 <= float(self.confidence) <= 1.0
-            and isinstance(self.uncertainty, (int, float)) and 0.0 <= float(self.uncertainty) <= 1.0
-            and isinstance(self.contradictions, tuple)
-            and all(isinstance(item, str) and bool(item.strip()) for item in self.contradictions)
-            and isinstance(self.risk_level, str) and bool(self.risk_level.strip())
-            and isinstance(self.strategy, str) and bool(self.strategy.strip())
+            type(self.domain) is str and bool(self.domain.strip())
+            and type(self.conclusion) is str and bool(self.conclusion.strip())
+            and type(self.evidence) is tuple
+            and all(type(item) is Evidence and item.is_well_formed() for item in self.evidence)
+            and _unit_interval(self.confidence)
+            and _unit_interval(self.uncertainty)
+            and type(self.contradictions) is tuple
+            and all(type(item) is str and bool(item.strip()) for item in self.contradictions)
+            and type(self.risk_level) is str and bool(self.risk_level.strip())
+            and type(self.strategy) is str and bool(self.strategy.strip())
         )
-
 
 @dataclass(frozen=True)
 class SpecialistRoute:
@@ -63,11 +91,23 @@ class SpecialistRoute:
 
     def is_well_formed(self) -> bool:
         return (
-            isinstance(self.domain, str) and bool(self.domain.strip())
-            and isinstance(self.strategy, str) and bool(self.strategy.strip())
-            and isinstance(self.budget, str) and bool(self.budget.strip())
-            and isinstance(self.rationale, str) and bool(self.rationale.strip())
+            type(self.domain) is str and bool(self.domain.strip())
+            and type(self.strategy) is str and bool(self.strategy.strip())
+            and type(self.budget) is str and bool(self.budget.strip())
+            and type(self.rationale) is str and bool(self.rationale.strip())
         )
+
+    @property
+    def route_id(self) -> str:
+        """Stable digest of routing semantics, excluding explanatory rationale."""
+        if not self.is_well_formed():
+            raise ValueError("invalid_specialist_route")
+        return canonical_sha256({
+            "schema": "noryx7/specialist-route/v1",
+            "domain": self.domain,
+            "strategy": self.strategy,
+            "budget": self.budget,
+        })
 
 
 @dataclass(frozen=True)
@@ -79,6 +119,52 @@ class FabricResult:
     commit_eligible: bool
     verification: VerificationResult
     metadata: Mapping[str, Any] = field(default_factory=dict)
+
+
+def independent_verification_binding(task: TaskSpec, assessments: tuple[DomainAssessment, ...]) -> tuple[str, str]:
+    """Return canonical task/assessment digests an independent verdict must echo.
+
+    A verifier verdict is admissible only for the exact task and exact evidence
+    batch supplied to that verifier invocation. The digest is a freshness and
+    binding check, not a signature or proof of verifier independence.
+    """
+    if not _canonical_task(task) or type(assessments) is not tuple:
+        raise ValueError("independent_verification_input_invalid")
+    task_digest = canonical_sha256({
+        "schema": "noryx7/uif-task/v1",
+        "task_id": task.task_id,
+        "task_type": task.task_type,
+        "objective": task.objective,
+        "input": task.input,
+        "constraints": task.constraints,
+        "verification_requirements": task.verification_requirements,
+        "risk_class": task.risk_class,
+        "execution_id": task.execution_id,
+    })
+    assessment_payload = []
+    for item in assessments:
+        if type(item) is not DomainAssessment or not item.is_well_formed():
+            raise ValueError("independent_verification_input_invalid")
+        assessment_payload.append({
+            "domain": item.domain,
+            "conclusion": item.conclusion,
+            "evidence": tuple({
+                "evidence_id": evidence.evidence_id,
+                "source": evidence.source,
+                "claim": evidence.claim,
+                "strength": evidence.strength,
+            } for evidence in item.evidence),
+            "confidence": item.confidence,
+            "uncertainty": item.uncertainty,
+            "contradictions": item.contradictions,
+            "risk_level": item.risk_level,
+            "strategy": item.strategy,
+        })
+    assessment_digest = canonical_sha256({
+        "schema": "noryx7/uif-assessments/v1",
+        "assessments": tuple(assessment_payload),
+    })
+    return (f"task_sha256={task_digest}", f"assessments_sha256={assessment_digest}")
 
 
 class UniversalIntelligenceFabric:
@@ -104,9 +190,16 @@ class UniversalIntelligenceFabric:
         "finance_economics": ("finance", "financial", "investment", "economy", "economics", "market", "stock", "budget", "revenue"),
     }
 
+    def __init__(self, *, independent_verifier=None) -> None:
+        if independent_verifier is not None and not callable(independent_verifier):
+            raise TypeError("independent_verifier_must_be_callable")
+        self.independent_verifier = independent_verifier
+
     def route(self, task: TaskSpec) -> SpecialistRoute:
         """Select a bounded cognitive route; this changes cognition, never authority."""
-        if not isinstance(task, TaskSpec) or not task.is_well_formed():
+        # A TaskSpec subclass can override validation or field access. Routing
+        # consumes untrusted task data, so only the canonical contract is admitted.
+        if not _canonical_task(task, text_input=True):
             raise ValueError("invalid_task")
         objective = task.objective.lower()
         task_input = (task.input or "").lower()
@@ -137,13 +230,13 @@ class UniversalIntelligenceFabric:
         return SpecialistRoute(domain, strategy, budget, f"deterministic objective/context/risk routing; domain_score={best_score}")
 
     def assess(self, task: TaskSpec, assessments: tuple[DomainAssessment, ...], *, budget: str = "standard") -> FabricResult:
-        if not isinstance(task, TaskSpec) or not task.is_well_formed():
+        if not _canonical_task(task):
             return self._rejected("", "invalid_task")
-        if not isinstance(assessments, tuple) or not assessments:
+        if type(assessments) is not tuple or not assessments:
             return self._rejected(task.task_id, "no_domain_assessments")
-        if budget not in self.BUDGETS:
+        if type(budget) is not str or budget not in self.BUDGETS:
             return self._rejected(task.task_id, "invalid_cognitive_budget")
-        if any(not isinstance(item, DomainAssessment) or not item.is_well_formed() for item in assessments):
+        if any(type(item) is not DomainAssessment or not item.is_well_formed() for item in assessments):
             return self._rejected(task.task_id, "malformed_domain_assessment")
         domains = [item.domain for item in assessments]
         if len(domains) != len(set(domains)):
@@ -157,13 +250,43 @@ class UniversalIntelligenceFabric:
         contradiction = any(bool(item.contradictions) for item in assessments)
         high_risk = any(item.risk_level.lower() in {"high", "critical"} for item in assessments)
         high_uncertainty = any(float(item.uncertainty) > 0.5 for item in assessments)
-        verification = VerificationResult(
-            not contradiction and not high_uncertainty,
-            "universal_intelligence",
-            "fabric_assessment_ok" if not contradiction and not high_uncertainty else "contradiction_or_uncertainty",
-            (f"evidence_coverage={coverage:.3f}", f"budget={budget}", f"risk_high={high_risk}"),
-        )
-        return FabricResult(task.task_id, assessments, coverage, contradiction, bool(verification.valid and not high_risk), verification, {"budget": budget, "domains": tuple(domains)})
+        if contradiction:
+            verification = VerificationResult(False, "universal_intelligence", "contradiction_or_uncertainty", (f"evidence_coverage={coverage:.3f}", f"budget={budget}", f"risk_high={high_risk}"))
+        elif self.independent_verifier is None:
+            # Local confidence/evidence values are descriptive, never semantic
+            # proof. Without an explicitly supplied verifier, remain fail-closed.
+            verification = VerificationResult(False, "universal_intelligence", "independent_verifier_unavailable", (f"evidence_coverage={coverage:.3f}", f"budget={budget}", f"high_uncertainty={high_uncertainty}", "calibration=unavailable"))
+        else:
+            # High uncertainty is disclosed to the independent verifier rather
+            # than silently converted into either a pass or an unconditional
+            # denial. Only its explicit, well-formed semantic verdict can clear it.
+            try:
+                expected_binding = independent_verification_binding(task, assessments)
+                independent_check = self.independent_verifier(task, assessments)
+            except Exception:
+                expected_binding = None
+                independent_check = None
+            if (
+                expected_binding is not None
+                and type(independent_check) is VerificationResult
+                and VerificationResult.is_well_formed(independent_check)
+                and independent_check.valid is True
+                and independent_check.stage == "independent_semantic_verification"
+                and type(independent_check.details) is tuple
+                and all(type(item) is str for item in independent_check.details)
+                and all(item in independent_check.details for item in expected_binding)
+            ):
+                verification = VerificationResult(True, "universal_intelligence", "independent_semantic_verification_ok", (f"evidence_coverage={coverage:.3f}", f"budget={budget}", f"risk_high={high_risk}", f"high_uncertainty={high_uncertainty}"))
+            else:
+                verification = VerificationResult(False, "universal_intelligence", "independent_semantic_verification_failed", (f"evidence_coverage={coverage:.3f}", f"budget={budget}", f"risk_high={high_risk}", f"high_uncertainty={high_uncertainty}"))
+        eligible = bool(verification.valid and not high_risk)
+        metadata = {
+            "budget": budget,
+            "domains": tuple(domains),
+            "calibration_status": "independent_verified" if verification.valid else "uncalibrated",
+            "high_uncertainty": high_uncertainty,
+        }
+        return FabricResult(task.task_id, assessments, coverage, contradiction, eligible, verification, metadata)
 
     @staticmethod
     def _rejected(task_id: str, reason: str) -> FabricResult:

@@ -40,9 +40,166 @@ def test_operational_runtime_executes_primary_secondary_primary_through_tool_mes
         execution_id="execution-operational-e2e",
     )
     result = runtime.run_hypersynth(task)
-    assert result["status"] == "completed"
+    # The agents may complete their bounded collaboration, but their local
+    # structural checks are not independent semantic proof or calibrated evidence.
+    assert result["status"] == "completed_uncommitted"
+    assert result["phase"] == "verification"
+    assert result["state_commit"] is None
+    assert result["memory_persisted"] is False
     assert result["execution_id"] == task.execution_id
-    assert result["results"][-1].output.startswith("RECONCILED:")
+    assert result["universal_intelligence"].commit_eligible is False
+    assert result["universal_intelligence"].assessments[0].uncertainty == 1.0
     events = runtime.audit.snapshot()
     assert any(event.get("event") == "agent_collaboration_completed" for event in events)
+    assessed = next(event for event in events if event.get("event") == "universal_intelligence_assessed")
+    assert assessed["evidence_provenance"] == "structural_only_uncalibrated"
     assert runtime.agent_runtime.online is True
+
+
+def test_operational_runtime_close_stops_agents_and_closes_encrypted_journal(tmp_path):
+    import pytest
+    from core.crypto import AuthenticatedCipher, InMemoryKeyProvider
+
+    fabric = ModelFabric([FakeOperationalModel()], runtime_id="operational-close")
+    journal_path = str(tmp_path / "operational-state.db")
+    runtime = OperationalNORYXRuntime(
+        model_fabric=fabric,
+        state_journal_path=journal_path,
+        state_journal_cipher=AuthenticatedCipher(
+            InMemoryKeyProvider({"journal-key": b"j" * 32})
+        ),
+        state_journal_key_id="journal-key",
+    )
+    runtime.close()
+    assert runtime.agent_runtime.online is False
+    with pytest.raises(RuntimeError, match="state_journal_closed"):
+        runtime.state_journal.recover()
+
+
+def test_operational_runtime_can_require_durable_skill_qualification_before_dispatch(tmp_path):
+    from core.skill_qualification import SkillQualificationRegistry
+
+    qualifications = SkillQualificationRegistry(
+        sqlite_path=str(tmp_path / "agent-qualifications.sqlite"),
+        authorize_approver=lambda actor, agent, skill, digest: actor == "independent-reviewer",
+    )
+    fabric = ModelFabric([FakeOperationalModel()], runtime_id="operational-qualified")
+    runtime = OperationalNORYXRuntime(
+        model_fabric=fabric,
+        qualification_registry=qualifications,
+    )
+    assert runtime.agent_fabric.qualification_registry is qualifications
+    assert runtime.agent_fabric.status()["qualification_enforced"] is True
+
+    task = TaskSpec(
+        task_id="unqualified-operational-task",
+        task_type="conversation",
+        objective="Try dispatch before any agent skill has been qualified.",
+        input="test",
+        constraints={},
+        verification_requirements=("agent_result",),
+        risk_class="normal",
+        execution_id="unqualified-operational-execution",
+    )
+    result = runtime.run_hypersynth(task)
+    assert result["status"] == "rejected"
+    assert result["reason"] == "agent_skill_not_qualified"
+    runtime.close()
+    qualifications.close()
+
+
+
+def test_operational_runtime_requires_encrypted_state_journal_by_default(tmp_path):
+    import pytest
+
+    fabric = ModelFabric([FakeOperationalModel()], runtime_id="operational-strict-journal")
+    with pytest.raises(ValueError, match="state_journal_encryption_required"):
+        OperationalNORYXRuntime(
+            model_fabric=fabric,
+            state_journal_path=str(tmp_path / "plaintext-must-not-open.db"),
+        )
+
+
+def test_operational_runtime_wires_encrypted_memory_through_canonical_composition(tmp_path):
+    from core.crypto import AuthenticatedCipher, InMemoryKeyProvider
+    from core.memory import MemoryItem
+    from core.secure_memory import EncryptedMemoryStore
+
+    database = str(tmp_path / "operational-memory.sqlite3")
+    key = b"o" * 32
+
+    first = OperationalNORYXRuntime(
+        model_fabric=ModelFabric([FakeOperationalModel()], runtime_id="operational-memory-first"),
+        memory_store_path=database,
+        memory_store_cipher=AuthenticatedCipher(
+            InMemoryKeyProvider({"operational-memory-key": key})
+        ),
+        memory_store_key_id="operational-memory-key",
+    )
+    assert type(first.memory) is EncryptedMemoryStore
+    item = MemoryItem(
+        "operational:execution-1:result",
+        {"payload": "encrypted-operational-memory"},
+        kind="long_term",
+        source="verified-commit",
+        importance=0.9,
+        execution_id="operational-execution-1",
+    )
+    first.memory.put(item)
+    first.close()
+
+    raw = (tmp_path / "operational-memory.sqlite3").read_bytes()
+    assert b"encrypted-operational-memory" not in raw
+
+    second = OperationalNORYXRuntime(
+        model_fabric=ModelFabric([FakeOperationalModel()], runtime_id="operational-memory-second"),
+        memory_store_path=database,
+        memory_store_cipher=AuthenticatedCipher(
+            InMemoryKeyProvider({"operational-memory-key": key})
+        ),
+        memory_store_key_id="operational-memory-key",
+    )
+    assert second.memory.get(item.memory_id, execution_id=item.execution_id) == item
+    second.close()
+
+
+def test_operational_runtime_rejects_incomplete_encrypted_memory_configuration(tmp_path):
+    import pytest
+
+    with pytest.raises(TypeError, match="memory_store_cipher_required"):
+        OperationalNORYXRuntime(
+            model_fabric=ModelFabric([FakeOperationalModel()], runtime_id="operational-memory-invalid"),
+            memory_store_path=str(tmp_path / "missing-key.sqlite3"),
+            memory_store_key_id="missing-cipher",
+        )
+
+
+def test_operational_runtime_protected_profile_requires_qualification_authority():
+    import pytest
+
+    with pytest.raises(ValueError, match="qualification_registry_required_for_protected_profile"):
+        OperationalNORYXRuntime(
+            model_fabric=ModelFabric([FakeOperationalModel()], runtime_id="protected-profile-missing-qualification"),
+            require_worker_envelope=True,
+        )
+
+
+def test_operational_runtime_exposes_explicit_protected_worker_profile(tmp_path):
+    from core.skill_qualification import SkillQualificationRegistry
+
+    qualifications = SkillQualificationRegistry(
+        sqlite_path=str(tmp_path / "protected-profile-qualifications.sqlite"),
+        authorize_approver=lambda actor, agent, skill, digest: actor == "independent-reviewer",
+    )
+    runtime = OperationalNORYXRuntime(
+        model_fabric=ModelFabric([FakeOperationalModel()], runtime_id="protected-profile-enabled"),
+        qualification_registry=qualifications,
+        require_worker_envelope=True,
+    )
+    assert runtime.hypersynth.require_worker_envelope is True
+    assert runtime.hypersynth.kernel.require_worker_envelope is True
+    assert runtime.runtime_principal_registry is not runtime.identity_registry
+    assert runtime.hypersynth.principal_registry is runtime.runtime_principal_registry
+    assert runtime.runtime_principal_registry.is_trusted(runtime.runtime_principal_identity)
+    runtime.close()
+    qualifications.close()

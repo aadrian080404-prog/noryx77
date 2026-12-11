@@ -1,0 +1,384 @@
+# NORYX7 — Current Cross-Workstream Integration Status
+
+Date: 2026-12-10  
+Repository: `aadrian080404-prog/noryx77`  
+PR: #213 — `integration/postit-inventory-2026-12-02`  
+Exact verified HEAD: `e5ce4ce0faf3ce7d2850d5937b4c18028f9a4160`
+
+## 1. Exact-HEAD verification
+
+All six GitHub Actions workflows associated with this exact commit completed successfully:
+
+| Workflow | Exact result |
+|---|---|
+| NORYX7 tests | 1,528 passed |
+| NORYX7 Core Verification | 1,528 passed; 34 subtests passed |
+| NORYX7 Foundation Verification | 1,528 passed; Android Browser Gradle verification: BUILD SUCCESSFUL |
+| JARVIS Polyglot Verification | Python 22 passed; Rust and Go jobs succeeded |
+| Source Secrecy | success |
+| Runner Smoke | success |
+
+These are CI results for the exact HEAD above. They are not a production-readiness or security-proof claim.
+
+## 2. Cross-workstream state
+
+### W01 — Authenticated principal
+Ed25519 principal proof is wired into the optional protected HTTP gateway profile: `/v1/session/challenge` issues a body-bound challenge, `/v1/session` consumes the Ed25519 proof and issues an authenticated-principal session, and `/v1/execute` revalidates the key under an active-principal lease before dispatch. Gateway construction requires durable proof storage and a protected worker-envelope runtime. Enrollment remains authority-controlled/pre-enrolled; there is no public enrollment governance workflow or external KMS/HSM custody. The authenticated profile is opt-in; legacy profile client IDs remain untrusted labels.
+
+### W02 — Canonical worker execution
+The canonical HYPERSYNTH path constructs `WorkerExecutionEnvelope` and calls `CanonicalWorkerAdapter` when `require_worker_envelope=True`. The adapter validates the complete envelope before dispatch and revalidates mutable authorities after execution. The mode remains opt-in, not default. It preserves ToolExecutor/ActionGate and direct ActionGate paths, identity checks, UIF/context, qualification, Recovery and result admission. Runtime principal, worker identity and optional authenticated end-user principal remain distinct.
+
+### W03 — State and memory
+The shared `enable_wal` initializer is used by StateJournal, provider ledger, egress, encrypted storage, attestation nonce storage, durable Recovery, federation vote journal, and both durable principal-proof stores. Encrypted SQLite memory has transactional `put_many_if_absent` for idempotent post-commit repair. StateJournal and memory are separate databases, so crash recovery/reconciliation remains necessary; no cross-database ACID transaction is claimed. StateJournal plaintext compatibility remains possible unless encryption is configured.
+
+### W04 — Recovery and scheduling
+Recovery supports bounded in-process concurrent admission for in-memory controllers and fences transitions against active work. SQLite-backed controllers reject this process-local concurrent admission API because durable cross-process leases are not implemented. HYPERSYNTH's canonical plan loop remains sequential. No distributed scheduler, lease or cancellation guarantee is claimed.
+
+### W05 — Provider effects
+ProviderOperationLedger and ResilientProviderExecutor support stable operation IDs, durable attempt/effect state, replay fencing and explicit reconciliation. The integration is optional and not universal across every provider/tool entrypoint. Provider-specific signed status/receipts and settlement remain open.
+
+### W06 — Independent verification
+The runtime has verification-stage and commit-evidence checks, and supports a separately supplied independent verifier path. The default structural output verifier is not itself an independently operated semantic proof system. Missing independent evidence blocks commit where the independent-verification gate is required.
+
+### W07 — FINCH calibration
+Isotonic calibration and holdout separation/baseline gates exist. A trusted, independently sourced production holdout population, operational drift monitoring and external validation are not established.
+
+### W08 — Egress and device enforcement
+Application-level egress policy and expiring leases are persisted and enforced by NORYX7 adapters. OS firewall enforcement, DNS/IP pinning, redirect/socket enforcement and physical radio control are not established.
+
+### W09 — Key custody
+Authenticated encryption and local encrypted persistence exist; key material remains external to encrypted-record SQLite. External KMS/HSM custody, rotation authority, revocation and disaster recovery remain open.
+
+### W10 — Qualification authority
+Skill qualification lifecycle, exact-version checks and dispatch/result-admission checks exist, with optional durable registry support. Independently signed reviewer attestations and federated qualification authority remain open.
+
+### W11 — Federation
+Fixed-membership-epoch quorum evaluation and durable signed-vote journaling exist. Distributed consensus, membership reconfiguration, partition-safe quorum transitions and replicated proposal/payload recovery remain open.
+
+### W12 — Financial finality
+Stable operation identity and durable provider attempt/reconciliation records exist. Signed provider receipts, settlement reconciliation, double-entry accounting and independently auditable financial finality remain open.
+
+## 3. Ordered integration gates
+
+1. Complete W01 authority-governed enrollment, external key custody and deployment-profile governance; keep the authenticated gateway profile explicitly configured and fail closed.
+2. Decide and test the strict worker-envelope rollout policy; retain opt-in/fail-closed behavior until every runtime profile can supply the complete authority set.
+3. Keep HYPERSYNTH sequential until atomic budget reservation, dependency safety, recovery fencing, cancellation/drain and external-effect reconciliation are demonstrated. Durable Recovery currently denies process-local concurrent admission.
+4. Require ledger-aware routing for every externally effectful capability and reconcile crash-after-effect/lost-response states with provider-specific evidence.
+5. Close independent verifier provenance, FINCH holdout/drift governance, OS/network egress enforcement, external key custody, distributed membership/quorum safety and settlement/accounting finality.
+
+## 4. Non-claims and repository integrity
+
+No claim is made of impenetrable security, production readiness, distributed execution, cross-database atomicity, universal provider reconciliation or financial finality. PR #213 remains open/draft/unmerged. `main` and `architecture-freeze-2026-09-06` remain untouched.
+
+
+## 5. Principal-proof startup hardening — W01/W09 (2026-12-10)
+
+Both `PrincipalKeyRegistry` and `PrincipalProofAuthority` now initialize SQLite WAL through the shared bounded retry helper. This closes the duplicated one-shot journal-mode initialization path and aligns principal trust-anchor/challenge stores with the other durable subsystems. A focused regression test asserts both constructors use the helper and leave the database in WAL mode. The change does not add enrollment, external key custody or distributed authority.
+
+
+## 6. Cross-workstream persistence hardening and exact-HEAD CI — 2026-12-10
+
+Exact verified HEAD: `23ec2baf14258605d568d00ccab9fcf84b3e9fb8`.
+
+All six GitHub Actions workflows completed successfully for this exact HEAD:
+
+| Workflow | Exact result |
+|---|---|
+| NORYX7 tests | 1,531 passed |
+| NORYX7 Core Verification | 1,531 passed; 34 subtests passed |
+| NORYX7 Foundation Verification | 1,531 passed; Android Browser: BUILD SUCCESSFUL |
+| JARVIS Polyglot Verification | success |
+| Source Secrecy | success |
+| Runner Smoke | success |
+
+Additional SQLite initialization convergence:
+
+- W03/W09: `core/key_lifecycle.py` now uses the shared bounded `enable_wal` initializer; its regression test verifies the helper invocation and resulting WAL mode.
+- W03/W10: `core/skill_qualification.py` now uses the same initializer; its regression test verifies the helper invocation and resulting WAL mode.
+- W03: `test_postcommit_memory_reconciliation_is_idempotent_across_runtime_connections` exercises two runtime instances and concurrent reconciliation against shared durable state. The complete Foundation suite confirms the test collection includes the new test.
+
+The shared initializer remains fail-closed: it retries only SQLite BUSY/LOCKED outcomes within a bounded deadline and rejects any result other than WAL. These changes align local durable-store initialization; they do not provide cross-database ACID, external KMS/HSM custody, distributed leases, or universal provider-ledger coverage.
+
+## 7. Remaining cross-workstream gates
+
+The previously listed W01–W12 gaps remain materially unchanged. In particular, do not interpret SQLite WAL convergence as distributed transaction safety; do not promote the worker-envelope opt-in to a default before full authority coverage; do not introduce concurrent HYPERSYNTH execution before durable Recovery leases, cancellation/drain and external-effect reconciliation are demonstrated; and do not claim provider settlement, independent semantic verification, production FINCH holdout governance, OS-enforced egress, external key custody, federation reconfiguration safety, or financial finality.
+
+PR #213 remains open/draft/unmerged. The `main` branch and frozen `architecture-freeze-2026-09-06` baseline remain untouched.
+
+
+## 8. W04/W05/W06 boundary audit and Foundation retry — 2026-12-10
+
+Audit reference HEAD: `d1be2df455b5e8a1acb82df9419805ebcf1f9735`.
+
+### Exact CI outcome for the audit reference
+
+- NORYX7 tests: success.
+- NORYX7 Core Verification: success.
+- JARVIS Polyglot Verification: success.
+- Source Secrecy: success.
+- Runner Smoke: success.
+- Foundation Verification: failed during Gradle dependency resolution. Maven Central returned HTTP 429 (Too Many Requests) for Android Gradle plugin transitive artifacts; the failure occurred before a meaningful Android source compilation result. This is an infrastructure/dependency-resolution failure, not a passing Android verification and not evidence of an Android source defect.
+- The failed Foundation job was explicitly re-run as a retry of that job only. Its retry result must be recorded separately and must not be conflated with the original run or treated as complete until observed.
+
+### W04 — Recovery/fencing audit
+
+The SQLite-backed RecoveryController rejects its process-local concurrent-admission API with `durable_concurrent_admission_unavailable`. Existing cross-controller tests exercise durable SQLite write serialization against a recovery transition. This is not a distributed lease service: active-operation ownership, lease expiry/renewal, worker cancellation/drain and cross-process fencing tokens are not established. The canonical HYPERSYNTH execution plan therefore remains sequential; no parallel admission is promoted.
+
+### W05 — Provider effect classification and ledger coverage
+
+The ToolExecutor capability registry has explicit effect classes (`pure`, `idempotent`, `non_idempotent`, `unknown`). Declared `idempotent` and `non_idempotent` actions are denied unless a ResilientProviderExecutor with a durable ProviderOperationLedger, a valid agent principal and stable execution/action identity is available. Strict mode can reject `unknown` effect classes. The legacy/non-strict unknown or pure handler route remains compatible and must not be interpreted as a universal production-safe effect policy.
+
+A separate ProviderExecutionGateway exposes an optional ledger. When configured, it requires a stable operation ID and routes through ResilientProviderExecutor. Without a ledger, its legacy ExecutionFabric route can dispatch a provider handler but the Provider contract itself has no explicit effect-class metadata. Therefore this route cannot reliably distinguish a read-only operation from an external side effect. Do not solve this by attaching a ledger indiscriminately to all provider calls. The next safe design step is to make effect classification an explicit, versioned provider/capability contract and define fail-closed behavior for unknown effects before widening ledger enforcement. Provider receipts/settlement remain open.
+
+### W06 — Digest and verification semantics
+
+The evidence digest functions bind canonical ContextSnapshot content/version/source IDs and the complete ActionSpec fields/parameters, rejecting unsupported values and derived contract types. Their own module contract explicitly does not authenticate the evidence producer, authorize an action, or prove referenced qualification/route/provider authority. The default VerificationEngine output check is structural (non-null/non-empty); subtask verification checks exact route/result coverage and bounded canonical output, but these checks are not an independently operated semantic proof system. Preserve the independent-verifier gate and do not promote a digest match into semantic truth.
+
+### Integrity constraints
+
+PR #213 remains open/draft/unmerged. The main branch and frozen `architecture-freeze-2026-09-06` baseline remain untouched. No parallel HYPERSYNTH execution, universal provider-ledger claim, distributed Recovery lease claim, or independent semantic-proof claim is introduced by this audit.
+
+
+## 9. Versioned provider effect contract — W05 (2026-12-10)
+
+Source reference before this documentation commit: `1a47b5def3bb8803590aa0e13c4a620a327cbc8c`.
+
+The provider contract now carries explicit `effect_class` (`pure`, `idempotent`, `non_idempotent`, or `unknown`) and `contract_version` metadata. ProviderRouter validates the declared effect class and non-empty bounded contract version at registration.
+
+ProviderExecutionGateway behavior:
+
+- `pure`: direct ExecutionFabric dispatch under the existing per-call authorization boundary; no artificial side-effect ledger entry is created.
+- `idempotent` / `non_idempotent`: durable ProviderOperationLedger and stable operation ID are mandatory; execution uses ResilientProviderExecutor.
+- `unknown`: denied when strict effect classification is enabled, and denied whenever a ledger-backed gateway is configured. The compatibility gateway without a ledger can still run legacy unknown providers, but this mode is explicitly not a production-safe effect policy.
+
+The gateway's strict policy is opt-in to preserve legacy callers while allowing deployments to fail closed. It does not imply all runtime profiles have migrated to strict mode. Tests cover unknown-effect denial, pure-provider bypass of the ledger, side-effect ledger requirement, invalid effect metadata, stable operation IDs and reconciliation/replay fencing. The first CI attempt exposed two reconciliation tests whose provider fixtures had not declared their effect class; both fixtures were corrected before the final exact-HEAD cycle.
+
+This change closes the ambiguity in the gateway's provider contract for deployments that opt into the explicit policy. It does not automatically migrate all Provider registrations, supply signed provider receipts, or complete settlement/financial finality. W05 universal coverage therefore remains open until all effectful registrations and production profiles opt into the contract and their provider evidence is independently verified.
+
+### Final-cycle status
+
+The full six-workflow CI cycle for the post-fix source/test HEAD is intentionally run after this dossier update. Record only the final exact-HEAD results in the next addendum; do not reuse results from intermediate commits or cancelled runs.
+
+
+## 10. JARVIS provider-route migration audit — W05/W12 (2026-12-11)
+
+Audit reference HEAD: `040c09bf21331b7160f3cb1856dcc45115fc0be8`.
+
+A source-level trace found that the versioned provider effect contract added to `ProviderRouter` / `ProviderExecutionGateway` is not yet the enforcement boundary for the JARVIS runtime path:
+
+- `jarvis/core/runtime.py` constructs `ProviderExecutionGateway()` without a ledger, but the canonical `_execute_provider_capability` path does not call that gateway.
+- The JARVIS path instead calls a separate `ResilientProviderExecutor()` without a durable `ProviderOperationLedger`. That executor may generate an operation ID when none is supplied, so the ID is not a caller-recoverable identity after a process crash.
+- The JARVIS provider registration path does not require or inspect `Provider.effect_class` / `contract_version`. Legacy registrations therefore retain the default `unknown` class and can still enter the resilience executor.
+- `build_http_provider` currently returns a provider with `supports_idempotency_key=True`, but leaves effect classification at the default `unknown` and does not expose a contract-version argument. Passing an idempotency header is not proof that the remote provider durably honors it.
+- The direct JARVIS E2E tests demonstrate provider execution through commit/trace, but they do not prove durable ledger admission, caller-stable operation identity, provider effect classification or crash-after-effect reconciliation.
+
+This means section 9 closes the ambiguity only for callers that actually use the configured `ProviderExecutionGateway`; it does not close W05 across the JARVIS route. Do not mark W05 universal coverage complete and do not infer financial finality from the HTTP idempotency header.
+
+### Required next integration gate
+
+1. Route JARVIS provider dispatch through one canonical gateway/executor boundary; remove or justify the currently unused gateway instance and avoid parallel policy implementations.
+2. Propagate a deterministic operation identity from the admitted execution/action identity; never substitute a process-generated ID when crash recovery needs the caller to recover the same operation.
+3. Require explicit versioned effect metadata. `pure` may use the authorized non-ledger path; `idempotent` / `non_idempotent` require the durable ledger and stable operation ID; `unknown` fails closed in the production profile.
+4. Add JARVIS integration tests for pure dispatch, unknown-effect denial, missing-ledger denial, stable-ID replay fencing, lost-response indeterminate state and independently authorized reconciliation. Preserve the existing ActionGate, principal authorization, Recovery and verification boundaries.
+5. Keep legacy compatibility behind an explicit non-production profile until all provider registrations are migrated. Do not silently change existing provider fixtures to claim stronger semantics than the remote provider contract supplies.
+
+No source behavior is changed by this audit addendum. The six successful workflows on HEAD `040c09bf21331b7160f3cb1856dcc45115fc0be8` remain the verification evidence for that HEAD only. PR #213 remains open/draft/unmerged; `main` and the frozen architecture baseline remain untouched.
+
+
+## 11. Cross-workstream boundary refresh — W03/W04/W06/W08/W09/W11 (2026-12-11)
+
+Audit reference code HEAD: `bbe11959263806f03d732039eb9d4866269365a1`.
+
+This addendum records source-level boundaries observed on the current integration branch. It does not claim that these open items are resolved:
+
+- **W03 — StateJournal encryption policy:** `StateJournal` supports authenticated encryption when a cipher and stable key ID are supplied, and can require encryption with `require_encryption=True`. The default remains a plaintext-compatible mode for legacy callers. Production composition must explicitly require encryption; do not describe the journal as encrypted merely because encrypted memory storage is available elsewhere. The memory hierarchy hardening on this HEAD is an in-process bounded index, not a durable memory backend.
+- **W04 — Recovery admission:** the durable SQLite-backed controller deliberately rejects `run_concurrent_if_normal` because its active-operation counter is process-local. Durable state visibility is not equivalent to durable worker leases, ownership, expiry/renewal, cancellation/drain or cross-process fencing. Keep the canonical HYPERSYNTH path sequential until those guarantees are implemented and tested.
+- **W06 — Verification:** `VerificationEngine.verify_output` currently establishes output presence/shape, not semantic correctness, provenance authenticity or an independent proof. Digest binding remains an integrity relation over canonical inputs, not a semantic verdict.
+- **W08 — Egress:** policy and leases remain application-level controls. They do not establish OS firewall enforcement, DNS answer pinning, redirect/socket enforcement or physical radio control.
+- **W09 — Key lifecycle:** local key lifecycle and encrypted storage do not by themselves establish external KMS/HSM custody, independent revocation authority or disaster recovery.
+- **W11 — Federation:** the vote journal persists signed-vote evidence and binds a fixed epoch to a membership digest. It does not provide distributed consensus transport, membership reconfiguration, replicated state or partition-safe finality.
+- **W05/W12 — JARVIS provider route:** the section 10 migration gate remains open. The canonical provider gateway and durable ledger are not yet the JARVIS dispatch path; no universal ledger, provider receipt or settlement claim is made.
+
+### Verification snapshot for the code HEAD
+
+At the latest poll, the five non-Foundation workflows for `bbe11959263806f03d732039eb9d4866269365a1` had completed successfully. Both Python test workflows reported **1,543 passed and 34 subtests passed**. Foundation had completed Python compilation and the complete pytest step, while the NORYX Browser/Android verification step was still running. Therefore the exact-HEAD six-workflow gate remains pending; no Foundation success is claimed in this addendum.
+
+PR #213 remains open, draft and unmerged. `main` and `architecture-freeze-2026-09-06` remain untouched. This addendum is documentation only and does not change runtime behavior.
+
+
+## 12. Cross-workstream revalidation — exact code HEAD ca97c34c232309d96bce99fe60e6ee665f846ebc (2026-12-11)
+
+This addendum refreshes the source-level evidence against the current branch code, rather than carrying forward earlier HEAD observations. It is documentation-only.
+
+### W01 / W10 — qualification and identity
+- The operational skill-qualification registry supports optional durable SQLite state and guarded snapshot refresh. This is stronger than an in-process-only registry, but it does not by itself establish an independent signed reviewer authority, federated trust roots or external revocation governance.
+- Qualification remains an eligibility gate, not a substitute for principal authentication, per-action authorization or ActionGate.
+
+### W02 / W04 — canonical execution and recovery
+- `core/recovery.py` persists recovery state and epoch in SQLite.
+- Its source explicitly denies `run_concurrent_if_normal` for a durable controller because active-operation admission accounting remains process-local; durable cross-process leases and fencing are not present in this path.
+- Keep canonical HYPERSYNTH execution sequential under this controller until durable ownership, expiry/renewal, cancellation/drain and cross-process fencing are implemented and tested. A local concurrency primitive is not a distributed worker scheduler.
+
+### W03 / W09 — state, memory and key authority
+- `StateJournal` still supports a plaintext-compatible legacy mode unless composition supplies a cipher and key ID and enables `require_encryption=True`. Production composition must set the requirement explicitly.
+- `EncryptedMemoryStore` requires a key ID for each write (or a configured default) and can use the optional durable encrypted record backend. This does not imply the separate StateJournal is encrypted.
+- `KeyLifecycle` documents that SQLite stores lifecycle metadata only; raw key custody remains the responsibility of an external KMS/HSM adapter. External custody, independent revocation and disaster recovery are not proven by local metadata persistence.
+
+### W05 / W12 — HTTP metadata is plumbed; JARVIS still bypasses the canonical gateway
+- The current HTTP provider builder and `JarvisRuntime.register_http_provider` now accept and preserve explicit `effect_class` and `contract_version` metadata. The default remains `unknown`, preserving legacy compatibility.
+- Source inspection of `jarvis/core/runtime.py` confirms that `register_provider` registers into both `provider_execution` and `provider_resilience`, but `_execute_provider_capability` still invokes `self.provider_resilience.execute` directly.
+- The JARVIS runtime constructs `ProviderExecutionGateway()` without a durable ledger, and the canonical provider capability callback does not call that gateway. The callback also does not pass a caller-stable operation ID to the resilience executor; without a ledger the executor may generate one locally.
+- Consequently, the JARVIS route still does not enforce the versioned effect-class policy, does not require a durable ledger for effectful providers, and does not provide caller-recoverable operation identity for crash reconciliation. Explicit HTTP metadata being available is not equivalent to dispatch enforcement.
+- Do not mark W05 universal provider-effect coverage complete. Do not treat `Idempotency-Key` support as proof of provider-side idempotency, signed receipts or settlement finality.
+
+### W06 / W07 — verification and calibration
+- `VerificationEngine.verify_output` remains a structural output check; it is not an independent semantic verifier, authenticated provenance system or formal proof.
+- FINCH retains the explicit heuristic severity semantics. The isotonic calibrator has a separate holdout gate and rejects training/holdout evidence-ID overlap, but no independently sourced, trusted production holdout dataset is established by these source changes alone.
+
+### W08 — egress
+- SQLite-backed policy and expiring leases provide application-level persistence and cross-instance visibility. The source explicitly does not install an OS firewall, pin DNS answers or control a physical radio. Redirect validation and socket-level enforcement remain separate integration work.
+
+### W11 — federation
+- The vote journal binds persisted votes to a fixed membership epoch and digest, revalidates the durable snapshot and signatures, and rejects conflicting membership within an epoch.
+- It remains an evidence journal/quorum evaluator, not distributed consensus transport, membership reconfiguration, replicated state or partition-safe finality.
+
+### Exact-HEAD verification boundary
+- At the time of this addendum, five workflows on HEAD `ca97c34c232309d96bce99fe60e6ee665f846ebc` had completed successfully: NORYX7 Tests, Core Verification, JARVIS Polyglot Verification, Source Secrecy and Runner Smoke.
+- Both Python test workflows reported **1,544 passed and 34 subtests passed**.
+- Foundation Verification had started and was in progress; its dependency-install step was running. No Foundation success is claimed here.
+- This addendum is documentation-only and will produce a new HEAD. The above CI evidence applies only to the exact code HEAD stated above and must not be transferred to the documentation commit.
+
+PR #213 remains open, draft and unmerged. `main` and `architecture-freeze-2026-09-06` remain untouched. No production-readiness, universal ledger, independent semantic-proof, distributed consensus or distributed execution claim is made.
+
+
+## 13. JARVIS provider gateway integration — exact code HEAD 408c68db4f9d8f97661b4ad18f6979109f2ca914 (2026-12-11)
+
+This addendum records the W05/W12 integration and its exact-HEAD verification boundary.
+
+### Canonical provider dispatch
+- `JarvisRuntime._execute_provider_capability` now dispatches through `ProviderExecutionGateway`, rather than calling a separate `ResilientProviderExecutor` directly.
+- `JarvisRuntime` accepts an optional externally managed `ProviderOperationLedger`. The caller owns its lifecycle; the runtime does not silently close an injected ledger.
+- The gateway uses one resilience executor bound to its own provider router. Legacy unknown-effect providers remain executable only when no ledger is configured and strict classification is disabled; that compatibility route still has no durable crash-recovery guarantee.
+- When a ledger is configured, unknown-effect providers fail closed. Explicit `idempotent` / `non_idempotent` providers require the ledger and a stable operation ID. `pure` providers remain on the authorized non-ledger path.
+- The legacy `JarvisRuntime.provider_resilience` attribute remains available for compatibility, but the canonical provider capability callback uses the gateway.
+
+### Stable operation identity
+- The bridge derives the provider operation ID from the admitted execution ID and plan step ID using SHA-256 with the domain separator `noryx7/jarvis-provider-operation/v1\x00`.
+- The reserved operation ID is injected by the bridge after copying planner parameters, so a planner-supplied value cannot override it.
+- Repeating the same request ID and step ID yields the same operation ID; a different request or step produces a different identity.
+- The durable ledger retains that identity for replay fencing and independent reconciliation. The ID is not a provider receipt or proof that a remote service supports idempotency.
+- Provider adapters only forward the operation ID to the remote handler when that provider explicitly advertises idempotency-key support. A non-idempotent provider can still be tracked durably without being told that it supports an idempotency key.
+
+### Regression coverage
+- Added JARVIS end-to-end coverage proving that a declared non-idempotent provider is dispatched through the gateway and recorded as succeeded under the deterministic ledger identity.
+- Added strict-profile coverage proving an unknown-effect provider is rejected before its handler is called.
+- The first test attempt incorrectly assumed a non-idempotent provider necessarily accepts an idempotency key. The test was corrected to assert the durable ledger identity independently of remote key support; the final exact-HEAD run below includes that correction.
+
+### Exact-HEAD verification — 408c68db4f9d8f97661b4ad18f6979109f2ca914
+- NORYX7 Tests: **1,546 passed and 34 subtests passed**.
+- Core Verification: success.
+- JARVIS Polyglot Verification: success; its Python JARVIS suite reported **27 passed**, with Rust and Go jobs successful.
+- Source Secrecy: success.
+- Runner Smoke: success.
+- Foundation Verification: pending at the last poll; no Foundation success is claimed.
+- These results apply to the exact code HEAD above. This addendum is documentation-only and will produce a newer HEAD; the results must not be presented as a fresh run on that documentation commit.
+
+### Remaining W05/W12 gates
+- The injected ledger is optional for backward compatibility; production composition must supply a durable path and configure strict effect classification.
+- Provider-side idempotency behavior, signed provider receipts, provider status-query reconciliation, settlement and double-entry financial finality remain unproven.
+- The independent reconciler authority must be configured by the production composition; a local callback alone is not an external trust authority.
+- No cross-system atomic transaction between provider effect, JARVIS state commit and memory is claimed.
+
+PR #213 remains open, draft and unmerged. `main` and `architecture-freeze-2026-09-06` remain untouched. This integration does not enable parallel HYPERSYNTH execution or alter the W02/W04 recovery gate.
+
+
+## 14. Identity-digest boundary hardening — exact code HEAD 413e4db0fe3fed334f0c909a41c2fd0ac9e7064a (2026-12-11)
+
+### W05 — JARVIS provider operation identity
+- Corrected the provider-operation digest domain separator to an actual NUL byte.
+- A follow-up boundary review found that a delimiter alone is not sufficient because the current Request and PlanStep ID validators do not prohibit embedded NUL characters.
+- Replaced delimiter-only concatenation with an unambiguous length-prefixed encoding: domain separator, 8-byte big-endian execution-ID byte length, UTF-8 execution ID, 8-byte big-endian step-ID byte length, UTF-8 step ID.
+- The bridge requires exact string types and strict UTF-8 encoding for both identity fields.
+- The bridge overwrites planner-supplied __jarvis_operation_id; a planner cannot choose the ledger identity.
+- Regression tests pin the exact length-prefixed digest, verify that planner-supplied identity is ignored, and prove that the formerly colliding pairs ("a\x00b", "c") and ("a", "b\x00c") now produce different IDs.
+
+### W11 — federation membership digest
+- Corrected the membership digest domain separator from the two literal characters backslash/zero to an actual NUL byte.
+- Added a test pinning the canonical digest value using the actual NUL domain separator, while preserving order-independence and membership-content sensitivity.
+- Membership remains a fixed-epoch commitment and journal evidence; this change does not add transport, reconfiguration or distributed consensus.
+
+### Exact-HEAD verification — 413e4db0fe3fed334f0c909a41c2fd0ac9e7064a
+- NORYX7 Tests: **1,547 passed and 34 subtests passed**.
+- NORYX7 Core Verification: **1,547 passed and 34 subtests passed**.
+- JARVIS Polyglot Verification: **28 Python tests passed**; Rust and Go jobs succeeded.
+- Source Secrecy: success.
+- Runner Smoke: success.
+- Foundation Verification: pending at the latest observation; no Foundation success is claimed.
+- All results above are tied to the exact code HEAD stated here. This documentation update creates a newer HEAD; the results must not be transferred to that new commit without rerunning CI.
+
+### Cross-workstream status retained
+- W01/W10 identity and qualification remain distinct from authorization; external revocation and independently signed qualification authority remain open.
+- W02/W04 durable SQLite recovery state does not establish cross-process admission leases/fencing; durable-controller concurrent admission remains deliberately denied.
+- W03 encrypted memory can persist ciphertext, while StateJournal's compatibility default remains plaintext-capable unless composition requires encryption; the protected OperationalNORYXRuntime profile defaults to requiring encryption.
+- W06 output verification remains structural rather than an independent semantic proof.
+- W07 the holdout gate prevents evidence-ID overlap and one-fit reuse, but does not establish an independently governed real-world holdout source.
+- W08 egress remains application-level; no OS firewall, DNS pinning, socket enforcement or physical radio control is claimed.
+- W09 SQLite lifecycle metadata is not external KMS/HSM custody, revocation authority or disaster recovery.
+- W12 provider ledger replay fencing is present, but remote idempotency, signed receipts, settlement and double-entry finality remain unproven.
+
+PR #213 remains open, draft and unmerged. main and architecture-freeze-2026-09-06 remain untouched. No production-readiness or distributed-execution claim is made.
+
+
+## 15. Digest format versioning and migration boundary — code HEAD f575f3870c2d7812d3c2a577b5cc7938072649d9
+
+- The corrected length-prefixed JARVIS operation identity is explicitly versioned as noryx7/jarvis-provider-operation/v2. The v2 format includes the actual NUL domain separator and 8-byte big-endian length prefixes for both UTF-8 identity fields.
+- The federation membership commitment is explicitly versioned as noryx7/federation-membership/v2 and uses the actual NUL domain separator with canonical JSON membership payload.
+- This version bump is intentional: it prevents the corrected encoding from being silently treated as the earlier v1 construction.
+- Compatibility boundary: a pending provider operation whose ID was generated under the earlier format will not be rediscovered by recomputing the v2 ID. Such an operation must be looked up and reconciled by its persisted old ID; never automatically issue a second provider effect because the newly derived ID differs.
+- Federation boundary: a persisted membership epoch bound to the earlier digest will fail closed under the v2 digest. Use a new membership epoch or a separately reviewed, auditable migration; do not silently rewrite persisted membership commitments.
+- The branch is an integration branch and no production migration is claimed. These rules are recorded before any future rollout.
+
+### CI observation — exact code HEAD f575f3870c2d7812d3c2a577b5cc7938072649d9
+- Runner Smoke: success.
+- Source Secrecy: success.
+- JARVIS Python suite: 28 passed; Rust and Go jobs were still running at the last observation.
+- NORYX7 Tests and Core Verification were still running; no count is claimed for this head yet.
+- Foundation Verification remained pending with no job returned at the last observation.
+- These are in-progress observations for the exact code HEAD above. This documentation update creates a newer HEAD and requires its own CI verification.
+
+
+## 16. Canonical provider contract and JARVIS retry identity — code HEAD e3fc27009e1f8ff23df94b38ffdc54e007565884
+
+### W05 / W12 — provider contract pinned through ToolExecutor
+- The canonical ToolExecutor now resolves the selected provider's declared effect class and contract version before dispatch.
+- An explicit provider effect class must match the capability's declared effect class. The compatibility profile may still accept a legacy provider whose class is unknown, but it pins failover to that same unknown class and version; strict mode rejects unknown classes.
+- The ResilientProviderExecutor receives the selected provider's effect class and contract version as immutable expectations for the attempt sequence. A secondary provider with a different effect class or contract version is rejected before its handler is invoked.
+- Added regression coverage for both mismatched effect class and mismatched contract version after a typed not_applied result. The ledger remains at one attempt and the secondary provider is not called.
+- This is failover contract consistency; it does not establish provider-side idempotency, remote status reconciliation, signed receipts or settlement finality.
+
+### W05 — stable JARVIS operation identity at the actual ledger boundary
+- Moved the length-prefixed v2 JARVIS operation-ID derivation into a shared helper used by both JarvisRuntimeBridge and ToolExecutor.
+- For delegated JARVIS capabilities, ToolExecutor recomputes the operation ID from the admitted execution ID and plan step ID, then compares it with the bridge-supplied reserved identity. Mismatches and malformed identities fail closed.
+- The provider ledger therefore uses the stable execution/step identity rather than the bridge action ID, which includes a per-dispatch nonce and is not stable across retries.
+- Added an end-to-end ledger regression test with two distinct bridge nonces for the same execution/step: the second dispatch is fenced by the same durable operation record and does not call the provider again.
+- The v2 identity format remains length-prefixed and versioned. Existing persisted v1 operation IDs must be reconciled by their stored ID; no automatic replay or migration is claimed.
+
+### Exact-HEAD verification — e3fc27009e1f8ff23df94b38ffdc54e007565884
+- NORYX7 Tests: **1,554 passed and 34 subtests passed**.
+- Core Verification: success; the test job also reports **1,554 passed and 34 subtests passed**.
+- JARVIS Polyglot Verification: Python **28 passed**; Rust and Go jobs succeeded.
+- Source Secrecy: success.
+- Runner Smoke: success.
+- Foundation Verification: pending with no job returned at the latest poll; no Foundation success is claimed.
+- All results are tied to the exact code HEAD above. This operations-document update creates a newer documentation HEAD and requires a separate CI cycle.
+
+### Cross-workstream gates retained
+- W01/W10: external principal revocation and independently signed qualification authority remain open.
+- W02/W04: canonical HYPERSYNTH remains sequential; durable cross-process leases, fencing, cancellation and drain are required before parallel execution.
+- W03/W09: external KMS/HSM custody, key revocation/recovery and strict encryption composition remain open.
+- W06/W07: independent semantic verification and a governed real-world FINCH holdout remain open.
+- W08: OS/network-level egress enforcement remains unproven.
+- W11: fixed-membership vote journaling is not distributed consensus or membership reconfiguration.
+- W12: signed provider receipts, settlement and double-entry financial finality remain unproven.
+
+PR #213 remains open, draft and unmerged. `main` and `architecture-freeze-2026-09-06` remain untouched. No production-readiness or distributed-execution claim is made.

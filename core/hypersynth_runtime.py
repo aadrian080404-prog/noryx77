@@ -5,7 +5,7 @@ import time
 from .actions import ActionGate
 from .audit import AuditLog
 from .collaboration import AgentCollaboration
-from .contracts import TaskSpec, VerificationResult
+from .contracts import AuthenticatedUserPrincipal, TaskSpec, VerificationResult
 from .hypersynth import Hypersynth
 from .interaction_context import InteractionContext
 from .limits import RuntimeLimits
@@ -17,11 +17,14 @@ from .security import SecurityBoundary
 from .verification import VerificationEngine
 from .tools import ToolExecutor
 from .frontier_capabilities import install_frontier_capabilities
+from .operational_fabric import OperationalAgentFabric
+from .skill_qualification import SkillQualificationRegistry
+from .universal_intelligence import UniversalIntelligenceFabric
 
 
 class HypersynthRuntime:
     """Fail-closed facade owning HYPERSYNTH safety dependencies and context."""
-    def __init__(self, verifier=None, router=None, planner=None, audit=None, limits=None, memory=None, clock=None, recovery=None):
+    def __init__(self, verifier=None, router=None, planner=None, audit=None, limits=None, memory=None, clock=None, recovery=None, qualification_registry=None, require_worker_envelope=False, principal_registry=None, provider_executor=None, independent_verifier=None):
         self.audit = audit or AuditLog()
         self.verifier = verifier or VerificationEngine()
         self.router = router or ResourceRouter()
@@ -29,19 +32,46 @@ class HypersynthRuntime:
         self.clock = clock or time.monotonic
         self.policy = PolicyEngine()
         self.recovery = recovery or RecoveryController()
+        if qualification_registry is not None and not isinstance(qualification_registry, SkillQualificationRegistry): raise TypeError("invalid_skill_qualification_registry")
+        self.operational_fabric = OperationalAgentFabric(self.router, self.verifier, audit=self.audit, qualification_registry=qualification_registry) if qualification_registry is not None else None
         if not isinstance(self.recovery, RecoveryController): raise TypeError("invalid_recovery_controller")
         self.identity_registry = getattr(self.router, "identity_registry", None)
+        from .identity import IdentityRegistry
+        if type(require_worker_envelope) is not bool:
+            raise TypeError("invalid_worker_envelope_policy")
+        if principal_registry is not None and type(principal_registry) is not IdentityRegistry:
+            raise TypeError("invalid_worker_principal_registry")
+        if require_worker_envelope and (
+            principal_registry is None
+            or self.identity_registry is None
+            or self.operational_fabric is None
+            or self.operational_fabric.qualification_registry is None
+        ):
+            raise ValueError("worker_strict_authorities_required")
+        self.require_worker_envelope = require_worker_envelope
+        self.principal_registry = principal_registry
         self.security = SecurityBoundary(self.policy, self.verifier, self.recovery)
         self.action_gate = ActionGate(self.policy, self.security, self.limits)
-        self.tool_executor = ToolExecutor(self.action_gate, self.verifier)
+        self.tool_executor = ToolExecutor(
+            self.action_gate, self.verifier,
+            provider_executor=provider_executor,
+            require_explicit_effect_class=self.require_worker_envelope,
+        )
         self.frontier_capabilities = install_frontier_capabilities(self.tool_executor)
         self.collaboration = AgentCollaboration(self.verifier)
-        self.tool_executor.capabilities.register("agent_collaboration", self._execute_agent_collaboration, risk_class="normal")
+        self.tool_executor.capabilities.register(
+            "agent_collaboration", self._execute_agent_collaboration,
+            risk_class="normal", effect_class="pure",
+        )
         self.memory = memory or MemoryStore(max_items=self.limits.max_memory_items)
         self.kernel = Hypersynth(
             self.verifier, self.router, planner=planner, action_gate=self.action_gate,
             memory=self.memory, audit=self.audit, max_steps=self.limits.max_actions_per_task,
             recovery=self.recovery, tool_executor=self.tool_executor,
+            operational_fabric=self.operational_fabric,
+            require_worker_envelope=self.require_worker_envelope,
+            principal_registry=self.principal_registry,
+            universal_intelligence=UniversalIntelligenceFabric(independent_verifier=independent_verifier),
         )
 
     def _execute_agent_collaboration(self, target, parameters):
@@ -86,8 +116,55 @@ class HypersynthRuntime:
         context_id = hashlib.sha256(f"runtime:{getattr(task, 'task_id', '')}".encode("utf-8")).hexdigest()
         return InteractionContext(profile_id="runtime", signals=(), context_id=context_id)
 
-    def run(self, task: TaskSpec, *, interaction_context: InteractionContext | None = None, preferred_agent=None):
+    def run(
+        self, task: TaskSpec, *,
+        interaction_context: InteractionContext | None = None,
+        preferred_agent=None,
+        session_client_id: str | None = None,
+        authenticated_principal=None,
+        authenticated_user_principal: AuthenticatedUserPrincipal | None = None,
+    ):
         task_id = getattr(task, "task_id", None)
+        constraints = getattr(task, "constraints", {})
+        browser_origin = (
+            isinstance(constraints, dict)
+            and constraints.get("_noryx7_origin") == "noryx-browser"
+        )
+        if authenticated_user_principal is not None and (
+            type(authenticated_user_principal) is not AuthenticatedUserPrincipal
+            or not authenticated_user_principal.is_well_formed()
+            or authenticated_user_principal.session_client_id != session_client_id
+        ):
+            check = VerificationResult(False, "identity", "authenticated_user_principal_invalid")
+            self.audit.record("hypersynth_rejected", task_id=task_id, phase="identity", reason=check.reason)
+            return {"status": "rejected", "phase": "identity", "verification": check, "audit": self.audit.snapshot()}
+        if browser_origin and self.require_worker_envelope and authenticated_user_principal is None:
+            check = VerificationResult(False, "identity", "authenticated_user_principal_required")
+            self.audit.record("hypersynth_rejected", task_id=task_id, phase="identity", reason=check.reason)
+            return {"status": "rejected", "phase": "identity", "verification": check, "audit": self.audit.snapshot()}
+        if authenticated_principal is not None:
+            from .identity import AgentIdentity
+            if (
+                type(authenticated_principal) is not AgentIdentity
+                or not authenticated_principal.is_well_formed()
+            ):
+                check = VerificationResult(False, "identity", "authenticated_principal_invalid")
+                self.audit.record("hypersynth_rejected", task_id=task_id, phase="identity", reason=check.reason)
+                return {"status": "rejected", "phase": "identity", "verification": check, "audit": self.audit.snapshot()}
+        if session_client_id is not None and (
+            type(session_client_id) is not str
+            or not session_client_id.strip()
+        ):
+            check = VerificationResult(False, "identity", "session_client_id_invalid")
+            self.audit.record("hypersynth_rejected", task_id=task_id, phase="identity", reason=check.reason)
+            return {"status": "rejected", "phase": "identity", "verification": check, "audit": self.audit.snapshot()}
+        if browser_origin and (
+            session_client_id is None
+            or session_client_id != constraints.get("_noryx7_client_id")
+        ):
+            check = VerificationResult(False, "identity", "session_client_binding_mismatch")
+            self.audit.record("hypersynth_rejected", task_id=task_id, phase="identity", reason=check.reason)
+            return {"status": "rejected", "phase": "identity", "verification": check, "audit": self.audit.snapshot()}
         started = self.clock()
         deadline = started + self.limits.max_task_seconds
         recovery_state, recovery_epoch = self.recovery.snapshot()
@@ -140,10 +217,31 @@ class HypersynthRuntime:
                 "interaction_context" in kernel_parameters
                 or any(parameter.kind is inspect.Parameter.VAR_KEYWORD for parameter in kernel_parameters.values())
             )
+            accepts_kwargs = any(
+                parameter.kind is inspect.Parameter.VAR_KEYWORD
+                for parameter in kernel_parameters.values()
+            )
+            kernel_accepts_session_client = (
+                "session_client_id" in kernel_parameters or accepts_kwargs
+            )
+            kernel_accepts_principal = (
+                "authenticated_principal" in kernel_parameters or accepts_kwargs
+            )
+            kernel_kwargs = {"deadline_check": deadline_exceeded}
+            if preferred_agent is not None:
+                kernel_kwargs["preferred_agent"] = preferred_agent
             if kernel_accepts_context:
-                result = self.kernel.run(task, deadline_check=deadline_exceeded, preferred_agent=preferred_agent, interaction_context=interaction_context) if preferred_agent is not None else self.kernel.run(task, deadline_check=deadline_exceeded, interaction_context=interaction_context)
-            else:
-                result = self.kernel.run(task, deadline_check=deadline_exceeded, preferred_agent=preferred_agent) if preferred_agent is not None else self.kernel.run(task, deadline_check=deadline_exceeded)
+                kernel_kwargs["interaction_context"] = interaction_context
+            if kernel_accepts_session_client:
+                kernel_kwargs["session_client_id"] = session_client_id
+            if kernel_accepts_principal and authenticated_principal is not None:
+                kernel_kwargs["authenticated_principal"] = authenticated_principal
+            kernel_accepts_user_principal = (
+                "authenticated_user_principal" in kernel_parameters or accepts_kwargs
+            )
+            if kernel_accepts_user_principal and authenticated_user_principal is not None:
+                kernel_kwargs["authenticated_user_principal"] = authenticated_user_principal
+            result = self.kernel.run(task, **kernel_kwargs)
             if not isinstance(result, dict):
                 check = VerificationResult(False, "runtime", "malformed_kernel_result")
                 self.audit.record("hypersynth_failure", task_id=task_id, reason=check.reason)
@@ -159,12 +257,12 @@ class HypersynthRuntime:
                     result["verification"] = check
                     result["audit"] = self.audit.snapshot()
                     return result
-            if deadline_exceeded() and result.get("status") == "completed":
+            if deadline_exceeded() and result.get("status") in {"completed", "completed_uncommitted"}:
                 check = VerificationResult(False, "limits", "task_time_limit_exceeded")
                 self.audit.record("hypersynth_rejected", task_id=task_id, phase="verification", reason=check.reason)
                 return {"status":"rejected","phase":"verification","verification":check,"audit":self.audit.snapshot()}
             self.recovery.require_normal(expected_epoch=recovery_epoch)
-            if result.get("status") == "completed":
+            if result.get("status") in {"completed", "completed_uncommitted"}:
                 result_check = result.get("verification")
                 if (not isinstance(result_check, VerificationResult) or not result_check.is_well_formed() or not result_check.valid or result_check.stage != "hypersynth_result"):
                     check = VerificationResult(False, "runtime", "invalid_kernel_verification")

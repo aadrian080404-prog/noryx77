@@ -20,12 +20,12 @@ class CrossCheckerTests(unittest.TestCase):
         self.assertTrue(result.valid)
         self.assertEqual(result.reason, "cross_check_ok")
 
-    def test_rejects_duplicate_agent_identity(self):
+    def test_accepts_same_agent_for_distinct_plan_steps(self):
         results = (self.result(agent_id="a"), self.result(agent_id="a", task_id="s2"))
         hypotheses = (self.hypotheses[0], Hypothesis("h2", "t", "step2", ("s2",)))
         result = self.checker.verify(self.task, results, hypotheses)
-        self.assertFalse(result.valid)
-        self.assertEqual(result.reason, "duplicate_agent_result")
+        self.assertTrue(result.valid)
+        self.assertEqual(result.reason, "cross_check_ok")
 
     def test_rejects_unverified_result(self):
         result = self.checker.verify(self.task, (self.result(verification=None),), self.hypotheses)

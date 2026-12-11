@@ -1,0 +1,156 @@
+from dataclasses import dataclass
+
+import pytest
+
+from core.contracts import AuthenticatedUserPrincipal, VerificationResult
+from gateway.runtime_adapter import RuntimeAdapter
+
+
+class FakeRuntime:
+    def __init__(self, transform=None):
+        self.transform = transform
+        self.last_task = None
+        self.last_session_client_id = None
+        self.last_user_principal = None
+
+    def heartbeat_agents(self):
+        return ()
+
+    def run_hypersynth(self, task, *, session_client_id=None, authenticated_user_principal=None):
+        self.last_task = task
+        self.last_session_client_id = session_client_id
+        self.last_user_principal = authenticated_user_principal
+        result = {
+            "status": "completed",
+            "task_id": task.task_id,
+            "execution_id": task.execution_id,
+            "result": "verified response",
+            "verification": VerificationResult(True, "runtime_result", "output_present"),
+        }
+        return self.transform(result) if self.transform else result
+
+
+def test_browser_adapter_binds_result_to_task_and_execution():
+    runtime = FakeRuntime()
+    adapter = RuntimeAdapter(runtime)
+    result = adapter.execute(client_id="client-1", text="hello", execution_id="exec-1")
+    assert result["status"] == "completed"
+    assert result["task_id"] == runtime.last_task.task_id
+    assert result["execution_id"] == "exec-1"
+    assert result["verification"]["stage"] == "runtime_result"
+    assert runtime.last_session_client_id == "client-1"
+    assert runtime.last_task.constraints["_noryx7_client_id"] == "client-1"
+
+
+@pytest.mark.parametrize(
+    ("transform", "reason"),
+    [
+        (lambda r: {**r, "task_id": "forged-task"}, "runtime_task_identity_mismatch"),
+        (lambda r: {**r, "execution_id": "forged-execution"}, "runtime_execution_identity_mismatch"),
+        (lambda r: {**r, "verification": VerificationResult(True, "agent_result", "wrong_stage")}, "runtime_result_unverified"),
+        (lambda r: {**r, "verification": VerificationResult(False, "runtime_result", "invalid")}, "runtime_result_unverified"),
+        (lambda r: {**r, "verification": VerificationResult("yes", "runtime_result", "invalid")}, "runtime_result_unverified"),
+    ],
+)
+def test_browser_adapter_rejects_identity_or_verification_mismatch(transform, reason):
+    adapter = RuntimeAdapter(FakeRuntime(transform))
+    with pytest.raises(PermissionError, match=reason):
+        adapter.execute(client_id="client-1", text="hello", execution_id="exec-2")
+
+
+@pytest.mark.parametrize("execution_id", ["", " ", "x" * 257, 42])
+def test_browser_adapter_rejects_invalid_execution_id(execution_id):
+    adapter = RuntimeAdapter(FakeRuntime())
+    with pytest.raises(ValueError, match="invalid_execution_id"):
+        adapter.execute(client_id="client-1", text="hello", execution_id=execution_id)
+
+
+
+def test_browser_adapter_rejects_derived_verification_result():
+    class ForgedVerification(VerificationResult):
+        def is_well_formed(self):
+            return True
+
+    adapter = RuntimeAdapter(FakeRuntime(
+        lambda result: {
+            **result,
+            "verification": ForgedVerification(True, "runtime_result", "forged"),
+        }
+    ))
+    with pytest.raises(PermissionError, match="runtime_result_unverified"):
+        adapter.execute(client_id="client-1", text="hello", execution_id="exec-3")
+
+
+def test_browser_adapter_rejects_derived_result_mapping():
+    class ForgedDict(dict):
+        pass
+
+    adapter = RuntimeAdapter(FakeRuntime(lambda result: ForgedDict(result)))
+    with pytest.raises(RuntimeError, match="runtime_result_malformed"):
+        adapter.execute(client_id="client-1", text="hello", execution_id="exec-4")
+
+
+@pytest.mark.parametrize("value", [True, 1, "client-1"])
+def test_browser_adapter_rejects_noncanonical_client_id(value):
+    class DerivedString(str):
+        pass
+
+    adapter = RuntimeAdapter(FakeRuntime())
+    with pytest.raises(PermissionError, match="client_identity_required"):
+        adapter.execute(client_id=DerivedString("client-1"), text="hello", execution_id="exec-5")
+
+
+def test_browser_adapter_rejects_invalid_unicode_input():
+    adapter = RuntimeAdapter(FakeRuntime())
+    with pytest.raises(ValueError, match="browser_input_invalid_unicode"):
+        adapter.execute(client_id="client-1", text="\ud800", execution_id="exec-6")
+
+
+@pytest.mark.parametrize(
+    ("client_id", "text", "execution_id", "reason"),
+    [
+        ("\ud800", "hello", "exec-7", "client_identity_invalid_unicode"),
+        ("client-1", "hello", "\ud800", "invalid_execution_id"),
+    ],
+)
+def test_browser_adapter_rejects_malformed_unicode_identity_fields(client_id, text, execution_id, reason):
+    adapter = RuntimeAdapter(FakeRuntime())
+    if reason == "client_identity_invalid_unicode":
+        with pytest.raises(ValueError, match=reason):
+            adapter.execute(client_id=client_id, text=text, execution_id=execution_id)
+    else:
+        with pytest.raises(ValueError, match=reason):
+            adapter.execute(client_id=client_id, text=text, execution_id=execution_id)
+
+
+def test_browser_adapter_propagates_distinct_verified_user_principal():
+    runtime = FakeRuntime()
+    adapter = RuntimeAdapter(runtime)
+    principal = AuthenticatedUserPrincipal(
+        "user:alice", "device-key-1", 1, "challenge-1",
+        "noryx7-gateway", "browser-1", "POST", "/v1/session",
+        "a" * 64, 100, 200,
+    )
+    result = adapter.execute(
+        client_id="browser-1", text="hello", execution_id="exec-user-1",
+        user_principal=principal,
+    )
+    assert result["status"] == "completed"
+    assert runtime.last_user_principal is principal
+    assert runtime.last_session_client_id == "browser-1"
+
+
+def test_browser_adapter_rejects_user_principal_client_label_substitution():
+    runtime = FakeRuntime()
+    adapter = RuntimeAdapter(runtime)
+    principal = AuthenticatedUserPrincipal(
+        "user:alice", "device-key-1", 1, "challenge-1",
+        "noryx7-gateway", "browser-A", "POST", "/v1/session",
+        "a" * 64, 100, 200,
+    )
+    with pytest.raises(PermissionError, match="authenticated_user_principal_binding_invalid"):
+        adapter.execute(
+            client_id="browser-B", text="hello", execution_id="exec-user-2",
+            user_principal=principal,
+        )
+    assert runtime.last_task is None

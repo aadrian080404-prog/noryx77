@@ -81,11 +81,19 @@ class PlatformExecutionAdapter:
         if not envelope.execution_id or not envelope.principal_id:
             raise PermissionError("missing execution identity")
 
+        try:
+            now = self.clock()
+        except Exception as exc:
+            raise PermissionError("platform_clock_invalid") from exc
+        if type(now) is not int or now < 0:
+            raise PermissionError("platform_clock_invalid")
         if envelope.action_type == "network.request":
             if self.egress_policy is None:
                 raise PermissionError("egress_policy_required")
             host, port, protocol = self._network_destination(envelope)
-            if not self.egress_policy.authorize(EgressRequest(self.agent_id, host, port, protocol)):
+            if not self.egress_policy.authorize(
+                EgressRequest(self.agent_id, host, port, protocol),
+            ):
                 raise PermissionError("egress_denied")
 
         action = PlatformAction(
@@ -95,6 +103,6 @@ class PlatformExecutionAdapter:
             payload=repr(dict(envelope.parameters)),
             epoch=self.epoch,
         )
-        if not self.boundary.execute(self.platform, action, now=int(self.clock()), epoch=self.epoch):
+        if not self.boundary.execute(self.platform, action, now=now, epoch=self.epoch):
             raise PermissionError("platform_capability_denied")
         return True

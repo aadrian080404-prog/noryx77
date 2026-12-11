@@ -43,6 +43,10 @@ def test_runtime_offline_uses_shared_policy_verification_recovery_and_state():
     assert result["status"] == "completed"
     assert result["state_commit"].verification_stage == "runtime_result"
     assert result["state_commit"].state.status == "committed"
+    assert result["state_commit"].state.confidence == 0.0
+    assert result["state_commit"].state.verification_results == [
+        {"stage": "runtime_result", "valid": True, "reason": "output_present"}
+    ]
     assert result["sync_envelope"].ciphertext != b""
     assert runtime.offline is not None
     assert runtime.offline.state.value == "sync_pending"

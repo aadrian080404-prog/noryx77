@@ -62,7 +62,7 @@ class PlatformAction:
         _text(self.device_id, "device_id")
         _text(self.capability, "capability")
         _text(self.payload, "payload")
-        if not isinstance(self.epoch, int) or self.epoch < 0:
+        if type(self.epoch) is not int or self.epoch < 0:
             raise ValueError("invalid_epoch")
 
 
@@ -89,6 +89,8 @@ class AssistantIntegrationBoundary:
         return self._device_boundary
 
     def execute(self, adapter: PlatformAdapter, action: PlatformAction, *, now: int, epoch: int) -> bool:
+        if type(now) is not int or now < 0 or type(epoch) is not int or epoch < 0:
+            return False
         if action.epoch != epoch:
             return False
         if not isinstance(adapter.platform, PlatformKind):
@@ -99,4 +101,4 @@ class AssistantIntegrationBoundary:
         device_action = DeviceAction(action.device_id, action.capability, action.action_id, action.epoch)
         if not self._device_boundary.authorize(device_action, now=now, epoch=epoch):
             return False
-        return bool(adapter.execute(action))
+        return adapter.execute(action) is True

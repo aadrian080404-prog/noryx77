@@ -4,6 +4,7 @@ from .agent_runtime import AgentRuntime
 from .operational_fabric import OperationalAgentFabric
 from .planning import Planner
 from .runtime import NORYXRuntime
+from .skill_qualification import SkillQualificationRegistry
 
 
 class OperationalNORYXRuntime(NORYXRuntime):
@@ -11,14 +12,42 @@ class OperationalNORYXRuntime(NORYXRuntime):
 
     REQUIRED_AGENT_IDS = frozenset({"noryx7-llm", "noryx7-secondary"})
 
-    def __init__(self, limits=None, *, state_journal_path=None, model_fabric=None):
+    def __init__(
+        self, limits=None, *,
+        state_journal_path=None, state_journal_cipher=None,
+        state_journal_key_id=None, state_journal_require_encryption: bool = True,
+        memory_store_path=None, memory_store_cipher=None, memory_store_key_id=None,
+        model_fabric=None, qualification_registry: SkillQualificationRegistry | None = None,
+        require_worker_envelope: bool = False,
+    ):
+        if type(require_worker_envelope) is not bool:
+            raise ValueError("invalid_worker_envelope_policy")
+        if require_worker_envelope and qualification_registry is None:
+            raise ValueError("qualification_registry_required_for_protected_profile")
         if model_fabric is None:
             raise ValueError("model_fabric_required_for_operational_agents")
-        super().__init__(limits, state_journal_path=state_journal_path, model_fabric=model_fabric)
+        if qualification_registry is not None and not isinstance(qualification_registry, SkillQualificationRegistry):
+            raise TypeError("invalid_skill_qualification_registry")
+        super().__init__(
+            limits,
+            state_journal_path=state_journal_path,
+            state_journal_cipher=state_journal_cipher,
+            state_journal_key_id=state_journal_key_id,
+            state_journal_require_encryption=state_journal_require_encryption,
+            memory_store_path=memory_store_path,
+            memory_store_cipher=memory_store_cipher,
+            memory_store_key_id=memory_store_key_id,
+            model_fabric=model_fabric,
+            qualification_registry=qualification_registry,
+            require_worker_envelope=require_worker_envelope,
+        )
         self.agent_runtime = AgentRuntime(self.router, self.identity_registry)
-        self.agent_fabric = OperationalAgentFabric(self.router, self.verifier, audit=self.audit)
+        self.agent_fabric = OperationalAgentFabric(
+            self.router, self.verifier, audit=self.audit,
+            qualification_registry=qualification_registry,
+        )
         self.hypersynth.kernel.planner = Planner(
-            max_steps=min(self.limits.max_actions_per_task, 2),
+            max_steps=self.limits.max_actions_per_task,
             collaboration_enabled=True,
         )
         # HYPERSYNTH allocation/execution now traverses the same operational fabric
@@ -42,6 +71,7 @@ class OperationalNORYXRuntime(NORYXRuntime):
             states=tuple(item.state for item in statuses),
             required_agents=tuple(sorted(self.REQUIRED_AGENT_IDS)),
             operational_fabric=tuple(sorted(fabric_ids)),
+            qualification_enforced=qualification_registry is not None,
         )
 
     def heartbeat_agents(self):
@@ -56,3 +86,10 @@ class OperationalNORYXRuntime(NORYXRuntime):
 
     def shutdown_agents(self):
         self.agent_runtime.stop()
+
+    def close(self):
+        """Stop hosted agents before closing the inherited durable runtime."""
+        try:
+            self.shutdown_agents()
+        finally:
+            super().close()
