@@ -86,6 +86,8 @@ class ResilientProviderExecutor:
         authorize: Callable[[str, str, str], bool],
         operation_id: str | None = None,
         authorize_capability: str = "provider_execute",
+        expected_effect_class: str | None = None,
+        expected_contract_version: str | None = None,
     ) -> ResilientProviderResult:
         if type(principal_id) is not str or not principal_id.strip():
             raise PermissionError("provider_principal_required")
@@ -93,6 +95,24 @@ class ResilientProviderExecutor:
             raise TypeError("provider_authorizer_required")
         if type(authorize_capability) is not str or not authorize_capability.strip():
             raise ValueError("provider_authorize_capability_required")
+        if (expected_effect_class is None) != (expected_contract_version is None):
+            raise ValueError("provider_failover_contract_incomplete")
+        if expected_effect_class is not None:
+            if (
+                type(expected_effect_class) is not str
+                or expected_effect_class not in self.router.EFFECT_CLASSES
+                or type(expected_contract_version) is not str
+                or not expected_contract_version.strip()
+            ):
+                raise ValueError("provider_failover_contract_invalid")
+            try:
+                contract_version_length = len(
+                    expected_contract_version.encode("utf-8", errors="strict")
+                )
+            except UnicodeEncodeError:
+                raise ValueError("provider_failover_contract_invalid") from None
+            if contract_version_length > 64:
+                raise ValueError("provider_failover_contract_invalid")
         if operation_id is None:
             if self.operation_ledger is not None:
                 raise ValueError("stable_provider_operation_id_required_with_ledger")
@@ -117,6 +137,11 @@ class ResilientProviderExecutor:
 
         for attempt in range(1, self.max_attempts + 1):
             provider = self.router.resolve(capability, excluded=frozenset(excluded))
+            if expected_effect_class is not None and (
+                provider.effect_class != expected_effect_class
+                or provider.contract_version != expected_contract_version
+            ):
+                raise RuntimeError("provider_failover_contract_mismatch")
             action = ProposedAction(
                 environment=provider.name,
                 action_id=f"provider:{principal_id}:{capability}:{operation_id}",
