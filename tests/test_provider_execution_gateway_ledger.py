@@ -368,3 +368,75 @@ def test_gateway_retries_prepared_operation_after_authorization_is_restored(tmp_
     assert completed.provider == "primary"
     assert len(calls) == 1
     ledger.close()
+
+
+@pytest.mark.parametrize(
+    "secondary_effect_class,secondary_contract_version",
+    [("unknown", "contract-v1"), ("non_idempotent", "contract-v2")],
+)
+def test_tool_executor_pins_provider_effect_and_version_across_failover(
+    tmp_path, secondary_effect_class, secondary_contract_version,
+):
+    from core.actions import ActionGate
+    from core.contracts import ActionSpec
+    from core.identity import AgentIdentityAuthority
+    from core.limits import RuntimeLimits
+    from core.policy import PolicyEngine
+    from core.provider_resilience import ProviderExecutionFailure, ResilientProviderExecutor
+    from core.provider_router import ProviderRouter
+    from core.tools import ToolExecutor, provider_operation_id
+    from core.security import SecurityBoundary
+    from core.verification import VerificationEngine
+
+    ledger = ProviderOperationLedger(str(tmp_path / "tool-contract.sqlite"))
+    router = ProviderRouter()
+    secondary_calls = []
+
+    def primary(_payload):
+        raise ProviderExecutionFailure(
+            "explicitly not applied", effect_status="not_applied",
+        )
+
+    router.register(Provider(
+        "primary", frozenset({"payment"}), primary,
+        effect_class="non_idempotent", contract_version="contract-v1",
+    ))
+    router.register(Provider(
+        "secondary", frozenset({"payment}),
+        lambda payload: secondary_calls.append(payload) or {"charged": True},
+        effect_class=secondary_effect_class,
+        contract_version=secondary_contract_version,
+    ))
+    provider_executor = ResilientProviderExecutor(
+        router, max_attempts=2, operation_ledger=ledger,
+    )
+    verifier = VerificationEngine()
+    policy = PolicyEngine()
+    tool = ToolExecutor(
+        ActionGate(policy, SecurityBoundary(policy, verifier), RuntimeLimits()),
+        verifier,
+        provider_executor=provider_executor,
+        require_explicit_effect_class=True,
+    )
+    tool.capabilities.register(
+        "payment", lambda *_: {"legacy_handler_must_not_run": True},
+        effect_class="non_idempotent",
+    )
+    principal, _ = AgentIdentityAuthority.generate("principal-1")
+    action = ActionSpec(
+        "action-1", "payment", target="merchant:1", execution_id="execution-1",
+    )
+
+    output, verification = tool.execute(
+        action, execution_id="execution-1", principal=principal,
+    )
+
+    operation_id = provider_operation_id("execution-1", "action-1")
+    record = ledger.get(operation_id)
+    assert output is None
+    assert not verification.valid
+    assert record.status == "not_applied"
+    assert record.provider == "primary"
+    assert record.attempt_count == 1
+    assert secondary_calls == []
+    ledger.close()
