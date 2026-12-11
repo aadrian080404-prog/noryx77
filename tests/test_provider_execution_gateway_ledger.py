@@ -442,3 +442,75 @@ def test_tool_executor_pins_provider_effect_and_version_across_failover(
     assert record.attempt_count == 1
     assert secondary_calls == []
     ledger.close()
+
+
+def test_jarvis_tool_ledger_identity_is_stable_across_bridge_nonces(tmp_path):
+    from core.actions import ActionGate
+    from core.contracts import ActionSpec
+    from core.identity import AgentIdentityAuthority
+    from core.limits import RuntimeLimits
+    from core.policy import PolicyEngine
+    from core.provider_resilience import ResilientProviderExecutor
+    from core.provider_router import ProviderRouter
+    from core.security import SecurityBoundary
+    from core.tools import ToolExecutor, jarvis_provider_operation_id
+    from core.verification import VerificationEngine
+
+    ledger = ProviderOperationLedger(str(tmp_path / "jarvis-stable-operation.sqlite"))
+    router = ProviderRouter()
+    calls = []
+    router.register(Provider(
+        "payment-provider", frozenset({"payments"}),
+        lambda payload: calls.append(payload) or {"receipt": "accepted"},
+        effect_class="non_idempotent", contract_version="contract-v1",
+    ))
+    provider_executor = ResilientProviderExecutor(
+        router, operation_ledger=ledger,
+    )
+    verifier = VerificationEngine()
+    policy = PolicyEngine()
+    tool = ToolExecutor(
+        ActionGate(policy, SecurityBoundary(policy, verifier), RuntimeLimits()),
+        verifier,
+        provider_executor=provider_executor,
+        require_explicit_effect_class=True,
+    )
+    tool.capabilities.register(
+        "payments", lambda *_: {"legacy_handler_must_not_run": True},
+        effect_class="non_idempotent",
+    )
+    principal, _ = AgentIdentityAuthority.generate("jarvis-principal")
+    operation_id = jarvis_provider_operation_id("execution-1", "step-1")
+    parameters = {
+        "__jarvis_capability": "payments",
+        "__jarvis_step_id": "step-1",
+        "__jarvis_operation_id": operation_id,
+        "amount": 125,
+    }
+
+    first, first_check = tool.execute(
+        ActionSpec(
+            "execution-1:step-1:nonce-a", "jarvis_capability",
+            target="merchant:42", parameters=parameters,
+            execution_id="execution-1",
+        ),
+        execution_id="execution-1", principal=principal,
+    )
+    second, second_check = tool.execute(
+        ActionSpec(
+            "execution-1:step-1:nonce-b", "jarvis_capability",
+            target="merchant:42", parameters=parameters,
+            execution_id="execution-1",
+        ),
+        execution_id="execution-1", principal=principal,
+    )
+
+    record = ledger.get(operation_id)
+    assert first == {"receipt": "accepted"}
+    assert first_check.valid is True
+    assert second is None
+    assert second_check.valid is False
+    assert record.status == "succeeded"
+    assert record.attempt_count == 1
+    assert len(calls) == 1
+    ledger.close()
