@@ -10,6 +10,32 @@ from .identity import AgentIdentity
 from .provider_resilience import ResilientProviderExecutor
 
 
+
+
+def jarvis_provider_operation_id(execution_id: str, step_id: str) -> str:
+    """Bind one JARVIS provider effect to its stable execution and plan-step identity."""
+    if (
+        type(execution_id) is not str or not execution_id.strip()
+        or type(step_id) is not str or not step_id.strip()
+    ):
+        raise ValueError("provider_operation_identity_required")
+    try:
+        execution_bytes = execution_id.encode("utf-8", errors="strict")
+        step_bytes = step_id.encode("utf-8", errors="strict")
+    except UnicodeEncodeError:
+        raise ValueError("provider_operation_identity_invalid_unicode") from None
+    if len(execution_bytes) > 256 or len(step_bytes) > 256:
+        raise ValueError("provider_operation_identity_too_long")
+    material = (
+        b"noryx7/jarvis-provider-operation/v2\x00"
+        + len(execution_bytes).to_bytes(8, "big")
+        + execution_bytes
+        + len(step_bytes).to_bytes(8, "big")
+        + step_bytes
+    )
+    return hashlib.sha256(material).hexdigest()
+
+
 def provider_operation_id(execution_id: str, action_id: str) -> str:
     """Return the canonical stable ID shared by envelopes and provider dispatch."""
     if type(execution_id) is not str or not execution_id.strip():
