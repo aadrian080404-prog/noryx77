@@ -221,9 +221,28 @@ class ToolExecutor:
                 return None, VerificationResult(
                     False, "tool_policy", "provider_effect_class_mismatch",
                 )
-            operation_id = provider_operation_id(
-                effective_execution_id, action.action_id,
-            )
+            if action.action_type == "jarvis_capability":
+                step_id = parameters.get("__jarvis_step_id")
+                supplied_operation_id = parameters.get("__jarvis_operation_id")
+                try:
+                    operation_id = jarvis_provider_operation_id(
+                        effective_execution_id, step_id,
+                    )
+                except (TypeError, ValueError):
+                    return None, VerificationResult(
+                        False, "tool_identity", "invalid_jarvis_provider_operation_identity",
+                    )
+                if (
+                    type(supplied_operation_id) is not str
+                    or supplied_operation_id != operation_id
+                ):
+                    return None, VerificationResult(
+                        False, "tool_identity", "jarvis_provider_operation_identity_mismatch",
+                    )
+            else:
+                operation_id = provider_operation_id(
+                    effective_execution_id, action.action_id,
+                )
             dispatch = lambda: self.provider_executor.execute(
                 capability_name, parameters,
                 principal_id=principal.agent_id,
