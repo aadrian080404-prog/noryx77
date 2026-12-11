@@ -90,10 +90,17 @@ class ProviderExecutionGateway:
             raise ValueError("provider_logical_target_required")
         if type(authorize_capability) is not str or not authorize_capability.strip():
             raise ValueError("provider_authorize_capability_required")
-        if operation_id is not None and (
-            type(operation_id) is not str or not operation_id.strip()
-        ):
-            raise ValueError("invalid_provider_operation_id")
+        if operation_id is not None:
+            if type(operation_id) is not str or not operation_id.strip():
+                raise ValueError("invalid_provider_operation_id")
+            try:
+                operation_id_length = len(
+                    operation_id.encode("utf-8", errors="strict")
+                )
+            except UnicodeEncodeError:
+                raise ValueError("invalid_provider_operation_id") from None
+            if operation_id_length > 128:
+                raise ValueError("invalid_provider_operation_id")
         if not callable(authorize):
             raise TypeError("provider_authorizer_required")
 
