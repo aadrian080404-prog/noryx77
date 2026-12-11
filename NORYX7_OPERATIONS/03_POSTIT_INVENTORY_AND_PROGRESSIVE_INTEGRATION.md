@@ -1806,3 +1806,38 @@ No claim of production readiness, impenetrable security, distributed execution, 
 - This is a startup-contention hardening change for the W01 trust-anchor and one-time challenge stores. It does not change proof statements, challenge consumption, key revocation, principal session claims or the active-principal lease.
 - Code commits: `b9596210b5393fad7e1e72ecd9c5e331a426084d` and `e88dcb2bfde1445ba3ff9d22d87e862e3a9fe3f6`.
 - Exact-head CI is required; no passing count is claimed for these new commits until the workflows complete.
+
+
+
+## 62. Exact-HEAD green cycle and W01–W12 reconciliation — 2026-12-11
+
+### Exact source and CI evidence
+- PR #213 exact HEAD: `7efeb7c934142ea470f16e25838786e973778893`.
+- All six workflows for this exact pull-request HEAD completed with conclusion `success`: NORYX7 tests, NORYX7 Core Verification, NORYX7 Foundation Verification, JARVIS Polyglot Verification, Source Secrecy and Runner Smoke.
+- NORYX7 tests: **1,554 passed and 34 subtests passed**.
+- Core Verification: **1,554 passed and 34 subtests passed**.
+- JARVIS Polyglot: **28 Python tests passed**; Rust and Go jobs succeeded.
+- Foundation: complete Python suite succeeded; NORYX Browser Gradle verification, verification summary and artifact upload all succeeded.
+- These results apply only to the exact HEAD above. A subsequent commit requires a new exact-HEAD CI cycle.
+
+### Superseding corrections and current cross-workstream gates
+- W01 — The earlier section 60 statement that HTTP challenge/proof integration was absent is superseded. The live gateway now has an opt-in/configurable Ed25519 challenge/proof path, principal-bound session creation and runtime principal binding. This does not mean every browser session is authenticated by default. Durable external enrollment governance, distributed revocation and universally enforced per-request proof remain open.
+- W02 — Canonical HYPERSYNTH/worker coordination remains sequential. Worker-envelope enforcement and strict principal/agent/qualification/context/UIF/capability/Recovery/action-digest checks remain profile-gated. No parallel scheduler is enabled.
+- W03 — StateJournal and encrypted memory retain separate commit domains. Post-commit repair is idempotent, but there is no cross-database ACID transaction or universal external memory coordinator.
+- W04 — Recovery fencing and admission remain fail-closed where durable cross-process leases are unavailable. No distributed lease, cancellation/drain or scheduler integration is claimed.
+- W05 — Provider contract class/version is pinned across resilient attempts; stable JARVIS execution/step identity is recomputed at the ToolExecutor ledger boundary, so per-dispatch nonces cannot create a fresh operation. Legacy unknown effect classes remain compatibility-only; strict mode rejects them. Provider-side idempotency, signed receipts and universal status reconciliation remain open.
+- W06 — Task and assessment digests are bound to verifier verdicts. This establishes evidence binding, not an independently operated semantic proof authority for every output.
+- W07 — FINCH calibration and holdout separation exist; independently governed real-world holdout provenance and drift authority remain open.
+- W08 — Application-level egress policies and leases exist; OS/firewall, DNS/IP/socket enforcement and physical radio control remain unproven.
+- W09 — Local key lifecycle and encrypted storage exist; external KMS/HSM custody, independent revocation and disaster recovery remain open.
+- W10 — Versioned qualification and skill checks exist; independent signed reviewer authority and federation-wide qualification governance remain open.
+- W11 — Fixed-membership quorum commitments and durable signed-vote journaling exist; distributed consensus, safe membership reconfiguration and replicated recovery remain open.
+- W12 — Durable provider operation records and reconciliation boundaries exist; signed external receipts, settlement and independently auditable double-entry financial finality remain open.
+
+### Integration decision
+- Preserve the current canonical serial execution and fail-closed Recovery/identity/effect boundaries.
+- Continue W01/W05/W12 integration through the authenticated principal, worker envelope and provider ledger boundaries; do not treat optional wiring as universal enforcement.
+- Continue W03/W04/W09 together around crash recovery, key custody and state publication boundaries; do not claim atomicity across independent stores.
+- Continue W06/W07/W10 together around evidence provenance, independent qualification and holdout governance.
+- Continue W08/W11 around enforceable network boundaries and membership-safe federation; local policy and vote journaling are not substitutes for OS enforcement or distributed consensus.
+- PR #213 remains open, draft and unmerged. `main` and `architecture-freeze-2026-09-06` remain untouched. No production-readiness, impenetrable-security, distributed-execution or financial-finality claim is made.
