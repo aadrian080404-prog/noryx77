@@ -306,7 +306,7 @@ def test_gateway_failover_rejects_provider_with_mismatched_effect_contract(tmp_p
     )
     gateway.register(
         Provider(
-            "secondary", frozenset({"payment}),
+            "secondary", frozenset({"payment"}),
             lambda payload: calls.append(payload) or {"charged": True},
             effect_class="unknown", contract_version="2026-12",
         )
