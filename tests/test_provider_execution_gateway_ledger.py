@@ -285,3 +285,43 @@ def test_gateway_rejects_malformed_provider_effect_contract():
         from core.provider_router import ProviderRouter
         router = ProviderRouter()
         router.register(Provider("bad", frozenset({"write"}), lambda p: p, effect_class="maybe"))
+
+
+
+def test_gateway_failover_rejects_provider_with_mismatched_effect_contract(tmp_path):
+    from core.provider_resilience import ProviderExecutionFailure
+
+    ledger = ProviderOperationLedger(str(tmp_path / "gateway-contract-mismatch.sqlite"))
+    calls = []
+
+    def primary(_payload):
+        raise ProviderExecutionFailure("rejected before dispatch", effect_status="not_applied")
+
+    gateway = ProviderExecutionGateway(operation_ledger=ledger)
+    gateway.register(
+        Provider(
+            "primary", frozenset({"payment"}), primary,
+            effect_class="non_idempotent", contract_version="2026-12",
+        )
+    )
+    gateway.register(
+        Provider(
+            "secondary", frozenset({"payment}),
+            lambda payload: calls.append(payload) or {"charged": True},
+            effect_class="unknown", contract_version="2026-12",
+        )
+    )
+
+    with pytest.raises(RuntimeError, match="provider_failover_contract_mismatch"):
+        gateway.execute(
+            "payment", {"amount": 10}, principal_id="principal",
+            logical_target="merchant:1", authorize_capability="payment_execute",
+            authorize=lambda *_: True, operation_id="contract-mismatch-1",
+        )
+
+    record = ledger.get("contract-mismatch-1")
+    assert record.status == "not_applied"
+    assert record.provider == "primary"
+    assert record.attempt_count == 1
+    assert calls == []
+    ledger.close()
