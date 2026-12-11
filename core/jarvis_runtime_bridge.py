@@ -1,12 +1,11 @@
 from __future__ import annotations
 
-import hashlib
 from typing import Any
 
 from core.contracts import ActionSpec, VerificationResult
 from core.actions import AuthorizationAuthority, AuthorizationGrant
 from core.identity import AgentIdentity
-from core.tools import ToolExecutor
+from core.tools import ToolExecutor, jarvis_provider_operation_id
 from core.verification import VerificationEngine
 from jarvis.core.contracts import ActionResult, Plan, PlanStep, Request
 from noryx7_runtime.contracts import Intent, PlanStep as RuntimePlanStep
@@ -71,21 +70,7 @@ class JarvisRuntimeBridge:
     @staticmethod
     def _provider_operation_id(execution_id: str, step_id: str) -> str:
         """Stable identity for one provider effect within one admitted request."""
-        if type(execution_id) is not str or type(step_id) is not str:
-            raise TypeError("provider_operation_identity_strings_required")
-        try:
-            execution_bytes = execution_id.encode("utf-8", errors="strict")
-            step_bytes = step_id.encode("utf-8", errors="strict")
-        except UnicodeEncodeError:
-            raise ValueError("provider_operation_identity_invalid_unicode") from None
-        material = (
-            b"noryx7/jarvis-provider-operation/v2\x00"
-            + len(execution_bytes).to_bytes(8, "big")
-            + execution_bytes
-            + len(step_bytes).to_bytes(8, "big")
-            + step_bytes
-        )
-        return hashlib.sha256(material).hexdigest()
+        return jarvis_provider_operation_id(execution_id, step_id)
 
     @staticmethod
     def _runtime_step(step: PlanStep) -> RuntimePlanStep:
