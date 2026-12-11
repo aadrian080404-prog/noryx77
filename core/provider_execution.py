@@ -112,6 +112,8 @@ class ProviderExecutionGateway:
                 ),
                 operation_id=operation_id,
                 authorize_capability=authorize_capability,
+                expected_effect_class=effect_class,
+                expected_contract_version=provider.contract_version,
             )
             return ProviderExecutionResult(
                 provider=result.provider, capability=capability,
@@ -131,6 +133,8 @@ class ProviderExecutionGateway:
                 ),
                 operation_id=operation_id,
                 authorize_capability=authorize_capability,
+                expected_effect_class=effect_class,
+                expected_contract_version=provider.contract_version,
             )
             return ProviderExecutionResult(
                 provider=result.provider, capability=capability,
