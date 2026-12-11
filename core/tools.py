@@ -185,7 +185,13 @@ class ToolExecutor:
                 return None, VerificationResult(
                     False, "tool_policy", "provider_route_unavailable",
                 )
-            if provider_contract.effect_class != metadata.effect_class:
+            if (
+                provider_contract.effect_class != metadata.effect_class
+                and (
+                    provider_contract.effect_class != "unknown"
+                    or self.require_explicit_effect_class
+                )
+            ):
                 return None, VerificationResult(
                     False, "tool_policy", "provider_effect_class_mismatch",
                 )
