@@ -170,7 +170,7 @@ def test_reconciled_not_applied_operation_can_resume_with_same_stable_id(tmp_pat
         ("logical_target", "", "provider_logical_target_required"),
         ("authorize_capability", "", "provider_authorize_capability_required"),
         ("operation_id", 7, "invalid_provider_operation_id"),
-        ("operation_id", "\\ud800", "invalid_provider_operation_id"),
+        ("operation_id", "\ud800", "invalid_provider_operation_id"),
         ("operation_id", "x" * 129, "invalid_provider_operation_id"),
     ],
 )
