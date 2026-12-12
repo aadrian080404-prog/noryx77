@@ -180,11 +180,15 @@ def test_authenticated_gateway_protected_runtime_never_commits_uncommitted_outpu
             },
             method="POST",
         )
-        with pytest.raises(HTTPError) as rejected:
-            urlopen(execute_request)
-        assert rejected.value.code == 403
-        rejection = json.loads(rejected.value.read().decode("utf-8"))
-        assert rejection["reason"] == "output_present"
+        with urlopen(execute_request) as response:
+            execution = json.loads(response.read().decode("utf-8"))
+        assert execution["status"] == "completed_uncommitted"
+        assert execution["commit_state"] == "not_committed"
+        assert execution["verification"] == {
+            "stage": "runtime_result",
+            "valid": True,
+            "reason": "output_present",
+        }
 
         principal = captured["user_principal"]
         assert principal.principal_id == "user:integration"
