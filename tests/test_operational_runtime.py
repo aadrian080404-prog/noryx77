@@ -203,3 +203,36 @@ def test_operational_runtime_exposes_explicit_protected_worker_profile(tmp_path)
     assert runtime.runtime_principal_registry.is_trusted(runtime.runtime_principal_identity)
     runtime.close()
     qualifications.close()
+
+
+
+def test_gateway_executes_canonical_operational_runtime_without_falsifying_commit(tmp_path):
+    from gateway.runtime_adapter import RuntimeAdapter
+    from gateway.server import NoryxGateway
+
+    fabric = ModelFabric([FakeOperationalModel()], runtime_id="gateway-operational-e2e")
+    runtime = OperationalNORYXRuntime(model_fabric=fabric)
+    gateway = NoryxGateway(
+        runtime_adapter=RuntimeAdapter(runtime),
+        bootstrap_token="test-bootstrap-token",
+        signing_secret="test-session-signing-secret",
+    )
+    try:
+        session = gateway.create_session(
+            bootstrap_token="test-bootstrap-token",
+            client_id="web-integration-test",
+        )
+        result = gateway.execute(
+            session_token=session["session_token"],
+            text="Produce a bounded response through the canonical operational runtime.",
+            execution_id="gateway-operational-e2e-execution",
+        )
+        assert result["status"] == "completed_uncommitted"
+        assert result["commit_state"] == "not_committed"
+        assert result["execution_id"] == "gateway-operational-e2e-execution"
+        assert result["verification"]["stage"] == "runtime_result"
+        assert result["verification"]["valid"] is True
+        assert runtime.state.list_commits() == ()
+        assert len(runtime.memory) == 0
+    finally:
+        runtime.close()
