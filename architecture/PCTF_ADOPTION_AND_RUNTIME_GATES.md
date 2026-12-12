@@ -137,3 +137,13 @@ Stop rollout on any silent downgrade, ambiguous external effect, missing receipt
 
 This audit does not establish global deployment, billions of users, distributed consensus, OS-level network control, physical radio isolation, invulnerability, zero traces, independent semantic truth, financial settlement finality or production readiness. Each requires its own implementation, threat model, authority model and reproducible evidence.
 
+
+## 9. Machine-readable protocol artifacts
+
+The PCTF v1 contract now has a machine-readable structural schema and example fixtures:
+
+- `architecture/schemas/pctf-transition-v1.schema.json` — Draft 2020-12 structural schema for Intent and Receipt envelopes. It rejects unknown fields and constrains status-specific receipt fields. Schema acceptance does not verify signatures, authority freshness, canonical digests or causal correctness.
+- `architecture/schemas/pctf-transition-v1-vectors.json` — positive structural examples and negative semantic cases for parser, schema and runtime conformance.
+- `architecture/PCTF_V1_SEMANTIC_CONFORMANCE.md` — required parsing, canonicalization, cryptographic, authority, causal, effect and commit validation layers, plus legal transitions and cross-language test gates.
+
+These artifacts define a protocol target only. They are not yet imported by the Python runtime, do not produce receipts during execution, and have not yet been validated by a JSON Schema engine or cross-language golden-byte test suite.
