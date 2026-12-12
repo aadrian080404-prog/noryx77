@@ -81,7 +81,7 @@ class RuntimeAdapter:
         if type(result) is not dict:
             raise RuntimeError("runtime_result_malformed")
         status = result.get("status")
-        if type(status) is not str or status != "completed":
+        if type(status) is not str or status not in {"completed", "completed_uncommitted"}:
             reason = result.get("reason")
             verification = result.get("verification")
             if type(verification) is VerificationResult and VerificationResult.is_well_formed(verification):
@@ -89,6 +89,11 @@ class RuntimeAdapter:
             if type(reason) is not str or not reason:
                 reason = "runtime_rejected"
             raise PermissionError(reason)
+        if status == "completed_uncommitted" and (
+            result.get("state_commit") is not None
+            or result.get("memory_persisted") is not False
+        ):
+            raise PermissionError("runtime_uncommitted_state_claim_mismatch")
 
         if type(result.get("task_id")) is not str or result["task_id"] != task.task_id:
             raise PermissionError("runtime_task_identity_mismatch")
@@ -108,10 +113,14 @@ class RuntimeAdapter:
             raise PermissionError("runtime_result_unverified")
 
         return {
-            "status": "completed",
+            "status": status,
             "task_id": result.get("task_id"),
             "execution_id": result.get("execution_id"),
             "result": answer,
+            "commit_state": (
+                "not_committed" if status == "completed_uncommitted"
+                else ("committed" if result.get("state_commit") is not None else "not_reported")
+            ),
             "verification": {
                 "stage": verification.stage,
                 "valid": verification.valid,
