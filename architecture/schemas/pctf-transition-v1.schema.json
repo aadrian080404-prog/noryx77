@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://noryx7.org/schemas/pctf-transition-v1.schema.json",
+  "$id": "urn:noryx7:pctf:transition:v1",
   "title": "NORYX7 Proof-Carrying Transition Fabric v1",
   "description": "Machine-readable envelope for a proposed transition intent or a transition receipt. Schema validity is structural only; it does not confer authority or prove signatures, effects, verification, or commit.",
   "oneOf": [
@@ -281,7 +281,9 @@
         "observation",
         "verification",
         "commit",
-        "issued_at"
+        "issued_at",
+        "signer",
+        "signature"
       ],
       "properties": {
         "protocol": {
@@ -441,6 +443,53 @@
             ]
           },
           "then": {
+            "required": [
+              "verification",
+              "commit"
+            ],
+            "properties": {
+              "verification": {
+                "properties": {
+                  "verdict": {
+                    "const": "accepted"
+                  }
+                }
+              },
+              "commit": {
+                "required": [
+                  "state",
+                  "journal_id",
+                  "sequence",
+                  "commit_digest"
+                ],
+                "properties": {
+                  "state": {
+                    "const": "committed"
+                  },
+                  "sequence": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "commit_digest": {
+                    "$ref": "#/$defs/digest"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "verified"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
             "properties": {
               "verification": {
                 "properties": {
@@ -452,14 +501,10 @@
               "commit": {
                 "properties": {
                   "state": {
-                    "const": "committed"
-                  },
-                  "sequence": {
-                    "type": "integer",
-                    "minimum": 1
-                  },
-                  "commit_digest": {
-                    "$ref": "#/$defs/digest"
+                    "enum": [
+                      "not_committed",
+                      "unknown"
+                    ]
                   }
                 }
               }
@@ -493,6 +538,33 @@
                       "not_committed",
                       "unknown"
                     ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "denied",
+                  "expired",
+                  "cancelled"
+                ]
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "properties": {
+              "commit": {
+                "properties": {
+                  "state": {
+                    "const": "not_committed"
                   }
                 }
               }
