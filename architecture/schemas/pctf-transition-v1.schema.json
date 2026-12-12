@@ -1,0 +1,505 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://noryx7.org/schemas/pctf-transition-v1.schema.json",
+  "title": "NORYX7 Proof-Carrying Transition Fabric v1",
+  "description": "Machine-readable envelope for a proposed transition intent or a transition receipt. Schema validity is structural only; it does not confer authority or prove signatures, effects, verification, or commit.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/intent"
+    },
+    {
+      "$ref": "#/$defs/receipt"
+    }
+  ],
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^[^\\u0000-\\u001f]+$"
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "timestamp": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "authorityRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "authority_id",
+        "revision",
+        "evidence_digest"
+      ],
+      "properties": {
+        "authority_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "revision": {
+          "$ref": "#/$defs/revision"
+        },
+        "evidence_digest": {
+          "$ref": "#/$defs/digest"
+        },
+        "key_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "key_version": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "intent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "kind",
+        "transition_id",
+        "idempotency_key",
+        "principal",
+        "task",
+        "action",
+        "policy",
+        "recovery",
+        "data",
+        "expected",
+        "created_at",
+        "expires_at"
+      ],
+      "properties": {
+        "protocol": {
+          "const": "noryx7.pctf.v1"
+        },
+        "kind": {
+          "const": "intent"
+        },
+        "transition_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "idempotency_key": {
+          "$ref": "#/$defs/identifier"
+        },
+        "principal": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "principal_id",
+            "proof_ref",
+            "proof_digest"
+          ],
+          "properties": {
+            "principal_id": {
+              "$ref": "#/$defs/identifier"
+            },
+            "proof_ref": {
+              "$ref": "#/$defs/identifier"
+            },
+            "proof_digest": {
+              "$ref": "#/$defs/digest"
+            },
+            "key_id": {
+              "$ref": "#/$defs/identifier"
+            },
+            "key_version": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "task": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "task_id",
+            "execution_id",
+            "step_id"
+          ],
+          "properties": {
+            "task_id": {
+              "$ref": "#/$defs/identifier"
+            },
+            "execution_id": {
+              "$ref": "#/$defs/identifier"
+            },
+            "step_id": {
+              "$ref": "#/$defs/identifier"
+            },
+            "worker_id": {
+              "$ref": "#/$defs/identifier"
+            },
+            "worker_envelope_digest": {
+              "$ref": "#/$defs/digest"
+            }
+          }
+        },
+        "action": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "capability_id",
+            "capability_version",
+            "effect_class",
+            "parameters_digest"
+          ],
+          "properties": {
+            "capability_id": {
+              "$ref": "#/$defs/identifier"
+            },
+            "capability_version": {
+              "$ref": "#/$defs/identifier"
+            },
+            "effect_class": {
+              "enum": [
+                "pure",
+                "idempotent",
+                "non_idempotent",
+                "unknown"
+              ]
+            },
+            "parameters_digest": {
+              "$ref": "#/$defs/digest"
+            },
+            "provider_operation_id": {
+              "$ref": "#/$defs/identifier"
+            }
+          }
+        },
+        "policy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "policy_id",
+            "revision",
+            "decision_ref",
+            "decision_digest"
+          ],
+          "properties": {
+            "policy_id": {
+              "$ref": "#/$defs/identifier"
+            },
+            "revision": {
+              "$ref": "#/$defs/revision"
+            },
+            "decision_ref": {
+              "$ref": "#/$defs/identifier"
+            },
+            "decision_digest": {
+              "$ref": "#/$defs/digest"
+            }
+          }
+        },
+        "recovery": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "controller_id",
+            "epoch"
+          ],
+          "properties": {
+            "controller_id": {
+              "$ref": "#/$defs/identifier"
+            },
+            "epoch": {
+              "$ref": "#/$defs/revision"
+            },
+            "fencing_token": {
+              "$ref": "#/$defs/identifier"
+            }
+          }
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "classification",
+            "residency",
+            "retention_class"
+          ],
+          "properties": {
+            "classification": {
+              "enum": [
+                "public",
+                "internal",
+                "confidential",
+                "restricted"
+              ]
+            },
+            "residency": {
+              "$ref": "#/$defs/identifier"
+            },
+            "retention_class": {
+              "$ref": "#/$defs/identifier"
+            },
+            "payload_ref": {
+              "$ref": "#/$defs/identifier"
+            }
+          }
+        },
+        "expected": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "pre_state_digest",
+            "postcondition_ref"
+          ],
+          "properties": {
+            "pre_state_digest": {
+              "$ref": "#/$defs/digest"
+            },
+            "postcondition_ref": {
+              "$ref": "#/$defs/identifier"
+            }
+          }
+        },
+        "created_at": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "expires_at": {
+          "$ref": "#/$defs/timestamp"
+        }
+      }
+    },
+    "receipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "kind",
+        "transition_id",
+        "intent_digest",
+        "status",
+        "authorities",
+        "observation",
+        "verification",
+        "commit",
+        "issued_at"
+      ],
+      "properties": {
+        "protocol": {
+          "const": "noryx7.pctf.v1"
+        },
+        "kind": {
+          "const": "receipt"
+        },
+        "transition_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "intent_digest": {
+          "$ref": "#/$defs/digest"
+        },
+        "status": {
+          "enum": [
+            "denied",
+            "expired",
+            "cancelled",
+            "dispatched",
+            "observed",
+            "verified",
+            "committed",
+            "indeterminate",
+            "conflict",
+            "quarantined",
+            "compensation_required"
+          ]
+        },
+        "authorities": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/authorityRef"
+          },
+          "maxItems": 64
+        },
+        "observation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "outcome",
+            "evidence_digest"
+          ],
+          "properties": {
+            "outcome": {
+              "enum": [
+                "not_dispatched",
+                "applied",
+                "not_applied",
+                "unknown"
+              ]
+            },
+            "evidence_digest": {
+              "$ref": "#/$defs/digest"
+            },
+            "provider_receipt_ref": {
+              "$ref": "#/$defs/identifier"
+            },
+            "provider_receipt_digest": {
+              "$ref": "#/$defs/digest"
+            }
+          }
+        },
+        "verification": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "verdict",
+            "verifier_id",
+            "verifier_version",
+            "evidence_digest",
+            "policy_revision"
+          ],
+          "properties": {
+            "verdict": {
+              "enum": [
+                "not_run",
+                "accepted",
+                "rejected",
+                "inconclusive"
+              ]
+            },
+            "verifier_id": {
+              "$ref": "#/$defs/identifier"
+            },
+            "verifier_version": {
+              "$ref": "#/$defs/identifier"
+            },
+            "evidence_digest": {
+              "$ref": "#/$defs/digest"
+            },
+            "policy_revision": {
+              "$ref": "#/$defs/revision"
+            },
+            "attestation_ref": {
+              "$ref": "#/$defs/identifier"
+            }
+          }
+        },
+        "commit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "journal_id"
+          ],
+          "properties": {
+            "state": {
+              "enum": [
+                "not_committed",
+                "committed",
+                "unknown"
+              ]
+            },
+            "journal_id": {
+              "$ref": "#/$defs/identifier"
+            },
+            "sequence": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "commit_digest": {
+              "$ref": "#/$defs/digest"
+            },
+            "memory_projection": {
+              "enum": [
+                "not_applicable",
+                "pending",
+                "projected",
+                "failed"
+              ]
+            }
+          }
+        },
+        "issued_at": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "signer": {
+          "$ref": "#/$defs/authorityRef"
+        },
+        "signature": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "committed"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "properties": {
+              "verification": {
+                "properties": {
+                  "verdict": {
+                    "const": "accepted"
+                  }
+                }
+              },
+              "commit": {
+                "properties": {
+                  "state": {
+                    "const": "committed"
+                  },
+                  "sequence": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "commit_digest": {
+                    "$ref": "#/$defs/digest"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "indeterminate"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "properties": {
+              "observation": {
+                "properties": {
+                  "outcome": {
+                    "const": "unknown"
+                  }
+                }
+              },
+              "commit": {
+                "properties": {
+                  "state": {
+                    "enum": [
+                      "not_committed",
+                      "unknown"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}
