@@ -154,3 +154,40 @@ def test_browser_adapter_rejects_user_principal_client_label_substitution():
             user_principal=principal,
         )
     assert runtime.last_task is None
+
+
+
+def test_browser_adapter_preserves_completed_uncommitted_without_claiming_commit():
+    runtime = FakeRuntime(
+        lambda result: {
+            **result,
+            "status": "completed_uncommitted",
+            "state_commit": None,
+            "memory_persisted": False,
+        }
+    )
+    result = RuntimeAdapter(runtime).execute(
+        client_id="client-uncommitted",
+        text="produce a bounded draft",
+        execution_id="exec-uncommitted",
+    )
+    assert result["status"] == "completed_uncommitted"
+    assert result["commit_state"] == "not_committed"
+    assert result["verification"]["valid"] is True
+
+
+def test_browser_adapter_rejects_misreported_uncommitted_commit_state():
+    runtime = FakeRuntime(
+        lambda result: {
+            **result,
+            "status": "completed_uncommitted",
+            "state_commit": {"forged": True},
+            "memory_persisted": False,
+        }
+    )
+    with pytest.raises(PermissionError, match="runtime_uncommitted_state_claim_mismatch"):
+        RuntimeAdapter(runtime).execute(
+            client_id="client-uncommitted",
+            text="produce a bounded draft",
+            execution_id="exec-uncommitted-invalid",
+        )
