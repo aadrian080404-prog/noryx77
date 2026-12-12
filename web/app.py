@@ -147,13 +147,15 @@ def chat(request: ChatRequest, http_request: Request):
             text=message,
             execution_id=execution_id,
         )
-        if type(result) is not dict or result.get("status") != "completed":
+        if type(result) is not dict or result.get("status") not in {"completed", "completed_uncommitted"}:
             raise HTTPException(status_code=502, detail="noryx7_execution_rejected")
         response = result.get("result")
         if type(response) is not str or not response.strip():
             raise HTTPException(status_code=502, detail="noryx7_response_invalid")
         return {
             "response": response,
+            "status": result.get("status"),
+            "commit_state": result.get("commit_state", "not_reported"),
             "task_id": result.get("task_id"),
             "execution_id": result.get("execution_id"),
             "verification": result.get("verification"),
