@@ -51,7 +51,7 @@ form.addEventListener('submit',async e=>{
  try{
   const r=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+sessionToken},body:JSON.stringify({message})});
   let data={};try{data=await r.json()}catch{}if(!r.ok)throw new Error(data.detail||`HTTP ${r.status}`);
-  add(data.response,'assistant',data.execution_id?`execution: ${data.execution_id}`:'');
+  add(data.response,'assistant',`stato: ${data.status||'unknown'} · commit: ${data.commit_state||'not_reported'}${data.execution_id?' · execution: '+data.execution_id:''}`);
  }catch(err){error.textContent='Errore: '+err.message;error.hidden=false;}finally{send.disabled=!sessionToken;send.textContent='Invia';input.focus();}
 });
 input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();form.requestSubmit();}});
