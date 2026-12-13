@@ -222,6 +222,15 @@ class DurableOfflineSyncQueue:
                 if row[0] != self.COMMITTED:
                     raise OfflineConflictError("offline_commit_state_conflict")
 
+    def prepared_execution_ids(self) -> tuple[str, ...]:
+        with self._lock:
+            self._ensure_open()
+            rows = self._db.execute(
+                "SELECT execution_id FROM offline_outbox WHERE status=? ORDER BY sequence",
+                (self.PREPARED,),
+            ).fetchall()
+            return tuple(row[0] for row in rows)
+
     def reconcile(self, *, committed: set[str], not_committed: set[str]) -> dict[str, int]:
         """Resolve PREPARED rows only from an authoritative journal lookup."""
         if type(committed) is not set or type(not_committed) is not set or committed & not_committed:
