@@ -174,3 +174,21 @@ def test_duplicate_execution_identity_cannot_change_payload_or_principal():
     altered = replace(execution, principal_id="principal-2")
     with pytest.raises(OfflineConflictError, match="identity_conflict"):
         runtime.queue.enqueue(altered, payload)
+
+
+
+def test_commit_exception_keeps_prepared_record_out_of_sync_until_reconciliation():
+    runtime = make_runtime()
+    runtime.install_snapshot(make_snapshot())
+    with pytest.raises(RuntimeError, match="commit_uncertain"):
+        runtime.execute(
+            execution=make_execution(), payload=b"approved", result=True,
+            commit=lambda *_: (_ for _ in ()).throw(RuntimeError("commit_uncertain")),
+        )
+    assert len(runtime.queue) == 1
+    assert runtime.queue.snapshot() == ()
+    assert runtime.queue.prepared_execution_ids() == ("exec-1",)
+    assert runtime.queue.reconcile(committed=set(), not_committed={"exec-1"}) == {
+        "promoted": 0, "discarded": 1,
+    }
+    assert len(runtime.queue) == 0
