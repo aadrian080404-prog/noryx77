@@ -29,6 +29,9 @@ def _runtime(queue_path: str | None = None) -> NORYXRuntime:
         state_journal_cipher=cipher if queue_path else None,
         state_journal_key_id="offline-1" if queue_path else None,
         state_journal_require_encryption=bool(queue_path),
+        memory_store_path=(queue_path + ".memory.sqlite3") if queue_path else None,
+        memory_store_cipher=cipher if queue_path else None,
+        memory_store_key_id="offline-1" if queue_path else None,
     )
     runtime.configure_offline(
         cipher=cipher,
@@ -182,4 +185,41 @@ def test_runtime_recovers_commit_between_state_journal_and_outbox_marker(tmp_pat
     recovered = reopened.reconcile_offline_queue()
     assert recovered == {"promoted": 1, "discarded": 0}
     assert [item.execution.execution_id for item in reopened.offline.queue.snapshot()] == ["exec-1"]
+    reopened.close()
+
+
+
+def test_runtime_repairs_memory_projection_from_encrypted_state_journal(tmp_path):
+    queue_path = str(tmp_path / "memory-repair-outbox.sqlite3")
+    runtime = _runtime(queue_path)
+    runtime.install_offline_snapshot(_snapshot("exec-1"))
+
+    def fail_memory_projection(_items):
+        raise OSError("memory_projection_unavailable")
+
+    runtime.memory.put_many = fail_memory_projection
+    task = TaskSpec("task-1", "local-analysis", "analyze", {"x": 1}, execution_id="exec-1")
+    result = runtime.run_offline(
+        task, capability="compute_local",
+        local_executor=lambda task: "journal-authoritative-result",
+    )
+    assert result["status"] == "completed"
+    assert result["memory_persisted"] is False
+    assert runtime.state.get("exec-1") is not None
+    runtime.close()
+
+    reopened = _runtime(queue_path)
+    assert len(reopened.memory) == 0
+    repaired = reopened.reconcile_committed_memory()
+    assert repaired == {
+        "commits_checked": 1,
+        "commits_complete": 0,
+        "records_repaired": 2,
+    }
+    assert len(reopened.memory) == 2
+    assert reopened.reconcile_committed_memory() == {
+        "commits_checked": 1,
+        "commits_complete": 1,
+        "records_repaired": 0,
+    }
     reopened.close()
