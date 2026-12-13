@@ -128,7 +128,7 @@ class NoryxGatewayClient internal constructor(
 
     internal data class Response(val code: Int, val body: String)
 
-    private class HttpUrlConnectionTransport(
+    internal class HttpUrlConnectionTransport(
         private val baseUrl: String,
         private val connectTimeoutMs: Int,
         private val readTimeoutMs: Int,
