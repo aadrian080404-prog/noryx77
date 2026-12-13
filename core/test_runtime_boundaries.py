@@ -15,6 +15,31 @@ class RuntimeBoundaryTests(unittest.TestCase):
     def setUp(self):
         self.runtime = NORYXRuntime()
 
+    def test_core_protected_profile_cannot_bypass_durable_configuration_gate(self):
+        import tempfile
+        from pathlib import Path
+        from .skill_qualification import SkillQualificationRegistry
+
+        with self.assertRaisesRegex(
+            ValueError, "qualification_registry_required_for_protected_profile",
+        ):
+            NORYXRuntime(require_worker_envelope=True)
+
+        with tempfile.TemporaryDirectory() as directory:
+            qualifications = SkillQualificationRegistry(
+                sqlite_path=str(Path(directory) / "qualifications.sqlite"),
+            )
+            try:
+                with self.assertRaisesRegex(
+                    ValueError, "persistent_encrypted_memory_required_for_protected_profile",
+                ):
+                    NORYXRuntime(
+                        qualification_registry=qualifications,
+                        require_worker_envelope=True,
+                    )
+            finally:
+                qualifications.close()
+
     def test_normal_task_completes(self):
         task = TaskSpec("t1", "compute", "test objective", "input")
         result = self.runtime.run(task)
