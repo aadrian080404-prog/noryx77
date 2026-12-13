@@ -255,3 +255,25 @@ class EncryptedMemoryStoreTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_protected_memory_profile_requires_durable_backend_and_default_key_id(tmp_path):
+    cipher = AuthenticatedCipher(InMemoryKeyProvider({"memory-key": b"m" * 32}))
+    with unittest.TestCase().assertRaisesRegex(
+        ValueError, "persistent_encrypted_memory_configuration_required",
+    ):
+        EncryptedMemoryStore(cipher, require_persistent=True)
+    with unittest.TestCase().assertRaisesRegex(
+        ValueError, "persistent_encrypted_memory_configuration_required",
+    ):
+        EncryptedMemoryStore(cipher, sqlite_path=str(tmp_path / "memory.sqlite3"), require_persistent=True)
+    store = EncryptedMemoryStore(
+        cipher, sqlite_path=str(tmp_path / "memory.sqlite3"), key_id="memory-key",
+        require_persistent=True,
+    )
+    try:
+        assert store.persistent
+        store.put(MemoryItem("protected-memory", {"committed": True}))
+        assert store.get("protected-memory").content == {"committed": True}
+    finally:
+        store.close()
