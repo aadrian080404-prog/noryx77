@@ -40,6 +40,57 @@ class RuntimeBoundaryTests(unittest.TestCase):
             finally:
                 qualifications.close()
 
+        from .crypto import AuthenticatedCipher, InMemoryKeyProvider
+
+        def protected_config(directory):
+            return {
+                "qualification_registry": SkillQualificationRegistry(
+                    sqlite_path=str(Path(directory) / "qualifications.sqlite"),
+                ),
+                "memory_store_path": str(Path(directory) / "memory.sqlite"),
+                "memory_store_cipher": AuthenticatedCipher(
+                    InMemoryKeyProvider({"memory-key": b"m" * 32}),
+                ),
+                "memory_store_key_id": "memory-key",
+                "require_persistent_memory": True,
+                "state_journal_path": str(Path(directory) / "journal.sqlite"),
+                "state_journal_cipher": AuthenticatedCipher(
+                    InMemoryKeyProvider({"journal-key": b"j" * 32}),
+                ),
+                "state_journal_key_id": "journal-key",
+                "state_journal_require_encryption": True,
+                "independent_verifier": lambda task, assessments: None,
+                "require_worker_envelope": True,
+            }
+
+        with tempfile.TemporaryDirectory() as directory:
+            config = protected_config(directory)
+            registry = config["qualification_registry"]
+            try:
+                without_journal_cipher = dict(config)
+                without_journal_cipher["state_journal_cipher"] = None
+                with self.assertRaisesRegex(
+                    ValueError, "encrypted_durable_state_journal_required_for_protected_profile",
+                ):
+                    NORYXRuntime(**without_journal_cipher)
+
+                without_verifier = dict(config)
+                without_verifier["independent_verifier"] = None
+                with self.assertRaisesRegex(
+                    ValueError, "independent_verifier_required_for_protected_profile",
+                ):
+                    NORYXRuntime(**without_verifier)
+
+                runtime = NORYXRuntime(**config)
+                try:
+                    self.assertTrue(runtime.hypersynth.kernel.require_worker_envelope)
+                    self.assertTrue(runtime.memory.persistent)
+                    self.assertTrue(runtime.state_journal.persistent)
+                finally:
+                    runtime.close()
+            finally:
+                registry.close()
+
     def test_normal_task_completes(self):
         task = TaskSpec("t1", "compute", "test objective", "input")
         result = self.runtime.run(task)
