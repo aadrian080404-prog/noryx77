@@ -1,0 +1,100 @@
+# Android proof-bound pairing integration gate — 2026-12-13
+
+## Scope and exact source snapshot
+
+This audit was performed against PR #213 branch `integration/postit-inventory-2026-12-02`, observed PR head `07d3b6b1a7ad03a6d46cc9c912457457f87ef9a2`.
+
+Inspected:
+- `gateway/server.py`
+- `gateway/auth.py`
+- `gateway/principal_proof.py`
+- `noryx-browser/app/src/main/java/com/noryx/browser/NoryxGatewayClient.kt`
+- `noryx-browser/app/src/main/java/com/noryx/browser/MainActivity.kt`
+- Android Gradle configuration, manifest and gateway resource overlays.
+
+## Positive correction: no Release bootstrap credential
+
+The production resource `noryx-browser/app/src/main/res/values/gateway.xml` now has an empty `noryx_gateway_bootstrap_token`. Its comment explicitly states that Release builds must not embed an authentication secret and that proof-bound pairing is required.
+
+The Debug overlay retains `noryx7-debug-bootstrap` and uses loopback HTTP. This is a debug-only development configuration; it is not an authenticated principal and must never be accepted as a production identity.
+
+This supersedes the earlier source observation that the Release resource contained a fixed bootstrap value. It does not establish whether any previously distributed APK, deployed bootstrap credential, or existing session has been revoked. Deployment configuration and historical artifacts require separate verification.
+
+## Backend proof flow already available
+
+The current gateway exposes:
+1. `POST /v1/session/challenge` with `key_id`, `key_version`, and Base64 `session_body_b64`.
+2. The gateway decodes the exact intended session JSON body, binds its `client_id`, and issues a challenge for `POST /v1/session`.
+3. The response includes `challenge_id`, Base64 `statement_b64`, expiry and body digest.
+4. The client must sign the exact decoded statement using the enrolled Ed25519 private key.
+5. `POST /v1/session` carries the exact same session body and headers `X-NORYX7-Challenge-ID` and `X-NORYX7-Signature`.
+6. The gateway consumes the challenge once, checks the signature and active registered public key, and binds the issued session to the principal, key version, audience, HTTP method, request target and exact request-body digest.
+7. Authenticated execution revalidates the principal key and holds the active-principal lease across protected dispatch.
+
+The challenge is single-use, expires, and its SQLite-backed replay state is transactional when the durable proof authority profile is configured. The gateway refuses to enable this profile without a durable proof authority and protected worker-envelope runtime.
+
+## Android client remains unpaired
+
+The current `NoryxGatewayClient.authenticate()` still:
+- requires a non-empty bootstrap token;
+- sends `bootstrap_token` and `client_id` to `POST /v1/session`;
+- does not request `/v1/session/challenge`;
+- does not create or load a per-install Ed25519 key;
+- does not sign the challenge statement;
+- does not send the two proof headers.
+
+With the Release bootstrap token now empty, the current Android gateway feature cannot establish a session. This is a safe failure compared with embedding a production credential, but it is not a completed Android authentication integration. The current UI does not expose a real paired / unpaired / revoked device state.
+
+## Enrollment is a separate prerequisite
+
+The backend proof authority accepts only pre-enrolled public keys. The audited HTTP surface exposes challenge issuance and proof verification, not an authenticated enrollment ceremony. Therefore Android must not self-assign a principal ID or treat a locally generated key as trusted merely because it exists.
+
+Before production pairing can work, define and implement an explicit authority-controlled enrollment process that binds:
+- user/principal identity;
+- per-install key ID and monotonic key version;
+- public key and authority reference;
+- user consent and device possession;
+- revocation and replacement semantics.
+
+The client may generate a key pair locally, but the server must not trust it until an authorized enrollment authority approves and registers the public key. Private-key storage must use Android Keystore where available, with capability claims limited to what the platform actually attests. The app has minSdk 24; implementation must test the actual supported signing algorithms and avoid claiming hardware-backed storage unless it is positively established.
+
+## Additional challenge endpoint abuse boundary
+
+The inspected challenge endpoint requires a key ID/version that resolves to an active pre-enrolled public key and stores bounded, expiring, single-use challenges. The source path does not show per-source or per-key request throttling at the HTTP handler. This does not prove that the deployed reverse proxy has no rate limiting, but the application boundary should add and test bounded issuance controls so a caller cannot cheaply consume the pending-challenge capacity for a known key. Controls should be durable or deployment-enforced, keyed to a meaningful abuse boundary, and must not weaken single-use semantics.
+
+## Required Android implementation and acceptance gates
+
+1. **Enrollment contract:** authority-approved principal/key registration; no client-selected trust.
+2. **Key lifecycle:** per-install key creation, non-exportable storage where supported, key versioning, backup/restore policy, rotation and revocation behavior.
+3. **Exact request signing:** canonical session JSON bytes are constructed once; the same bytes are Base64-encoded into the challenge request and sent unchanged to session issuance. The exact server-returned statement bytes are signed; no client-side reconstruction of JSON.
+4. **Challenge handling:** validate response shape and expiry, decode strictly, never retry a consumed challenge, and obtain a fresh challenge after any failed attempt.
+5. **Session handling:** persist no private material outside the platform key store; clear bearer sessions on logout, revocation and invalidation; never downgrade to bootstrap.
+6. **UI state:** explicitly distinguish unpaired, pairing pending, paired, expired, revoked and proof-required states. Failure must be visible and fail closed.
+7. **Tests:** valid pairing; unknown key; wrong key version; invalid signature; challenge replay; expired challenge; body mutation; client-ID mismatch; wrong audience/target; key revocation; rotation; malformed Base64/JSON; network retry after challenge consumption; session expiry; no bootstrap fallback.
+8. **Operational checks:** confirm deployed proof-authority configuration and protected runtime profile; verify enrollment authority, durable database backup/restore, revocation propagation, TLS and request throttling. Do not infer deployment state from source code or `/v1/health` alone.
+
+## Cross-workstream impact
+
+- **W01:** principal/key enrollment, proof-bound browser sessions, revocation.
+- **W02/W04:** authenticated principal must remain bound to canonical worker admission and recovery fencing.
+- **W03/W09:** private-key lifecycle and durable trust-anchor storage; external KMS/HSM and disaster recovery remain separate gaps.
+- **W05/W12:** authenticated principal does not prove provider-side effect finality or settlement.
+- **W06:** signature verification proves possession of an enrolled key for the bound request, not semantic correctness of task output.
+- **W08:** HTTPS transport is required; application egress policy does not prove OS-level network enforcement.
+- **W10/W11:** authority governance and federation of enrollment/revocation remain open.
+
+## Verification snapshot at audit time
+
+For the exact observed PR head `07d3b6b1a7ad03a6d46cc9c912457457f87ef9a2`:
+- NORYX7 Tests: success.
+- NORYX7 Core Verification: success.
+- JARVIS Polyglot Verification (Python, Rust, Go): success.
+- Source Secrecy: success.
+- Runner Smoke: success.
+- Foundation Verification: still running its Android browser verification step; no overall Foundation success is claimed in this snapshot.
+
+A successful static secret scan is not proof that a client-side value is secret or that a device has been enrolled. These workflows verify repository-defined checks, not production deployment posture.
+
+## Decision
+
+Do not reintroduce a Release bootstrap token, do not treat `client_id` as a principal, and do not implement a client-side trust bypass. The next safe code wave is the explicit enrollment contract followed by Android Keystore-backed proof signing and end-to-end gateway tests. Until those prerequisites exist, the browser gateway must report itself as unpaired and unavailable rather than silently authenticating under a weaker identity mode.
