@@ -456,6 +456,7 @@ class PrincipalProofAuthority:
         audience: str,
         challenge_ttl_seconds: int = 120,
         max_pending_challenges: int = 10000,
+        max_pending_challenges_per_principal: int = 32,
         sqlite_path: str | None = None,
     ) -> None:
         if type(registry) is not PrincipalKeyRegistry:
@@ -468,8 +469,12 @@ class PrincipalProofAuthority:
             raise ValueError("invalid_challenge_ttl")
         if type(max_pending_challenges) is not int or max_pending_challenges < 1:
             raise ValueError("invalid_challenge_capacity")
+        if (type(max_pending_challenges_per_principal) is not int
+                or max_pending_challenges_per_principal < 1):
+            raise ValueError("invalid_principal_challenge_capacity")
         self._ttl = challenge_ttl_seconds
         self._capacity = max_pending_challenges
+        self._principal_capacity = max_pending_challenges_per_principal
         if sqlite_path is not None:
             _durable_sqlite_path(sqlite_path, "durable_principal_challenge_path")
         self._pending: dict[str, PrincipalChallenge] = {}
@@ -607,6 +612,12 @@ class PrincipalProofAuthority:
                 self._prune(issued_at)
                 if len(self._pending) >= self._capacity:
                     raise PermissionError("principal_challenge_capacity_exceeded")
+                principal_count = sum(
+                    pending.principal_id == record.principal_id
+                    for pending in self._pending.values()
+                )
+                if principal_count >= self._principal_capacity:
+                    raise PermissionError("principal_challenge_principal_capacity_exceeded")
                 self._pending[challenge_id] = challenge
             else:
                 self._db.execute("BEGIN IMMEDIATE")
@@ -619,6 +630,12 @@ class PrincipalProofAuthority:
                     ).fetchone()[0]
                     if count >= self._capacity:
                         raise PermissionError("principal_challenge_capacity_exceeded")
+                    principal_count = self._db.execute(
+                        "SELECT COUNT(*) FROM principal_challenges WHERE principal_id=?",
+                        (record.principal_id,),
+                    ).fetchone()[0]
+                    if principal_count >= self._principal_capacity:
+                        raise PermissionError("principal_challenge_principal_capacity_exceeded")
                     self._db.execute(
                         "INSERT INTO principal_challenges VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                         (challenge.challenge_id, challenge.nonce, challenge.principal_id,
