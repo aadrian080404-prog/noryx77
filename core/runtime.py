@@ -308,6 +308,24 @@ class NORYXRuntime:
         execution_id = getattr(task, "execution_id", None) or str(uuid4())
         principal_id = execution_id
 
+        # The protected worker profile requires task-bound independent semantic
+        # evidence from the UIF. The offline adapter currently supplies only a
+        # local output-presence check, so it must not create a protected commit.
+        if self.require_worker_envelope:
+            reason = "protected_profile_offline_execution_requires_independent_semantic_evidence"
+            self.audit.record(
+                "offline_execution_denied",
+                task_id=task_id,
+                execution_id=execution_id,
+                reason=reason,
+            )
+            return {
+                "status": "rejected",
+                "reason": reason,
+                "task_id": task_id,
+                "execution_id": execution_id,
+            }
+
         if self._offline is None:
             return {
                 "status": "rejected",
