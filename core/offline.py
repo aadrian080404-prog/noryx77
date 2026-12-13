@@ -273,24 +273,29 @@ class OfflineRuntime:
             close_queue()
 
     def reconcile_with_state(self, state_store) -> dict[str, int]:
-        list_commits = getattr(state_store, "list_commits", None)
-        prepared_ids = getattr(self._queue, "prepared_execution_ids", None)
-        reconcile = getattr(self._queue, "reconcile", None)
-        if not callable(list_commits) or not callable(prepared_ids) or not callable(reconcile):
-            raise RuntimeError("offline_state_reconciliation_contract_required")
-        commits = list_commits()
-        if type(commits) not in (tuple, list):
-            raise RuntimeError("offline_state_commit_snapshot_invalid")
-        committed_ids = set()
-        for item in commits:
-            execution_id = getattr(item, "execution_id", None)
-            if type(execution_id) is not str or not execution_id:
-                raise RuntimeError("offline_state_commit_identity_invalid")
-            committed_ids.add(execution_id)
-        prepared = set(prepared_ids())
-        committed = prepared & committed_ids
-        not_committed = prepared - committed_ids
-        return reconcile(committed=committed, not_committed=not_committed)
+        # Serialize reconciliation against admission. Otherwise a live operation
+        # could be mistaken for an abandoned PREPARED record before its commit.
+        with self._lock:
+            if self._state == OfflineState.EXECUTING:
+                raise RuntimeError("offline_reconciliation_during_execution")
+            list_commits = getattr(state_store, "list_commits", None)
+            prepared_ids = getattr(self._queue, "prepared_execution_ids", None)
+            reconcile = getattr(self._queue, "reconcile", None)
+            if not callable(list_commits) or not callable(prepared_ids) or not callable(reconcile):
+                raise RuntimeError("offline_state_reconciliation_contract_required")
+            commits = list_commits()
+            if type(commits) not in (tuple, list):
+                raise RuntimeError("offline_state_commit_snapshot_invalid")
+            committed_ids = set()
+            for item in commits:
+                execution_id = getattr(item, "execution_id", None)
+                if type(execution_id) is not str or not execution_id:
+                    raise RuntimeError("offline_state_commit_identity_invalid")
+                committed_ids.add(execution_id)
+            prepared = set(prepared_ids())
+            committed = prepared & committed_ids
+            not_committed = prepared - committed_ids
+            return reconcile(committed=committed, not_committed=not_committed)
 
     def install_snapshot(self, snapshot: OfflineSnapshot) -> None:
         if not self._authenticated_snapshot(snapshot):
