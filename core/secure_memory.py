@@ -63,6 +63,11 @@ class EncryptedMemoryStore:
             sqlite_path=sqlite_path,
         )
 
+    @property
+    def persistent(self) -> bool:
+        """Whether encrypted memory uses durable ciphertext backing."""
+        return self._store.persistent
+
     @staticmethod
     def _serialize(item: MemoryItem) -> bytes:
         if type(item) is not MemoryItem:
