@@ -18,6 +18,7 @@ class OperationalNORYXRuntime(NORYXRuntime):
         state_journal_key_id=None, state_journal_require_encryption: bool = True,
         memory_store_path=None, memory_store_cipher=None, memory_store_key_id=None,
         model_fabric=None, qualification_registry: SkillQualificationRegistry | None = None,
+        provider_executor=None, independent_verifier=None,
         require_worker_envelope: bool = False,
     ):
         if type(require_worker_envelope) is not bool:
@@ -39,6 +40,8 @@ class OperationalNORYXRuntime(NORYXRuntime):
             memory_store_key_id=memory_store_key_id,
             model_fabric=model_fabric,
             qualification_registry=qualification_registry,
+            provider_executor=provider_executor,
+            independent_verifier=independent_verifier,
             require_worker_envelope=require_worker_envelope,
         )
         self.agent_runtime = AgentRuntime(self.router, self.identity_registry)
