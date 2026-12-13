@@ -189,6 +189,12 @@ class NORYXRuntime:
         if isinstance(self.memory, EncryptedMemoryStore):
             self.memory.close()
 
+    def reconcile_offline_queue(self) -> dict[str, int]:
+        """Resolve crash-window outbox records against authoritative state commits."""
+        if self._offline is None:
+            raise RuntimeError("offline_runtime_not_configured")
+        return self._offline.reconcile_with_state(self.state)
+
     def reconcile_committed_memory(self) -> dict[str, int]:
         """Repair post-commit memory gaps from the durable state journal.
 
