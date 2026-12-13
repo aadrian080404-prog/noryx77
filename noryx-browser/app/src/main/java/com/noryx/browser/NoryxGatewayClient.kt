@@ -143,6 +143,8 @@ class NoryxGatewayClient internal constructor(
             val connection = url.openConnection() as HttpURLConnection
             try {
                 connection.requestMethod = method
+                // Never forward bearer-authenticated requests through an untrusted redirect.
+                connection.instanceFollowRedirects = false
                 connection.connectTimeout = connectTimeoutMs
                 connection.readTimeout = readTimeoutMs
                 connection.useCaches = false
