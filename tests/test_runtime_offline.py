@@ -223,3 +223,54 @@ def test_runtime_repairs_memory_projection_from_encrypted_state_journal(tmp_path
         "records_repaired": 0,
     }
     reopened.close()
+
+
+
+def test_protected_profile_rejects_offline_commit_without_independent_semantic_evidence(tmp_path):
+    from core.skill_qualification import SkillQualificationRegistry
+
+    provider = InMemoryKeyProvider({"offline-1": b"K" * 32})
+    cipher = AuthenticatedCipher(provider)
+    qualifications = SkillQualificationRegistry(
+        sqlite_path=str(tmp_path / "protected-qualifications.sqlite3"),
+    )
+    runtime = NORYXRuntime(
+        state_journal_path=str(tmp_path / "protected-state.sqlite3"),
+        state_journal_cipher=cipher,
+        state_journal_key_id="offline-1",
+        state_journal_require_encryption=True,
+        memory_store_path=str(tmp_path / "protected-memory.sqlite3"),
+        memory_store_cipher=cipher,
+        memory_store_key_id="offline-1",
+        require_persistent_memory=True,
+        qualification_registry=qualifications,
+        independent_verifier=lambda task, assessments: None,
+        require_worker_envelope=True,
+    )
+    try:
+        runtime.configure_offline(
+            cipher=cipher,
+            key_id="offline-1",
+            snapshot_authenticator=lambda snapshot: snapshot.snapshot_id == "snap-1",
+            clock=lambda: 100,
+        )
+        runtime.install_offline_snapshot(_snapshot("exec-protected"))
+        task = TaskSpec(
+            "task-protected", "local-analysis", "analyze", {"x": 1},
+            execution_id="exec-protected",
+        )
+        calls = []
+        result = runtime.run_offline(
+            task, capability="compute_local",
+            local_executor=lambda received: calls.append(received) or "local-result",
+        )
+
+        assert result["status"] == "rejected"
+        assert result["reason"] == (
+            "protected_profile_offline_execution_requires_independent_semantic_evidence"
+        )
+        assert calls == []
+        assert len(runtime.state) == 0
+    finally:
+        runtime.close()
+        qualifications.close()
