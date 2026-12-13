@@ -550,3 +550,13 @@ The transactional reconciliation path now has additional regression coverage for
 These tests exercise the local SQLite transaction boundary. They do not prove cross-database atomicity, distributed authorization consistency, external provider finality, or correctness of a remote authority. The legacy non-transactional `authorize_reconciler` compatibility callback must not be treated as equivalent to the transactional authorization path.
 
 Exact verified HEAD: `23718e895082b208ed2b4c4a878232e4feddb8b8`; all six repository workflows passed. Foundation reported 1,597 Python tests passed and Android Gradle `test assembleDebug` completed successfully.
+
+## 25. W02 / W06 — browser gateway response binding and strict verification parsing (2026-12-13)
+
+The Android gateway client now rejects successful-looking responses unless the response carries non-empty string task and execution identifiers, the returned execution identifier matches the caller-supplied execution identifier when one was requested, `verification.valid` is the exact JSON boolean `true`, and the verification stage is a non-empty string.
+
+Regression tests cover an execution-identity mismatch, a string-valued `"true"` verification field, missing task identity, and a missing verification stage. This strengthens response-contract handling at the browser boundary; it does not independently establish semantic correctness, verifier provenance, or cryptographic authenticity of the gateway response.
+
+Exact implementation commits: `81d3e039dbf6381473a5e66ae04bad65419b352b` and `d8ba5a460fb73b2e16b0c77706563376dff52331`.
+
+Validation on `d8ba5a460fb73b2e16b0c77706563376dff52331`: NORYX7 Tests, Core Verification, JARVIS Polyglot Verification, Source Secrecy, and Runner Smoke succeeded. Python suite: 1,602 passed and 34 subtests passed. Foundation Verification was queued/pending at the latest check; therefore Android Gradle verification for this exact HEAD remains unconfirmed. The earlier Foundation run on `37d7472` failed while resolving Gradle dependencies because Maven Central returned HTTP 429; that failure did not report a Kotlin compile or test assertion failure.
