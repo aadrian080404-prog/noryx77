@@ -55,6 +55,8 @@ class NORYXRuntime:
         require_worker_envelope: bool = False,
     ):
         self.limits = limits or RuntimeLimits()
+        if type(require_worker_envelope) is not bool:
+            raise ValueError("invalid_worker_envelope_policy")
         if type(require_persistent_memory) is not bool:
             raise ValueError("invalid_persistent_memory_policy")
         if require_persistent_memory and (
@@ -69,6 +71,21 @@ class NORYXRuntime:
             raise ValueError("invalid_state_journal_encryption_policy")
         if qualification_registry is not None and not isinstance(qualification_registry, SkillQualificationRegistry):
             raise TypeError("invalid_skill_qualification_registry")
+        if require_worker_envelope:
+            if qualification_registry is None:
+                raise ValueError("qualification_registry_required_for_protected_profile")
+            if not require_persistent_memory:
+                raise ValueError("persistent_encrypted_memory_required_for_protected_profile")
+            if (
+                state_journal_path is None
+                or not isinstance(state_journal_cipher, AuthenticatedCipher)
+                or not isinstance(state_journal_key_id, str)
+                or not state_journal_key_id.strip()
+                or state_journal_require_encryption is not True
+            ):
+                raise ValueError("encrypted_durable_state_journal_required_for_protected_profile")
+            if not callable(independent_verifier):
+                raise ValueError("independent_verifier_required_for_protected_profile")
         self.qualification_registry = qualification_registry
         self._model_fabric = model_fabric
         if user_understanding is not None and not isinstance(user_understanding, UserUnderstandingEngine):
@@ -129,8 +146,6 @@ class NORYXRuntime:
             )
 
         self.decomposer = TaskDecomposer()
-        if type(require_worker_envelope) is not bool:
-            raise ValueError("invalid_worker_envelope_policy")
         # In the protected profile, the service/runtime principal is a distinct
         # authority from both the user principal and worker AgentIdentity.
         self.runtime_principal_registry = None
