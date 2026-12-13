@@ -42,12 +42,22 @@ class NoryxGateway:
         self.principal_proof_authority = principal_proof_authority
 
     def health(self) -> dict:
-        statuses = self.runtime.runtime.heartbeat_agents()
+        runtime = self.runtime.runtime
+        statuses = runtime.heartbeat_agents()
+        posture_reader = getattr(runtime, "security_posture", None)
+        posture = posture_reader() if callable(posture_reader) else {}
         return {
             "status": "ok",
             "service": "noryx7-gateway",
             "runtime": "connected",
             "auth": "enabled",
+            "identity_mode": (
+                "proof_bound_principal"
+                if self.principal_proof_authority is not None
+                else "untrusted_client_label"
+            ),
+            "principal_proof_authority_configured": self.principal_proof_authority is not None,
+            "security_posture": posture,
             "agents": [
                 {"agent_id": item.agent_id, "role": item.role, "state": item.state}
                 for item in statuses
