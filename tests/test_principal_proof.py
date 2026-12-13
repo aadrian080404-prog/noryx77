@@ -783,3 +783,31 @@ def test_authority_signed_enrollment_rejects_malformed_signature_and_key():
     registry = PrincipalKeyRegistry(enrollment_authority_public_key=issuer_public)
     with pytest.raises(PermissionError, match="principal_enrollment_signature_invalid"):
         registry.register_from_authority(record, signature=b"short")
+
+
+def test_authority_signed_enrollment_persists_and_is_visible_after_registry_restart(tmp_path):
+    issuer = Ed25519PrivateKey.generate()
+    device = Ed25519PrivateKey.generate()
+    issuer_public = issuer.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    device_public = device.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    record = PrincipalKeyRecord(
+        "principal:alice", "device-key-durable", 1, device_public, "enrollment-durable-1",
+    )
+    path = str(tmp_path / "authority-enrollment.sqlite3")
+    first = PrincipalKeyRegistry(
+        sqlite_path=path, enrollment_authority_public_key=issuer_public,
+    )
+    first.register_from_authority(
+        record, signature=issuer.sign(PrincipalKeyRegistry.enrollment_statement(record)),
+    )
+    first.close()
+
+    second = PrincipalKeyRegistry(
+        sqlite_path=path, enrollment_authority_public_key=issuer_public,
+    )
+    assert second.get_active(record.key_id, record.key_version) == record
+    second.close()
