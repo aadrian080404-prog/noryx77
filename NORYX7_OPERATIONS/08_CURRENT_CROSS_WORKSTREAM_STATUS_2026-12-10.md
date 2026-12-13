@@ -502,3 +502,12 @@ Section 17 above records the earlier source snapshot in which the Release resour
 - W03: `EncryptedMemoryStore` gains `require_persistent=True` for protected configurations. It rejects missing SQLite durability or a missing default key ID at construction; ordinary ephemeral configurations remain compatible.
 - Added regression tests for missing/failed/malformed independent verification and for durable encrypted-memory configuration.
 - Runtime wiring, independently governed verifier identities, key-provider lifecycle and protected-profile deployment remain separate integration gates.
+
+
+## 22. W03 — runtime-enforced durable encrypted memory policy
+
+- `NORYXRuntime` and `OperationalNORYXRuntime` now expose the explicit `require_persistent_memory=True` policy.
+- When enabled, construction fails closed unless a file-backed memory path, an `AuthenticatedCipher` and a non-empty default key ID are supplied. The runtime passes the policy into `EncryptedMemoryStore(require_persistent=True)`.
+- The operational security posture reports `memory_persistence_required` separately from the observed `memory_persistent` and `memory_encrypted` facts.
+- Added an operational-runtime regression test for missing configuration, malformed policy values, persistent encrypted store construction and write/read behavior.
+- This is a durable-storage configuration gate, not proof of durable key custody: an in-memory key provider still loses its key on process restart. External KMS/HSM, key recovery, rotation, revocation and deployment attestation remain open. The policy is explicit and opt-in; legacy ephemeral runtime defaults remain unchanged.
