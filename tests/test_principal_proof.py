@@ -811,3 +811,79 @@ def test_authority_signed_enrollment_persists_and_is_visible_after_registry_rest
     )
     assert second.get_active(record.key_id, record.key_version) == record
     second.close()
+
+
+def test_authority_signed_revocation_requires_pinned_authority_and_exact_key_binding():
+    issuer = Ed25519PrivateKey.generate()
+    other_issuer = Ed25519PrivateKey.generate()
+    device = Ed25519PrivateKey.generate()
+    issuer_public = issuer.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    device_public = device.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    record = PrincipalKeyRecord(
+        "principal:alice", "device-key-revocable", 1, device_public, "enrollment-42",
+    )
+    registry = PrincipalKeyRegistry(enrollment_authority_public_key=issuer_public)
+    registry.register_from_authority(
+        record, signature=issuer.sign(PrincipalKeyRegistry.enrollment_statement(record)),
+    )
+    statement = PrincipalKeyRegistry.revocation_statement(
+        record.key_id, record.key_version, record.authority_ref,
+    )
+    with pytest.raises(PermissionError, match="principal_revocation_signature_invalid"):
+        registry.revoke_from_authority(
+            record.key_id, record.key_version, authority_ref=record.authority_ref,
+            signature=other_issuer.sign(statement),
+        )
+    with pytest.raises(PermissionError, match="principal_revocation_authority_binding_mismatch"):
+        altered = PrincipalKeyRegistry.revocation_statement(
+            record.key_id, record.key_version, "different-authority",
+        )
+        registry.revoke_from_authority(
+            record.key_id, record.key_version, authority_ref="different-authority",
+            signature=issuer.sign(altered),
+        )
+    registry.revoke_from_authority(
+        record.key_id, record.key_version, authority_ref=record.authority_ref,
+        signature=issuer.sign(statement),
+    )
+    with pytest.raises(PermissionError, match="principal_key_not_active"):
+        registry.get_active(record.key_id, record.key_version)
+
+
+def test_authority_signed_revocation_is_durable_across_registry_restart(tmp_path):
+    issuer = Ed25519PrivateKey.generate()
+    device = Ed25519PrivateKey.generate()
+    issuer_public = issuer.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    device_public = device.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    record = PrincipalKeyRecord(
+        "principal:alice", "device-key-revoked-durable", 1, device_public, "enrollment-43",
+    )
+    path = str(tmp_path / "authority-revocation.sqlite3")
+    registry = PrincipalKeyRegistry(
+        sqlite_path=path, enrollment_authority_public_key=issuer_public,
+    )
+    registry.register_from_authority(
+        record, signature=issuer.sign(PrincipalKeyRegistry.enrollment_statement(record)),
+    )
+    statement = PrincipalKeyRegistry.revocation_statement(
+        record.key_id, record.key_version, record.authority_ref,
+    )
+    registry.revoke_from_authority(
+        record.key_id, record.key_version, authority_ref=record.authority_ref,
+        signature=issuer.sign(statement),
+    )
+    registry.close()
+    restarted = PrincipalKeyRegistry(
+        sqlite_path=path, enrollment_authority_public_key=issuer_public,
+    )
+    with pytest.raises(PermissionError, match="principal_key_not_active"):
+        restarted.get_active(record.key_id, record.key_version)
+    restarted.close()
