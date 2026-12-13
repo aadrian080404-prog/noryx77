@@ -52,9 +52,8 @@ def test_gateway_ledger_denies_before_provider_dispatch(tmp_path):
             logical_target="provider:chat", authorize_capability="provider_execute",
             authorize=lambda *_: False, operation_id="gateway-denied-1",
         )
-    record = ledger.get("gateway-denied-1")
-    assert record.status == "prepared"
-    assert record.attempt_count == 0
+    # A request denied at preflight must not create durable ledger state.
+    assert ledger.get("gateway-denied-1") is None
     assert calls == []
     ledger.close()
 
@@ -226,7 +225,8 @@ def test_gateway_rejects_derived_ledger_authority():
 def test_gateway_rechecks_authorization_after_dispatch_reservation(tmp_path):
     ledger = ProviderOperationLedger(str(tmp_path / "gateway-revoked-before-call.sqlite"))
     calls = []
-    decisions = iter((True, False))
+    # preflight allowed -> pre-dispatch allowed -> revoked after reservation
+    decisions = iter((True, True, False))
     gateway = ProviderExecutionGateway(operation_ledger=ledger)
     gateway.register(Provider("primary", frozenset({"payment"}), lambda payload: calls.append(payload), effect_class="non_idempotent"))
     with pytest.raises(PermissionError, match="execution_not_authorized"):
@@ -351,9 +351,9 @@ def test_gateway_retries_prepared_operation_after_authorization_is_restored(tmp_
             authorize=denied, operation_id="stable-auth-retry-1",
         )
 
-    prepared = ledger.get("stable-auth-retry-1")
-    assert prepared.status == "prepared"
-    assert prepared.attempt_count == 0
+    # A denied preflight leaves no operation; the same stable ID can be
+    # safely prepared when authorization is later granted.
+    assert ledger.get("stable-auth-retry-1") is None
     assert calls == []
 
     result = gateway.execute(
