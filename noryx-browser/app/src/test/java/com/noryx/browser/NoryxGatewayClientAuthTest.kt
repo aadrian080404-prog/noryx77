@@ -127,4 +127,53 @@ class NoryxGatewayClientAuthTest {
             server.join(2000)
         }
     }
+
+    @Test
+    fun executeRejectsResponseBoundToDifferentExecutionId() {
+        val body = """{"status":"completed","task_id":"task-1","execution_id":"other-execution","result":"answer","verification":{"valid":true,"stage":"runtime_results"}}"""
+        assertEquals("gateway_execution_identity_mismatch", executeError(body))
+    }
+
+    @Test
+    fun executeDoesNotCoerceStringVerificationBoolean() {
+        val body = """{"status":"completed","task_id":"task-1","execution_id":"expected","result":"answer","verification":{"valid":"true","stage":"runtime_results"}}"""
+        assertEquals("gateway_result_unverified", executeError(body))
+    }
+
+    @Test
+    fun executeRejectsMissingTaskIdentityAndVerificationStage() {
+        val missingIdentity = """{"status":"completed","execution_id":"expected","result":"answer","verification":{"valid":true,"stage":"runtime_results"}}"""
+        val missingStage = """{"status":"completed","task_id":"task-1","execution_id":"expected","result":"answer","verification":{"valid":true,"stage":" "}}"""
+        assertEquals("gateway_execution_identity_missing", executeError(missingIdentity))
+        assertEquals("gateway_verification_stage_missing", executeError(missingStage))
+    }
+
+    private fun executeError(responseBody: String): String {
+        val transport = object : NoryxGatewayClient.Transport {
+            override fun request(
+                method: String,
+                path: String,
+                body: String,
+                bearerToken: String?,
+            ): NoryxGatewayClient.Response = when (path) {
+                "/v1/session" -> NoryxGatewayClient.Response(
+                    200,
+                    """{"session_token":"test-session","authenticated":true,"client_id":"noryx-browser-android"}""",
+                )
+                "/v1/execute" -> NoryxGatewayClient.Response(200, responseBody)
+                else -> throw AssertionError("unexpected gateway path: $path")
+            }
+        }
+        val client = NoryxGatewayClient(
+            baseUrl = "https://gateway.example.invalid",
+            bootstrapToken = "test-bootstrap",
+            clientId = "noryx-browser-android",
+            transport = transport,
+        )
+        return org.junit.Assert.assertThrows(
+            NoryxGatewayClient.GatewayException::class.java,
+        ) {
+            client.execute("test task", executionId = "expected")
+        }.message.orEmpty()
+    }
 }
