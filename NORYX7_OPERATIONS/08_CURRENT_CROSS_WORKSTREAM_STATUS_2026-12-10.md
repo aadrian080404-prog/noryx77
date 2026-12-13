@@ -382,3 +382,30 @@ PR #213 remains open, draft and unmerged. main and architecture-freeze-2026-09-0
 - W12: signed provider receipts, settlement and double-entry financial finality remain unproven.
 
 PR #213 remains open, draft and unmerged. `main` and `architecture-freeze-2026-09-06` remain untouched. No production-readiness or distributed-execution claim is made.
+
+
+## 17. Android browser bootstrap credential and proof-mode integration gate — audited HEAD 9e8aec33ab2d786ac13b9c06fd22782bd35c3cc1
+
+### W01 / Android client — release-blocking security boundary
+- Source inspection found a fixed production bootstrap value `noryx7-browser-v1` in `noryx-browser/app/src/main/res/values/gateway.xml`. Android resources are packaged in the APK; this value is therefore extractable and must not be treated as a secret.
+- The release Android client currently calls `POST /v1/session` with `bootstrap_token` and `client_id`. It does not call `/v1/session/challenge`, does not hold a per-install Ed25519 key, and does not send `X-NORYX7-Challenge-ID` / `X-NORYX7-Signature`.
+- The gateway correctly rejects bootstrap sessions whenever a durable PrincipalProofAuthority is configured. Therefore the current browser client is not yet compatible with the proof-bound principal profile.
+- The current health response distinguishes `untrusted_client_label` from `proof_bound_principal`; a client label is not an authenticated user or device identity.
+- This is a source-level exposure and integration finding. It does not prove that the deployed Render service currently accepts the embedded value; deployment configuration and active credential state must be checked independently.
+
+### Required remediation before distributing a production APK
+1. Treat the embedded production bootstrap value as compromised: verify whether it is active in deployment configuration, revoke/rotate it server-side if active, and invalidate sessions minted under it where supported. Do not copy the replacement secret into the APK.
+2. Implement per-install device key creation and protected private-key custody using a platform-backed keystore; enroll the public key through an explicit, revocable pairing/registration authority.
+3. Implement the browser challenge flow: fetch challenge bound to the exact canonical session request body, sign the returned statement, submit the one-time challenge ID and signature, and fail closed on replay, expiry, key revocation, audience or body mismatch.
+4. Bind the resulting principal/key version into runtime admission and expose a clear UI state for unpaired, paired, revoked and proof-required states. Do not silently downgrade to the bootstrap/client-label profile.
+5. Add Android integration tests for challenge success, invalid signature, challenge replay, expired challenge, revoked key, changed body, wrong client binding, network retry and session expiry.
+6. Keep debug bootstrap values isolated to debug builds. Debug credentials are also extractable and must never be accepted by production.
+
+### Workstream impact
+- W01: per-device identity, enrollment and revocation are not yet integrated into the Android client.
+- W02/W04: no change to canonical sequential execution or the durable recovery/concurrency gate.
+- W03/W09: Android keystore custody and recovery lifecycle must be specified before treating a device key as durable identity.
+- W08: the APK's HTTPS-first transport does not itself enforce OS-level egress policy.
+- W10/W11/W12: qualification, federation and financial-finality gates remain unchanged.
+
+This is a release-readiness finding, not a claim that the APK is compromised in the field or that a production endpoint accepted the static value. Do not mark the Android production authentication path complete until the remediation and adversarial tests above pass. PR #213 remains open and draft; main and the frozen architecture baseline remain untouched.
