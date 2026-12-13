@@ -79,6 +79,11 @@ class EncryptedRecordStore:
                 """
             )
 
+    @property
+    def persistent(self) -> bool:
+        """Whether ciphertext is backed by an open durable SQLite database."""
+        return self._db is not None and not self._closed
+
     @classmethod
     def _valid_id(cls, value: str, limit: int) -> bool:
         if type(value) is not str or not value.strip():
