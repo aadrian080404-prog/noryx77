@@ -475,3 +475,13 @@ Section 17 above records the earlier source snapshot in which the Release resour
 - CI for the test commit must complete before claiming the new Android tests passed. Earlier CI on the preceding HEAD does not cover this test addition.
 - No production readiness, Android pairing completion, distributed execution, semantic-proof, OS-level egress or financial-finality claim is made.
 - PR #213 remains open, draft and unmerged. `main` and `architecture-freeze-2026-09-06` remain untouched.
+
+
+## 19. W01 — authority-signed principal enrollment contract
+
+- Added `PrincipalKeyRegistry.register_from_authority()`: enrollment records are accepted through this path only when an Ed25519 signature verifies against the enrollment-authority public key pinned when the registry is constructed.
+- The canonical signed statement binds principal ID, key ID, monotonically versioned key, raw device public key, authority reference and a versioned domain separator. The request cannot supply or replace the trust-anchor public key.
+- Added regression tests for missing pinned authority, wrong issuer, tampered principal binding, malformed signatures and malformed authority keys.
+- The existing `register()` API remains an explicit low-level provisioning/bootstrap path for compatibility and offline administration. It is not silently treated as authority-signed enrollment.
+- This is a local cryptographic enrollment primitive, not yet a complete enrollment ceremony: authority-key provisioning/rotation, authenticated reviewer workflow, signed revocation, hardware-backed device key generation, Android challenge signing and deployment wiring remain open. Production gateway configuration must not infer that a registry populated through the legacy bootstrap API has passed an online enrollment ceremony.
+- CI on the new code head must complete before this change is treated as verified. No production-readiness or complete W01 claim is made.
