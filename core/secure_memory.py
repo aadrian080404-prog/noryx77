@@ -52,9 +52,14 @@ class EncryptedMemoryStore:
         max_items: int = 10_000,
         sqlite_path: str | None = None,
         key_id: str | None = None,
+        require_persistent: bool = False,
     ):
         if key_id is not None and (type(key_id) is not str or not key_id.strip()):
             raise ValueError("invalid_default_memory_key_id")
+        if type(require_persistent) is not bool:
+            raise ValueError("invalid_persistent_memory_policy")
+        if require_persistent and (sqlite_path is None or key_id is None):
+            raise ValueError("persistent_encrypted_memory_configuration_required")
         self._default_key_id = key_id
         self._store = EncryptedRecordStore(
             cipher,
