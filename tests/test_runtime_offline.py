@@ -22,10 +22,16 @@ def _snapshot(principal: str, issued_at: int = 100) -> OfflineSnapshot:
 
 
 def _runtime(queue_path: str | None = None) -> NORYXRuntime:
-    runtime = NORYXRuntime()
     provider = InMemoryKeyProvider({"offline-1": b"K" * 32})
+    cipher = AuthenticatedCipher(provider)
+    runtime = NORYXRuntime(
+        state_journal_path=(queue_path + ".state.sqlite3") if queue_path else None,
+        state_journal_cipher=cipher if queue_path else None,
+        state_journal_key_id="offline-1" if queue_path else None,
+        state_journal_require_encryption=bool(queue_path),
+    )
     runtime.configure_offline(
-        cipher=AuthenticatedCipher(provider),
+        cipher=cipher,
         key_id="offline-1",
         snapshot_authenticator=lambda snapshot: snapshot.snapshot_id == "snap-1",
         clock=lambda: 100,
@@ -113,3 +119,67 @@ def test_runtime_reconciles_prepared_queue_records_against_state_store(tmp_path)
     assert result == {"promoted": 0, "discarded": 1}
     assert len(runtime.offline.queue) == 0
     runtime.close()
+
+
+
+def test_runtime_offline_durable_queue_requires_encrypted_state_journal(tmp_path):
+    import pytest
+
+    provider = InMemoryKeyProvider({"offline-1": b"K" * 32})
+    cipher = AuthenticatedCipher(provider)
+    runtime = NORYXRuntime()
+    with pytest.raises(ValueError, match="requires_state_journal"):
+        runtime.configure_offline(
+            cipher=cipher, key_id="offline-1",
+            snapshot_authenticator=lambda snapshot: True,
+            clock=lambda: 100,
+            queue_path=str(tmp_path / "outbox.sqlite3"),
+        )
+
+    plaintext_runtime = NORYXRuntime(state_journal_path=str(tmp_path / "plain-state.sqlite3"))
+    with pytest.raises(ValueError, match="requires_encrypted_state_journal"):
+        plaintext_runtime.configure_offline(
+            cipher=cipher, key_id="offline-1",
+            snapshot_authenticator=lambda snapshot: True,
+            clock=lambda: 100,
+            queue_path=str(tmp_path / "outbox-plain.sqlite3"),
+        )
+    plaintext_runtime.close()
+
+
+def test_runtime_offline_reconciliation_rejects_active_execution(tmp_path):
+    import pytest
+    from core.offline import OfflineState
+
+    runtime = _runtime(str(tmp_path / "active-outbox.sqlite3"))
+    runtime.offline._state = OfflineState.EXECUTING
+    with pytest.raises(RuntimeError, match="during_execution"):
+        runtime.reconcile_offline_queue()
+    runtime.close()
+
+
+def test_runtime_recovers_commit_between_state_journal_and_outbox_marker(tmp_path):
+    queue_path = str(tmp_path / "commit-gap-outbox.sqlite3")
+    runtime = _runtime(queue_path)
+    runtime.install_offline_snapshot(_snapshot("exec-1"))
+    task = TaskSpec("task-1", "local-analysis", "analyze", {"x": 1}, execution_id="exec-1")
+
+    def fail_marker(_execution_id):
+        raise RuntimeError("outbox_marker_unavailable")
+
+    runtime.offline.queue.mark_committed = fail_marker
+    result = runtime.run_offline(
+        task, capability="compute_local",
+        local_executor=lambda task: "committed-before-marker",
+    )
+    assert result["status"] == "rejected"
+    assert runtime.state.get("exec-1") is not None
+    assert runtime.offline.queue.prepared_execution_ids() == ("exec-1",)
+    runtime.close()
+
+    reopened = _runtime(queue_path)
+    assert reopened.state.get("exec-1") is not None
+    recovered = reopened.reconcile_offline_queue()
+    assert recovered == {"promoted": 1, "discarded": 0}
+    assert [item.execution.execution_id for item in reopened.offline.queue.snapshot()] == ["exec-1"]
+    reopened.close()
