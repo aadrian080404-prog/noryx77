@@ -214,6 +214,8 @@ class FINCHScoreCalibrator:
         data = self._validate_samples(holdout, self.min_holdout_samples)
         if self._training_evidence_ids.intersection(item.evidence_id for item in data):
             raise ValueError("holdout_training_evidence_overlap")
+        if len({item.occurred for item in data}) < 2:
+            raise ValueError("holdout_requires_both_outcomes")
         base_rate = sum(item.occurred for item in data) / len(data)
         calibrated = sum((self.predict(item.score).probability - int(item.occurred)) ** 2 for item in data) / len(data)
         raw = sum((float(item.score) - int(item.occurred)) ** 2 for item in data) / len(data)
