@@ -166,6 +166,13 @@ class OfflineSyncQueue:
                 self._records.pop(execution_id, None)
                 self._statuses.pop(execution_id, None)
 
+    def prepared_execution_ids(self) -> tuple[str, ...]:
+        with self._lock:
+            return tuple(
+                execution_id for execution_id, status in self._statuses.items()
+                if status == "prepared"
+            )
+
     def reconcile(self, *, committed: set[str], not_committed: set[str]) -> dict[str, int]:
         if type(committed) is not set or type(not_committed) is not set or committed & not_committed:
             raise ValueError("invalid_offline_reconciliation_sets")
@@ -264,6 +271,26 @@ class OfflineRuntime:
         close_queue = getattr(self._queue, "close", None)
         if callable(close_queue):
             close_queue()
+
+    def reconcile_with_state(self, state_store) -> dict[str, int]:
+        list_commits = getattr(state_store, "list_commits", None)
+        prepared_ids = getattr(self._queue, "prepared_execution_ids", None)
+        reconcile = getattr(self._queue, "reconcile", None)
+        if not callable(list_commits) or not callable(prepared_ids) or not callable(reconcile):
+            raise RuntimeError("offline_state_reconciliation_contract_required")
+        commits = list_commits()
+        if type(commits) not in (tuple, list):
+            raise RuntimeError("offline_state_commit_snapshot_invalid")
+        committed_ids = set()
+        for item in commits:
+            execution_id = getattr(item, "execution_id", None)
+            if type(execution_id) is not str or not execution_id:
+                raise RuntimeError("offline_state_commit_identity_invalid")
+            committed_ids.add(execution_id)
+        prepared = set(prepared_ids())
+        committed = prepared & committed_ids
+        not_committed = prepared - committed_ids
+        return reconcile(committed=committed, not_committed=not_committed)
 
     def install_snapshot(self, snapshot: OfflineSnapshot) -> None:
         if not self._authenticated_snapshot(snapshot):
