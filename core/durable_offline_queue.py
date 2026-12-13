@@ -67,6 +67,13 @@ class DurableOfflineSyncQueue:
         enable_wal(self._db)
         self._db.execute("PRAGMA synchronous=FULL")
         self._db.execute(
+            "CREATE TABLE IF NOT EXISTS offline_outbox_meta ("
+            "singleton INTEGER PRIMARY KEY CHECK(singleton=1), next_sequence INTEGER NOT NULL CHECK(next_sequence>=1))"
+        )
+        self._db.execute(
+            "INSERT OR IGNORE INTO offline_outbox_meta(singleton,next_sequence) VALUES (1,1)"
+        )
+        self._db.execute(
             "CREATE TABLE IF NOT EXISTS offline_outbox ("
             "execution_id TEXT PRIMARY KEY, sequence INTEGER NOT NULL UNIQUE, "
             "ciphertext BLOB NOT NULL, record_digest TEXT NOT NULL, "
@@ -133,14 +140,19 @@ class DurableOfflineSyncQueue:
             ).fetchall()
             if len(rows) > self._max_items:
                 raise MemoryError("offline_sync_queue_capacity_exceeded")
-            expected = 1
+            previous = 0
             for row in rows:
-                if type(row[0]) is not str or type(row[1]) is not int or row[1] != expected:
+                if type(row[0]) is not str or type(row[1]) is not int or row[1] <= previous:
                     raise OfflineDeniedError("offline_queue_sequence_invalid")
                 if row[4] not in (self.PREPARED, self.COMMITTED):
                     raise OfflineDeniedError("offline_queue_status_invalid")
                 self._deserialize(row[0], row[1], bytes(row[2]), row[3])
-                expected += 1
+                previous = row[1]
+            next_sequence = self._db.execute(
+                "SELECT next_sequence FROM offline_outbox_meta WHERE singleton=1"
+            ).fetchone()
+            if next_sequence is None or type(next_sequence[0]) is not int or next_sequence[0] <= previous:
+                raise OfflineDeniedError("offline_queue_sequence_invalid")
 
     def enqueue(self, execution: OfflineExecution, payload: bytes) -> SyncEnvelope:
         if type(execution) is not OfflineExecution:
@@ -165,20 +177,31 @@ class DurableOfflineSyncQueue:
             count = self._db.execute("SELECT COUNT(*) FROM offline_outbox").fetchone()[0]
             if count >= self._max_items:
                 raise OfflineDeniedError("offline_sync_queue_full")
-            sequence = self._db.execute(
-                "SELECT COALESCE(MAX(sequence),0)+1 FROM offline_outbox"
-            ).fetchone()[0]
-            encrypted = self._cipher.encrypt(
-                self._serialize(execution, payload),
-                aad=self._aad(execution.execution_id, sequence),
-            )
-            if type(encrypted) is not bytes or not encrypted:
-                raise OfflineDeniedError("encryption_required")
-            digest = _digest(encrypted)
-            self._db.execute(
-                "INSERT INTO offline_outbox VALUES (?,?,?,?,?)",
-                (execution.execution_id, sequence, encrypted, digest, self.PREPARED),
-            )
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                sequence = self._db.execute(
+                    "SELECT next_sequence FROM offline_outbox_meta WHERE singleton=1"
+                ).fetchone()[0]
+                encrypted = self._cipher.encrypt(
+                    self._serialize(execution, payload),
+                    aad=self._aad(execution.execution_id, sequence),
+                )
+                if type(encrypted) is not bytes or not encrypted:
+                    raise OfflineDeniedError("encryption_required")
+                digest = _digest(encrypted)
+                self._db.execute(
+                    "INSERT INTO offline_outbox VALUES (?,?,?,?,?)",
+                    (execution.execution_id, sequence, encrypted, digest, self.PREPARED),
+                )
+                self._db.execute(
+                    "UPDATE offline_outbox_meta SET next_sequence=? WHERE singleton=1",
+                    (sequence + 1,),
+                )
+                self._db.execute("COMMIT")
+            except BaseException:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
             return SyncEnvelope(execution, encrypted, digest, sequence)
 
     def mark_committed(self, execution_id: str) -> None:
