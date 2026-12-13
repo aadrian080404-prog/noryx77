@@ -799,3 +799,69 @@ def test_transactional_reconciler_authority_shares_revocation_order_with_transit
             receipt_digest=_receipt("revoked-receipt"),
         )
     reopened.close()
+
+
+
+@pytest.mark.parametrize(
+    "authority_result",
+    [False, 1, None],
+)
+def test_transactional_reconciler_authority_denial_leaves_operation_unchanged(
+    tmp_path, authority_result,
+):
+    path = str(tmp_path / f"transactional-authority-denied-{authority_result}.sqlite")
+    ledger = ProviderOperationLedger(
+        path,
+        authorize_reconciler_transaction=lambda _db, _actor, _operation: authority_result,
+    )
+    ledger.prepare(
+        "denied-reconcile", principal_id="principal", capability="payment",
+        logical_target="merchant:denied", payload={"amount": 3},
+    )
+    ledger.begin_attempt("denied-reconcile", "primary")
+    ledger.finish("denied-reconcile", "indeterminate", provider="primary")
+    before = ledger.get("denied-reconcile")
+    before_events = ledger.history("denied-reconcile")
+
+    with pytest.raises(PermissionError, match="provider_reconciliation_not_authorized"):
+        ledger.reconcile(
+            "denied-reconcile", actor_id="auditor", outcome="applied",
+            receipt_digest=_receipt("denied-receipt"),
+        )
+
+    assert ledger._db.in_transaction is False
+    assert ledger.get("denied-reconcile") == before
+    assert ledger.history("denied-reconcile") == before_events
+    ledger.close()
+
+
+def test_transactional_reconciliation_rolls_back_record_and_event_if_append_fails(
+    tmp_path, monkeypatch,
+):
+    ledger = ProviderOperationLedger(
+        str(tmp_path / "transactional-reconcile-append-failure.sqlite"),
+        authorize_reconciler_transaction=lambda _db, _actor, _operation: True,
+    )
+    ledger.prepare(
+        "reconcile-append-failure", principal_id="principal", capability="payment",
+        logical_target="merchant:append-failure", payload={"amount": 4},
+    )
+    ledger.begin_attempt("reconcile-append-failure", "primary")
+    ledger.finish("reconcile-append-failure", "indeterminate", provider="primary")
+    before = ledger.get("reconcile-append-failure")
+    before_events = ledger.history("reconcile-append-failure")
+
+    def reject_append(*_args):
+        raise sqlite3.IntegrityError("reconciliation_event_append_rejected")
+
+    monkeypatch.setattr(ledger, "_append_event", reject_append)
+    with pytest.raises(sqlite3.IntegrityError, match="reconciliation_event_append_rejected"):
+        ledger.reconcile(
+            "reconcile-append-failure", actor_id="auditor", outcome="not_applied",
+            receipt_digest=_receipt("append-failure-receipt"),
+        )
+
+    assert ledger._db.in_transaction is False
+    assert ledger.get("reconcile-append-failure") == before
+    assert ledger.history("reconcile-append-failure") == before_events
+    ledger.close()
