@@ -1,9 +1,6 @@
-from core.contracts import TaskSpec, VerificationResult
+from core.contracts import TaskSpec
 from core.hypersynth import Hypersynth
-from core.universal_intelligence import (
-    UniversalIntelligenceFabric,
-    independent_verification_binding,
-)
+from core.universal_intelligence import UniversalIntelligenceFabric
 from core.verification import VerificationEngine
 from core.router import ResourceRouter
 from core.agents import DeterministicAgent
@@ -56,18 +53,15 @@ def test_hypersynth_executes_uif_route_and_verifies_fabric_result():
 
 
 
-def test_high_risk_task_cannot_become_commit_eligible_from_positive_semantic_verdict():
+def test_high_risk_task_is_blocked_before_semantic_verifier_can_grant_commit():
     verifier = VerificationEngine()
     router = ResourceRouter()
     router.register(DeterministicAgent(verifier))
+    verifier_calls = []
 
-    def independent_verifier(task, assessments):
-        return VerificationResult(
-            True,
-            "independent_semantic_verification",
-            "independent_check_passed",
-            independent_verification_binding(task, assessments),
-        )
+    def independent_verifier(_task, _assessments):
+        verifier_calls.append(True)
+        raise AssertionError("semantic verifier must not override the action security gate")
 
     fabric = UniversalIntelligenceFabric(independent_verifier=independent_verifier)
     runtime = Hypersynth(
@@ -87,11 +81,9 @@ def test_high_risk_task_cannot_become_commit_eligible_from_positive_semantic_ver
 
     result = runtime.run(high_risk_task)
 
-    assert result["status"] == "completed_uncommitted"
-    assert result["universal_intelligence"].verification.valid is True
-    assert result["universal_intelligence"].commit_eligible is False
-    assert result["universal_intelligence"].assessments[0].risk_level == "high"
-    assert result["universal_intelligence"].metadata["calibration_status"] == "independent_verified"
+    assert result["status"] == "rejected"
+    assert result["verification"].reason == "risk_requires_explicit_review"
+    assert verifier_calls == []
 
 
 def test_uif_route_never_grants_authority():
