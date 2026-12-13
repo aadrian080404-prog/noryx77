@@ -523,3 +523,18 @@ The explicit `require_worker_envelope=True` operational profile now fails closed
 - a separately supplied callable independent verifier.
 
 The profile does not silently promote in-memory memory or an absent journal into durable protection. Focused tests assert rejection of an incomplete profile and inspect the resulting security-posture fields for a fully configured profile. This is a configuration gate, not proof that the external verifier is independent, correct or uncompromised; reviewer/key governance and operational attestation remain external requirements. Provider ledger enforcement remains capability-specific and is not inferred from this profile flag.
+
+
+## 23. Core protected-profile composition gate — W01/W02/W03/W06/W10 (2026-12-13)
+
+A second composition boundary was audited after the operational wrapper acquired its protected-profile checks. The lower-level `NORYXRuntime` constructor could still be called directly with `require_worker_envelope=True` while omitting the durable qualification, encrypted memory, encrypted StateJournal and independent-verifier requirements. That left a weaker construction path beneath the operational wrapper.
+
+The core composition root now enforces the same fail-closed prerequisites before creating runtime state:
+- a qualification registry;
+- persistent encrypted memory configuration;
+- a file-backed StateJournal with authenticated encryption and an explicit key identifier;
+- a separately supplied callable independent verifier.
+
+A regression test covers direct construction without a qualification registry and construction with a registry but missing durable memory. The operational wrapper retains its own checks as an earlier, clearer boundary. This change closes a configuration bypass; it does not attest the independence of the verifier, provide external KMS/HSM custody, or make memory and StateJournal one ACID database.
+
+Exact prior verified HEAD: `e4a66f77bdd99344908aeaf3de3aa7a8c645abdc`. Its Foundation workflow completed with 1,592 Python tests passed and Android Gradle `test assembleDebug` reported `BUILD SUCCESSFUL`; all six workflows on that HEAD succeeded. The new core-gate commits are subsequent changes and require their own exact-HEAD CI before being called verified.
