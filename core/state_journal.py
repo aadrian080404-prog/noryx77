@@ -95,6 +95,11 @@ class StateJournal:
             "record_digest TEXT NOT NULL, schema_version INTEGER NOT NULL)"
         )
 
+    @property
+    def encrypted(self) -> bool:
+        """Whether persisted state payloads are protected by authenticated encryption."""
+        return self._cipher is not None
+
     @staticmethod
     def _canonical(commit: StateCommit) -> str:
         payload: dict[str, Any] = {
