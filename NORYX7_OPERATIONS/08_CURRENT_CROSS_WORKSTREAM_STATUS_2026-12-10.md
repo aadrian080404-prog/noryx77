@@ -537,4 +537,16 @@ The core composition root now enforces the same fail-closed prerequisites before
 
 A regression test covers direct construction without a qualification registry and construction with a registry but missing durable memory. The operational wrapper retains its own checks as an earlier, clearer boundary. This change closes a configuration bypass; it does not attest the independence of the verifier, provide external KMS/HSM custody, or make memory and StateJournal one ACID database.
 
-Exact prior verified HEAD: `e4a66f77bdd99344908aeaf3de3aa7a8c645abdc`. Its Foundation workflow completed with 1,592 Python tests passed and Android Gradle `test assembleDebug` reported `BUILD SUCCESSFUL`; all six workflows on that HEAD succeeded. The new core-gate commits are subsequent changes and require their own exact-HEAD CI before being called verified.
+Exact verified HEAD for this composition gate: `23718e895082b208ed2b4c4a878232e4feddb8b8`. All six workflows on this exact HEAD succeeded. Foundation Verification ran the complete Python suite with 1,597 tests passed and Android Gradle `test assembleDebug` reported `BUILD SUCCESSFUL`. The branch remains a draft PR; this is CI evidence for repository checks, not production deployment attestation.
+
+
+## 24. W05 — transactional reconciler authorization and rollback tests (2026-12-13)
+
+The transactional reconciliation path now has additional regression coverage for two failure boundaries:
+
+- **Authorization denial:** `authorize_reconciler_transaction` returning `False`, a non-boolean integer, or `None` must raise `provider_reconciliation_not_authorized`. The operation record and event history remain unchanged, and the SQLite transaction is closed after rejection.
+- **Atomic rollback on event failure:** if reconciliation event append raises a SQLite integrity error after the reconciliation path has begun, the operation record and event history remain unchanged and no transaction is left open.
+
+These tests exercise the local SQLite transaction boundary. They do not prove cross-database atomicity, distributed authorization consistency, external provider finality, or correctness of a remote authority. The legacy non-transactional `authorize_reconciler` compatibility callback must not be treated as equivalent to the transactional authorization path.
+
+Exact verified HEAD: `23718e895082b208ed2b4c4a878232e4feddb8b8`; all six repository workflows passed. Foundation reported 1,597 Python tests passed and Android Gradle `test assembleDebug` completed successfully.
