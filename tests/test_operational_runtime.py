@@ -296,3 +296,56 @@ def test_operational_runtime_independent_verifier_receives_digest_bound_evidence
     assert result["universal_intelligence"].verification.valid is True
     assert result["universal_intelligence"].commit_eligible is True
     runtime.close()
+
+
+
+def test_operational_runtime_security_posture_reports_configured_controls_without_overclaiming(tmp_path):
+    from core.crypto import AuthenticatedCipher, InMemoryKeyProvider
+    from core.provider_operation_ledger import ProviderOperationLedger
+    from core.provider_resilience import ResilientProviderExecutor
+
+    key_provider = InMemoryKeyProvider({"posture-key": b"p" * 32})
+    cipher = AuthenticatedCipher(key_provider)
+    ledger = ProviderOperationLedger(str(tmp_path / "posture-ledger.sqlite"))
+    provider_executor = ResilientProviderExecutor(operation_ledger=ledger)
+
+    runtime = OperationalNORYXRuntime(
+        model_fabric=ModelFabric([FakeOperationalModel()], runtime_id="posture-configured"),
+        state_journal_path=str(tmp_path / "posture-state.sqlite"),
+        state_journal_cipher=cipher,
+        state_journal_key_id="posture-key",
+        memory_store_path=str(tmp_path / "posture-memory.sqlite"),
+        memory_store_cipher=cipher,
+        memory_store_key_id="posture-key",
+        provider_executor=provider_executor,
+        independent_verifier=lambda task, assessments: None,
+    )
+    posture = runtime.security_posture()
+    assert posture["state_journal_persistent"] is True
+    assert posture["state_journal_encrypted"] is True
+    assert posture["memory_persistent"] is True
+    assert posture["memory_encrypted"] is True
+    assert posture["provider_executor_configured"] is True
+    assert posture["provider_operation_ledger_configured"] is True
+    assert posture["independent_verifier_configured"] is True
+    assert posture["external_kms_attested"] is False
+    assert posture["os_egress_enforcement_attested"] is False
+    assert posture["federated_consensus_attested"] is False
+    runtime.close()
+    ledger.close()
+
+
+def test_operational_runtime_security_posture_does_not_infer_controls_from_imported_modules():
+    runtime = OperationalNORYXRuntime(
+        model_fabric=ModelFabric([FakeOperationalModel()], runtime_id="posture-minimal"),
+    )
+    posture = runtime.security_posture()
+    assert posture["worker_envelope_required"] is False
+    assert posture["skill_qualification_configured"] is False
+    assert posture["state_journal_persistent"] is False
+    assert posture["state_journal_encrypted"] is False
+    assert posture["memory_persistent"] is False
+    assert posture["provider_executor_configured"] is False
+    assert posture["provider_operation_ledger_configured"] is False
+    assert posture["independent_verifier_configured"] is False
+    runtime.close()
