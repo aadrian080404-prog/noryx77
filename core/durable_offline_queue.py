@@ -163,22 +163,23 @@ class DurableOfflineSyncQueue:
             raise OfflineDeniedError("offline_payload_mismatch")
         with self._lock:
             self._ensure_open()
-            existing = self._db.execute(
-                "SELECT sequence,ciphertext,record_digest FROM offline_outbox WHERE execution_id=?",
-                (execution.execution_id,),
-            ).fetchone()
-            if existing is not None:
-                old_execution, old_payload = self._deserialize(
-                    execution.execution_id, existing[0], bytes(existing[1]), existing[2]
-                )
-                if old_execution != execution or old_payload != payload:
-                    raise OfflineConflictError("identity_conflict")
-                return SyncEnvelope(execution, bytes(existing[1]), existing[2], existing[0])
-            count = self._db.execute("SELECT COUNT(*) FROM offline_outbox").fetchone()[0]
-            if count >= self._max_items:
-                raise OfflineDeniedError("offline_sync_queue_full")
             self._db.execute("BEGIN IMMEDIATE")
             try:
+                existing = self._db.execute(
+                    "SELECT sequence,ciphertext,record_digest FROM offline_outbox WHERE execution_id=?",
+                    (execution.execution_id,),
+                ).fetchone()
+                if existing is not None:
+                    old_execution, old_payload = self._deserialize(
+                        execution.execution_id, existing[0], bytes(existing[1]), existing[2]
+                    )
+                    if old_execution != execution or old_payload != payload:
+                        raise OfflineConflictError("identity_conflict")
+                    self._db.execute("COMMIT")
+                    return SyncEnvelope(execution, bytes(existing[1]), existing[2], existing[0])
+                count = self._db.execute("SELECT COUNT(*) FROM offline_outbox").fetchone()[0]
+                if count >= self._max_items:
+                    raise OfflineDeniedError("offline_sync_queue_full")
                 sequence = self._db.execute(
                     "SELECT next_sequence FROM offline_outbox_meta WHERE singleton=1"
                 ).fetchone()[0]
