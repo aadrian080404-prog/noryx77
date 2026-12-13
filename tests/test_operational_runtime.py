@@ -185,23 +185,60 @@ def test_operational_runtime_protected_profile_requires_qualification_authority(
 
 
 def test_operational_runtime_exposes_explicit_protected_worker_profile(tmp_path):
+    from core.crypto import AuthenticatedCipher, InMemoryKeyProvider
     from core.skill_qualification import SkillQualificationRegistry
 
     qualifications = SkillQualificationRegistry(
         sqlite_path=str(tmp_path / "protected-profile-qualifications.sqlite"),
         authorize_approver=lambda actor, agent, skill, digest: actor == "independent-reviewer",
     )
+    verifier = lambda task, assessments: None
     runtime = OperationalNORYXRuntime(
         model_fabric=ModelFabric([FakeOperationalModel()], runtime_id="protected-profile-enabled"),
         qualification_registry=qualifications,
+        state_journal_path=str(tmp_path / "protected-state.sqlite"),
+        state_journal_cipher=AuthenticatedCipher(
+            InMemoryKeyProvider({"protected-state-key": b"s" * 32})
+        ),
+        state_journal_key_id="protected-state-key",
+        memory_store_path=str(tmp_path / "protected-memory.sqlite"),
+        memory_store_cipher=AuthenticatedCipher(
+            InMemoryKeyProvider({"protected-memory-key": b"m" * 32})
+        ),
+        memory_store_key_id="protected-memory-key",
+        require_persistent_memory=True,
+        independent_verifier=verifier,
         require_worker_envelope=True,
     )
+    posture = runtime.security_posture()
     assert runtime.hypersynth.require_worker_envelope is True
     assert runtime.hypersynth.kernel.require_worker_envelope is True
     assert runtime.runtime_principal_registry is not runtime.identity_registry
     assert runtime.hypersynth.principal_registry is runtime.runtime_principal_registry
     assert runtime.runtime_principal_registry.is_trusted(runtime.runtime_principal_identity)
+    assert posture["memory_persistence_required"] is True
+    assert posture["memory_persistent"] is True
+    assert posture["state_journal_persistent"] is True
+    assert posture["state_journal_encrypted"] is True
+    assert posture["independent_verifier_configured"] is True
     runtime.close()
+    qualifications.close()
+
+
+def test_operational_runtime_protected_profile_fails_closed_without_durable_evidence_controls():
+    import pytest
+    from core.skill_qualification import SkillQualificationRegistry
+
+    qualifications = SkillQualificationRegistry(
+        authorize_approver=lambda actor, agent, skill, digest: actor == "independent-reviewer",
+    )
+    fabric = ModelFabric([FakeOperationalModel()], runtime_id="protected-profile-incomplete")
+    with pytest.raises(ValueError, match="persistent_encrypted_memory_required_for_protected_profile"):
+        OperationalNORYXRuntime(
+            model_fabric=fabric,
+            qualification_registry=qualifications,
+            require_worker_envelope=True,
+        )
     qualifications.close()
 
 
