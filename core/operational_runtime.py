@@ -27,6 +27,18 @@ class OperationalNORYXRuntime(NORYXRuntime):
             raise ValueError("invalid_worker_envelope_policy")
         if require_worker_envelope and qualification_registry is None:
             raise ValueError("qualification_registry_required_for_protected_profile")
+        if require_worker_envelope and not require_persistent_memory:
+            raise ValueError("persistent_encrypted_memory_required_for_protected_profile")
+        if require_worker_envelope and (
+            state_journal_path is None
+            or state_journal_cipher is None
+            or not isinstance(state_journal_key_id, str)
+            or not state_journal_key_id.strip()
+            or state_journal_require_encryption is not True
+        ):
+            raise ValueError("encrypted_durable_state_journal_required_for_protected_profile")
+        if require_worker_envelope and not callable(independent_verifier):
+            raise ValueError("independent_verifier_required_for_protected_profile")
         if model_fabric is None:
             raise ValueError("model_fabric_required_for_operational_agents")
         if qualification_registry is not None and not isinstance(qualification_registry, SkillQualificationRegistry):
