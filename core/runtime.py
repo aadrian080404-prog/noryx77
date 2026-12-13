@@ -57,6 +57,7 @@ class NORYXRuntime:
         self.limits = limits or RuntimeLimits()
         if type(require_worker_envelope) is not bool:
             raise ValueError("invalid_worker_envelope_policy")
+        self.require_worker_envelope = require_worker_envelope
         if type(require_persistent_memory) is not bool:
             raise ValueError("invalid_persistent_memory_policy")
         if require_persistent_memory and (
