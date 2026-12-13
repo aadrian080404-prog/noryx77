@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from contextlib import contextmanager
+import base64
 import hashlib
 import json
 import secrets
@@ -284,7 +285,7 @@ class PrincipalKeyRegistry:
             "key_id": record.key_id,
             "key_version": record.key_version,
             "principal_id": record.principal_id,
-            "public_key_b64": __import__("base64").b64encode(record.public_key).decode("ascii"),
+            "public_key_b64": base64.b64encode(record.public_key).decode("ascii"),
         }
         return json.dumps(
             payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
