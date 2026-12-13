@@ -77,9 +77,12 @@ def sitemap(request: Request):
 def health():
     runtime = get_runtime()
     statuses = runtime.heartbeat_agents()
+    posture_reader = getattr(runtime, "security_posture", None)
+    posture = posture_reader() if callable(posture_reader) else {}
     return {
         "status": "healthy" if runtime.agent_runtime.online else "degraded",
         "service": "noryx7",
+        "security_posture": posture,
         "agents": [{"agent_id": item.agent_id, "role": item.role, "state": item.state} for item in statuses],
     }
 
