@@ -373,3 +373,42 @@ def test_operational_runtime_security_posture_distinguishes_ephemeral_encrypted_
     assert posture["memory_encrypted"] is True
     assert posture["memory_persistent"] is False
     runtime.close()
+
+
+def test_operational_runtime_can_require_durable_encrypted_memory(tmp_path):
+    import pytest
+    from core.crypto import AuthenticatedCipher, InMemoryKeyProvider
+    from core.memory import MemoryItem
+    from core.secure_memory import EncryptedMemoryStore
+
+    fabric = ModelFabric([FakeOperationalModel()], runtime_id="protected-memory-required")
+    with pytest.raises(ValueError, match="persistent_encrypted_memory_configuration_required"):
+        OperationalNORYXRuntime(
+            model_fabric=fabric,
+            require_persistent_memory=True,
+        )
+
+    with pytest.raises(ValueError, match="invalid_persistent_memory_policy"):
+        OperationalNORYXRuntime(
+            model_fabric=ModelFabric([FakeOperationalModel()], runtime_id="invalid-memory-policy"),
+            require_persistent_memory=1,
+        )
+
+    runtime = OperationalNORYXRuntime(
+        model_fabric=ModelFabric([FakeOperationalModel()], runtime_id="durable-memory-required"),
+        memory_store_path=str(tmp_path / "required-memory.sqlite3"),
+        memory_store_cipher=AuthenticatedCipher(
+            InMemoryKeyProvider({"required-memory-key": b"r" * 32})
+        ),
+        memory_store_key_id="required-memory-key",
+        require_persistent_memory=True,
+    )
+    try:
+        assert type(runtime.memory) is EncryptedMemoryStore
+        assert runtime.memory.persistent is True
+        assert runtime.require_persistent_memory is True
+        assert runtime.security_posture()["memory_persistence_required"] is True
+        runtime.memory.put(MemoryItem("protected-memory", {"durable": True}))
+        assert runtime.memory.get("protected-memory").content == {"durable": True}
+    finally:
+        runtime.close()
