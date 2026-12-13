@@ -77,6 +77,29 @@ class OperationalNORYXRuntime(NORYXRuntime):
             qualification_enforced=qualification_registry is not None,
         )
 
+
+    def security_posture(self) -> dict[str, object]:
+        """Report configured controls without inferring protection from module presence."""
+        journal = self.state_journal
+        memory_encrypted = type(self.memory).__name__ == "EncryptedMemoryStore"
+        provider_executor = self.hypersynth.tool_executor.provider_executor
+        ledger = getattr(provider_executor, "operation_ledger", None)
+        independent_verifier = self.hypersynth.kernel.universal_intelligence.independent_verifier
+        return {
+            "worker_envelope_required": self.hypersynth.require_worker_envelope is True,
+            "skill_qualification_configured": self.qualification_registry is not None,
+            "state_journal_persistent": journal is not None,
+            "state_journal_encrypted": journal is not None and journal.encrypted is True,
+            "memory_persistent": memory_encrypted,
+            "memory_encrypted": memory_encrypted,
+            "provider_executor_configured": provider_executor is not None,
+            "provider_operation_ledger_configured": ledger is not None,
+            "independent_verifier_configured": callable(independent_verifier),
+            "external_kms_attested": False,
+            "os_egress_enforcement_attested": False,
+            "federated_consensus_attested": False,
+        }
+
     def heartbeat_agents(self):
         statuses = self.agent_runtime.heartbeat()
         status_ids = {item.agent_id for item in statuses}
