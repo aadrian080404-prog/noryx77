@@ -236,3 +236,26 @@ def test_gateway_executes_canonical_operational_runtime_without_falsifying_commi
         assert len(runtime.memory) == 0
     finally:
         runtime.close()
+
+
+
+def test_operational_runtime_wires_provider_ledger_and_independent_verifier(tmp_path):
+    from core.provider_operation_ledger import ProviderOperationLedger
+    from core.provider_resilience import ResilientProviderExecutor
+
+    ledger = ProviderOperationLedger(str(tmp_path / "operational-provider-ledger.sqlite"))
+    provider_executor = ResilientProviderExecutor(operation_ledger=ledger)
+
+    def independent_verifier(task, assessments):
+        return None
+
+    runtime = OperationalNORYXRuntime(
+        model_fabric=ModelFabric([FakeOperationalModel()], runtime_id="operational-authority-wiring"),
+        provider_executor=provider_executor,
+        independent_verifier=independent_verifier,
+    )
+    assert runtime.hypersynth.tool_executor.provider_executor is provider_executor
+    assert runtime.hypersynth.kernel.tool_executor.provider_executor is provider_executor
+    assert runtime.hypersynth.kernel.universal_intelligence.independent_verifier is independent_verifier
+    runtime.close()
+    ledger.close()
