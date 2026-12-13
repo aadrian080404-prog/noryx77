@@ -12,7 +12,7 @@ from gateway.principal_proof import (
 )
 
 
-def setup_authority(*, ttl=120, capacity=10):
+def setup_authority(*, ttl=120, capacity=10, principal_capacity=32):
     private = Ed25519PrivateKey.generate()
     public = private.public_key().public_bytes(
         serialization.Encoding.Raw, serialization.PublicFormat.Raw,
@@ -24,6 +24,7 @@ def setup_authority(*, ttl=120, capacity=10):
     authority = PrincipalProofAuthority(
         registry, audience="noryx7-gateway", challenge_ttl_seconds=ttl,
         max_pending_challenges=capacity,
+        max_pending_challenges_per_principal=principal_capacity,
     )
     return private, registry, authority
 
@@ -145,6 +146,85 @@ def test_unknown_or_revoked_key_cannot_receive_challenge():
     registry.revoke("device-key-1", 1)
     with pytest.raises(PermissionError, match="principal_key_not_active"):
         issue(authority)
+
+
+def test_per_principal_challenge_capacity_is_shared_across_keys_and_isolated(monkeypatch):
+    monkeypatch.setattr("gateway.principal_proof.time.time", lambda: 1000)
+    _, registry, authority = setup_authority(principal_capacity=1)
+    same_principal_key = Ed25519PrivateKey.generate()
+    same_public = same_principal_key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    other_principal_key = Ed25519PrivateKey.generate()
+    other_public = other_principal_key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    registry.register(PrincipalKeyRecord(
+        "principal:alice", "device-key-2", 1, same_public, "admin-enrollment-1",
+    ))
+    registry.register(PrincipalKeyRecord(
+        "principal:bob", "device-key-bob", 1, other_public, "admin-enrollment-1",
+    ))
+    issue(authority)
+    with pytest.raises(PermissionError, match="principal_challenge_principal_capacity_exceeded"):
+        authority.issue_challenge(
+            key_id="device-key-2", key_version=1, method="POST",
+            target="/v1/session", body=b"second-key",
+        )
+    bob_challenge = authority.issue_challenge(
+        key_id="device-key-bob", key_version=1, method="POST",
+        target="/v1/session", body=b"other-principal",
+    )
+    assert bob_challenge.principal_id == "principal:bob"
+
+
+def test_sqlite_per_principal_challenge_capacity_is_atomic_across_instances(tmp_path, monkeypatch):
+    monkeypatch.setattr("gateway.principal_proof.time.time", lambda: 1000)
+    path = str(tmp_path / "principal-capacity.sqlite3")
+    private = Ed25519PrivateKey.generate()
+    public = private.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    registry = PrincipalKeyRegistry(sqlite_path=path)
+    registry.register(PrincipalKeyRecord(
+        "principal:alice", "device-key-1", 1, public, "admin-enrollment-1",
+    ))
+    same_key = Ed25519PrivateKey.generate()
+    same_public = same_key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    other_key = Ed25519PrivateKey.generate()
+    other_public = other_key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    registry.register(PrincipalKeyRecord(
+        "principal:alice", "device-key-2", 1, same_public, "admin-enrollment-1",
+    ))
+    registry.register(PrincipalKeyRecord(
+        "principal:bob", "device-key-bob", 1, other_public, "admin-enrollment-1",
+    ))
+    first = PrincipalProofAuthority(
+        registry, audience="noryx7-gateway", max_pending_challenges=10,
+        max_pending_challenges_per_principal=1, sqlite_path=path,
+    )
+    second = PrincipalProofAuthority(
+        registry, audience="noryx7-gateway", max_pending_challenges=10,
+        max_pending_challenges_per_principal=1, sqlite_path=path,
+    )
+    issue(first)
+    with pytest.raises(PermissionError, match="principal_challenge_principal_capacity_exceeded"):
+        second.issue_challenge(
+            key_id="device-key-2", key_version=1, method="POST",
+            target="/v1/session", body=b"second-key",
+        )
+    bob = second.issue_challenge(
+        key_id="device-key-bob", key_version=1, method="POST",
+        target="/v1/session", body=b"other-principal",
+    )
+    assert bob.principal_id == "principal:bob"
+    first.close()
+    second.close()
+    registry.close()
 
 
 def test_challenge_capacity_fails_closed(monkeypatch):
