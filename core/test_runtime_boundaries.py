@@ -85,7 +85,7 @@ class RuntimeBoundaryTests(unittest.TestCase):
                 try:
                     self.assertTrue(runtime.hypersynth.kernel.require_worker_envelope)
                     self.assertTrue(runtime.memory.persistent)
-                    self.assertTrue(runtime.state_journal.persistent)
+                    self.assertTrue(runtime.state_journal.encrypted)
                 finally:
                     runtime.close()
             finally:
