@@ -46,6 +46,7 @@ class NORYXRuntime:
         memory_store_path: str | None = None,
         memory_store_cipher: AuthenticatedCipher | None = None,
         memory_store_key_id: str | None = None,
+        require_persistent_memory: bool = False,
         model_fabric=None,
         user_understanding: UserUnderstandingEngine | None = None,
         qualification_registry: SkillQualificationRegistry | None = None,
@@ -54,6 +55,16 @@ class NORYXRuntime:
         require_worker_envelope: bool = False,
     ):
         self.limits = limits or RuntimeLimits()
+        if type(require_persistent_memory) is not bool:
+            raise ValueError("invalid_persistent_memory_policy")
+        if require_persistent_memory and (
+            memory_store_path is None
+            or not isinstance(memory_store_cipher, AuthenticatedCipher)
+            or not isinstance(memory_store_key_id, str)
+            or not memory_store_key_id.strip()
+        ):
+            raise ValueError("persistent_encrypted_memory_configuration_required")
+        self.require_persistent_memory = require_persistent_memory
         if type(state_journal_require_encryption) is not bool:
             raise ValueError("invalid_state_journal_encryption_policy")
         if qualification_registry is not None and not isinstance(qualification_registry, SkillQualificationRegistry):
@@ -81,6 +92,7 @@ class NORYXRuntime:
                 max_items=self.limits.max_memory_items,
                 sqlite_path=memory_store_path,
                 key_id=memory_store_key_id,
+                require_persistent=require_persistent_memory,
             )
         else:
             self.memory = MemoryStore(max_items=self.limits.max_memory_items)
