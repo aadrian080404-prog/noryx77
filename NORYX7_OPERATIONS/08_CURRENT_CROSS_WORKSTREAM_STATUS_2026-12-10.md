@@ -511,3 +511,15 @@ Section 17 above records the earlier source snapshot in which the Release resour
 - The operational security posture reports `memory_persistence_required` separately from the observed `memory_persistent` and `memory_encrypted` facts.
 - Added an operational-runtime regression test for missing configuration, malformed policy values, persistent encrypted store construction and write/read behavior.
 - This is a durable-storage configuration gate, not proof of durable key custody: an in-memory key provider still loses its key on process restart. External KMS/HSM, key recovery, rotation, revocation and deployment attestation remain open. The policy is explicit and opt-in; legacy ephemeral runtime defaults remain unchanged.
+
+
+## 22. Protected runtime evidence profile — W01/W03/W06/W10
+
+The explicit `require_worker_envelope=True` operational profile now fails closed unless all of the following are configured together:
+
+- durable skill qualification registry (existing W10 gate);
+- persistent encrypted memory with a configured authenticated cipher and external key identifier;
+- encrypted durable StateJournal with an explicit path, cipher and key identifier;
+- a separately supplied callable independent verifier.
+
+The profile does not silently promote in-memory memory or an absent journal into durable protection. Focused tests assert rejection of an incomplete profile and inspect the resulting security-posture fields for a fully configured profile. This is a configuration gate, not proof that the external verifier is independent, correct or uncompromised; reviewer/key governance and operational attestation remain external requirements. Provider ledger enforcement remains capability-specific and is not inferred from this profile flag.
