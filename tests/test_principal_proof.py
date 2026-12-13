@@ -717,3 +717,69 @@ def test_durable_principal_proof_stores_use_shared_bounded_wal_initializer(tmp_p
     finally:
         authority.close()
         registry.close()
+
+
+def test_authority_signed_enrollment_requires_pinned_out_of_band_key():
+    issuer = Ed25519PrivateKey.generate()
+    device = Ed25519PrivateKey.generate()
+    public = device.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    record = PrincipalKeyRecord(
+        "principal:alice", "device-key-authorized", 1, public, "enrollment-42",
+    )
+    registry = PrincipalKeyRegistry()
+    with pytest.raises(PermissionError, match="principal_enrollment_authority_not_configured"):
+        registry.register_from_authority(
+            record, signature=issuer.sign(PrincipalKeyRegistry.enrollment_statement(record)),
+        )
+
+
+def test_authority_signed_enrollment_verifies_canonical_record_and_pinned_key():
+    issuer = Ed25519PrivateKey.generate()
+    other_issuer = Ed25519PrivateKey.generate()
+    device = Ed25519PrivateKey.generate()
+    issuer_public = issuer.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    device_public = device.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    record = PrincipalKeyRecord(
+        "principal:alice", "device-key-authorized", 1, device_public, "enrollment-42",
+    )
+    statement = PrincipalKeyRegistry.enrollment_statement(record)
+    signature = issuer.sign(statement)
+    registry = PrincipalKeyRegistry(enrollment_authority_public_key=issuer_public)
+
+    with pytest.raises(PermissionError, match="principal_enrollment_signature_invalid"):
+        registry.register_from_authority(record, signature=other_issuer.sign(statement))
+    changed = PrincipalKeyRecord(
+        "principal:bob", record.key_id, record.key_version, record.public_key,
+        record.authority_ref,
+    )
+    with pytest.raises(PermissionError, match="principal_enrollment_signature_invalid"):
+        registry.register_from_authority(
+            changed, signature=signature,
+        )
+    registry.register_from_authority(record, signature=signature)
+    assert registry.get_active(record.key_id, record.key_version) == record
+
+
+def test_authority_signed_enrollment_rejects_malformed_signature_and_key():
+    issuer = Ed25519PrivateKey.generate()
+    device = Ed25519PrivateKey.generate()
+    issuer_public = issuer.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    device_public = device.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    record = PrincipalKeyRecord(
+        "principal:alice", "device-key-authorized", 1, device_public, "enrollment-42",
+    )
+    with pytest.raises(ValueError, match="invalid_enrollment_authority_public_key"):
+        PrincipalKeyRegistry(enrollment_authority_public_key=b"short")
+    registry = PrincipalKeyRegistry(enrollment_authority_public_key=issuer_public)
+    with pytest.raises(PermissionError, match="principal_enrollment_signature_invalid"):
+        registry.register_from_authority(record, signature=b"short")
