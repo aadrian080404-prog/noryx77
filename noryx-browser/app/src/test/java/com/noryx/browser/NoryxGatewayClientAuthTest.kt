@@ -81,10 +81,10 @@ class NoryxGatewayClientAuthTest {
                         // Consume request headers only; the client has already written its body.
                     }
                     val response = (
-                        "HTTP/1.1 302 Found\\r\\n" +
-                            "Location: http://127.0.0.1:${redirectTarget.localPort}/capture\\r\\n" +
-                            "Content-Length: 0\\r\\n" +
-                            "Connection: close\\r\\n\\r\\n"
+                        "HTTP/1.1 302 Found\r\n" +
+                            "Location: http://127.0.0.1:${redirectTarget.localPort}/capture\r\n" +
+                            "Content-Length: 0\r\n" +
+                            "Connection: close\r\n\r\n"
                         ).toByteArray(Charsets.US_ASCII)
                     socket.getOutputStream().apply {
                         write(response)
