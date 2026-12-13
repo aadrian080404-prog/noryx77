@@ -188,3 +188,18 @@ def test_finch_calibration_rejects_integer_subclasses_for_sample_bounds():
         FINCHScoreCalibrator(min_training_samples=ExtendedInt(20))
     with pytest.raises(ValueError, match="invalid_min_holdout_samples"):
         FINCHScoreCalibrator(min_holdout_samples=ExtendedInt(10))
+
+
+
+def test_finch_calibration_rejects_single_class_holdout_without_consuming_it():
+    calibrator = FINCHScoreCalibrator(min_training_samples=20, min_holdout_samples=10)
+    calibrator.fit(training_samples())
+    one_class = tuple(
+        CalibrationSample(0.1, False, f"holdout-only-negative-{i}")
+        for i in range(10)
+    )
+    with pytest.raises(ValueError, match="holdout_requires_both_outcomes"):
+        calibrator.evaluate(one_class)
+    assert calibrator.status == "fit_unvalidated"
+    # A valid independent holdout remains usable after a malformed evaluation attempt.
+    assert calibrator.evaluate(holdout_samples()).status == "holdout_brier_improved"
