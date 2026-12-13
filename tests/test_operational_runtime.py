@@ -232,6 +232,11 @@ def test_gateway_executes_canonical_operational_runtime_without_falsifying_commi
         assert result["execution_id"] == "gateway-operational-e2e-execution"
         assert result["verification"]["stage"] == "runtime_result"
         assert result["verification"]["valid"] is True
+        health = gateway.health()
+        assert health["identity_mode"] == "untrusted_client_label"
+        assert health["principal_proof_authority_configured"] is False
+        assert health["security_posture"]["state_journal_persistent"] is False
+        assert health["security_posture"]["external_kms_attested"] is False
         assert runtime.state.list_commits() == ()
         assert len(runtime.memory) == 0
     finally:
