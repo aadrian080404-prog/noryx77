@@ -160,6 +160,11 @@ class NORYXRuntime:
         queue_path: str | None = None,
     ) -> None:
         """Configure the canonical fail-closed offline runtime."""
+        if queue_path is not None:
+            if self.state_journal is None:
+                raise ValueError("durable_offline_queue_requires_state_journal")
+            if self.state_journal.encrypted is not True:
+                raise ValueError("durable_offline_queue_requires_encrypted_state_journal")
         self._offline = OfflineRuntime(
             recovery=self.recovery,
             policy=PolicyOfflineAdapter(self.policy),
