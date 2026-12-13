@@ -104,18 +104,34 @@ class NoryxGatewayClient internal constructor(
         val answer = result.optString("result", "")
         if (answer.isBlank()) throw GatewayException("gateway_answer_missing")
 
+        val taskIdValue = result.opt("task_id")
+        val responseExecutionIdValue = result.opt("execution_id")
+        if (taskIdValue !is String || taskIdValue.isBlank() ||
+            responseExecutionIdValue !is String || responseExecutionIdValue.isBlank()
+        ) {
+            throw GatewayException("gateway_execution_identity_missing")
+        }
+        if (!executionId.isNullOrBlank() && responseExecutionIdValue != executionId) {
+            throw GatewayException("gateway_execution_identity_mismatch")
+        }
+
         val verification = result.optJSONObject("verification")
             ?: throw GatewayException("gateway_verification_missing")
-        if (!verification.optBoolean("valid", false)) {
+        // JSON booleans are exact evidence fields; do not coerce strings such as "true".
+        if (verification.opt("valid") != true) {
             throw GatewayException("gateway_result_unverified")
+        }
+        val verificationStage = verification.opt("stage")
+        if (verificationStage !is String || verificationStage.isBlank()) {
+            throw GatewayException("gateway_verification_stage_missing")
         }
 
         return ExecuteResult(
             status = "completed",
-            taskId = result.optString("task_id", ""),
-            executionId = result.optString("execution_id", ""),
+            taskId = taskIdValue,
+            executionId = responseExecutionIdValue,
             result = answer,
-            verificationStage = verification.optString("stage", ""),
+            verificationStage = verificationStage,
         )
     }
 
