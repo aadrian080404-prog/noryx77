@@ -81,6 +81,71 @@ def test_gateway_ledger_marks_lost_provider_response_indeterminate(tmp_path):
     ledger.close()
 
 
+def test_crash_after_provider_success_before_ledger_commit_is_reconcilable(tmp_path):
+    import sqlite3
+
+    path = str(tmp_path / "gateway-crash-after-effect.sqlite")
+    calls = []
+    ledger = ProviderOperationLedger(path)
+    gateway = ProviderExecutionGateway(operation_ledger=ledger)
+
+    def provider(payload):
+        calls.append(payload)
+        return {"charged": True}
+
+    gateway.register(Provider(
+        "primary", frozenset({"payment"}), provider,
+        effect_class="non_idempotent",
+    ))
+    original_finish = ledger.finish
+
+    def fail_success_commit(operation_id, status, *, provider):
+        if status == "succeeded":
+            raise sqlite3.OperationalError("simulated crash before durable success commit")
+        return original_finish(operation_id, status, provider=provider)
+
+    ledger.finish = fail_success_commit
+    with pytest.raises(sqlite3.OperationalError, match="simulated crash"):
+        gateway.execute(
+            "payment", {"amount": 40}, principal_id="principal",
+            logical_target="merchant:crash-window",
+            authorize_capability="payment_execute", authorize=lambda *_: True,
+            operation_id="payment-crash-window-1",
+        )
+
+    # The provider may have applied the effect, but the durable dispatch intent
+    # remains visible and must be reconciled, never blindly retried.
+    assert len(calls) == 1
+    assert ledger.get("payment-crash-window-1").status == "dispatched"
+    ledger.close()
+
+    recovered_ledger = ProviderOperationLedger(
+        path,
+        authorize_reconciler_transaction=lambda db, actor, operation_id:
+            actor == "independent-reviewer",
+    )
+    reconciled = recovered_ledger.reconcile(
+        "payment-crash-window-1", actor_id="independent-reviewer",
+        outcome="applied", receipt_digest="b" * 64,
+    )
+    assert reconciled.status == "reconciled_applied"
+
+    recovered_gateway = ProviderExecutionGateway(operation_ledger=recovered_ledger)
+    recovered_gateway.register(Provider(
+        "primary", frozenset({"payment"}), provider,
+        effect_class="non_idempotent",
+    ))
+    with pytest.raises(RuntimeError, match="provider_operation_state_conflict"):
+        recovered_gateway.execute(
+            "payment", {"amount": 40}, principal_id="principal",
+            logical_target="merchant:crash-window",
+            authorize_capability="payment_execute", authorize=lambda *_: True,
+            operation_id="payment-crash-window-1",
+        )
+    assert len(calls) == 1
+    recovered_ledger.close()
+
+
 def test_reconciled_applied_operation_remains_fenced_against_replay(tmp_path):
     ledger = ProviderOperationLedger(
         str(tmp_path / "gateway-reconciled-applied.sqlite"),
