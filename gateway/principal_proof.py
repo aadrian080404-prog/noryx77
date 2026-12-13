@@ -144,7 +144,16 @@ class AuthenticatedPrincipal:
 class PrincipalKeyRegistry:
     """Explicit trust-anchor store; SQLite mode persists public-key enrollment and revocation."""
 
-    def __init__(self, *, sqlite_path: str | None = None) -> None:
+    def __init__(
+        self, *, sqlite_path: str | None = None,
+        enrollment_authority_public_key: bytes | None = None,
+    ) -> None:
+        if enrollment_authority_public_key is not None and (
+            type(enrollment_authority_public_key) is not bytes
+            or len(enrollment_authority_public_key) != _PUBLIC_KEY_SIZE
+        ):
+            raise ValueError("invalid_enrollment_authority_public_key")
+        self._enrollment_authority_public_key = enrollment_authority_public_key
         if sqlite_path is not None:
             _durable_sqlite_path(sqlite_path, "durable_principal_registry_path")
         self._records: dict[tuple[str, int], PrincipalKeyRecord] = {}
@@ -263,6 +272,44 @@ class PrincipalKeyRegistry:
                         self._db.execute("ROLLBACK")
                     raise
             self._records[identity] = record
+
+    @staticmethod
+    def enrollment_statement(record: PrincipalKeyRecord) -> bytes:
+        """Canonical bytes signed by the separately provisioned enrollment authority."""
+        if type(record) is not PrincipalKeyRecord or not record.is_well_formed():
+            raise ValueError("invalid_principal_key_record")
+        payload = {
+            "authority_ref": record.authority_ref,
+            "domain": "noryx7/principal-key-enrollment/v1",
+            "key_id": record.key_id,
+            "key_version": record.key_version,
+            "principal_id": record.principal_id,
+            "public_key_b64": __import__("base64").b64encode(record.public_key).decode("ascii"),
+        }
+        return json.dumps(
+            payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+        ).encode("utf-8")
+
+    def register_from_authority(
+        self, record: PrincipalKeyRecord, *, signature: bytes,
+    ) -> None:
+        """Enroll only when a signature verifies under the registry's pinned authority key.
+
+        The authority public key is provisioned out-of-band at registry construction;
+        it is never accepted from the enrollment request itself.
+        """
+        if self._enrollment_authority_public_key is None:
+            raise PermissionError("principal_enrollment_authority_not_configured")
+        if type(signature) is not bytes or len(signature) != _SIGNATURE_SIZE:
+            raise PermissionError("principal_enrollment_signature_invalid")
+        statement = self.enrollment_statement(record)
+        try:
+            Ed25519PublicKey.from_public_bytes(
+                self._enrollment_authority_public_key,
+            ).verify(signature, statement)
+        except (InvalidSignature, ValueError, TypeError):
+            raise PermissionError("principal_enrollment_signature_invalid") from None
+        self.register(record)
 
     def revoke(self, key_id: str, key_version: int) -> None:
         _text(key_id, "key_id")
