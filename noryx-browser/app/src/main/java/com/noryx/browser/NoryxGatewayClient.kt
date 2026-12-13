@@ -36,7 +36,9 @@ class NoryxGatewayClient internal constructor(
             baseUrl.startsWith("https://") ||
                 (BuildConfig.DEBUG && baseUrl.startsWith("http://"))
         ) { "gateway_https_required" }
-        require(bootstrapToken.isNotBlank()) { "gateway_bootstrap_required" }
+        if (bootstrapToken.isBlank()) {
+            throw GatewayException("gateway_proof_pairing_required")
+        }
         require(clientId.isNotBlank()) { "gateway_client_id_required" }
 
         val body = JSONObject()
