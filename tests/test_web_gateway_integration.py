@@ -46,3 +46,29 @@ def test_web_chat_uses_gateway_and_never_calls_runtime_directly(monkeypatch):
     assert response.status_code == 200
     assert response.json()["response"] == "gateway-routed response"
     assert gateway.calls == [("test-session", "hello", response.json()["execution_id"])]
+
+
+
+def test_web_health_exposes_runtime_security_posture_without_claiming_unconfigured_controls(monkeypatch):
+    from types import SimpleNamespace
+
+    expected_posture = {
+        "worker_envelope_required": False,
+        "state_journal_persistent": False,
+        "state_journal_encrypted": False,
+        "provider_operation_ledger_configured": False,
+        "independent_verifier_configured": False,
+        "external_kms_attested": False,
+    }
+    runtime = SimpleNamespace(
+        heartbeat_agents=lambda: (),
+        agent_runtime=SimpleNamespace(online=True),
+        security_posture=lambda: expected_posture,
+    )
+    monkeypatch.setattr(web_app, "get_runtime", lambda: runtime)
+
+    response = TestClient(web_app.app).get("/health")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "healthy"
+    assert response.json()["security_posture"] == expected_posture
