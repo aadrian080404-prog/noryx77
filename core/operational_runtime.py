@@ -5,6 +5,7 @@ from .operational_fabric import OperationalAgentFabric
 from .planning import Planner
 from .runtime import NORYXRuntime
 from .skill_qualification import SkillQualificationRegistry
+from .secure_memory import EncryptedMemoryStore
 
 
 class OperationalNORYXRuntime(NORYXRuntime):
@@ -81,7 +82,8 @@ class OperationalNORYXRuntime(NORYXRuntime):
     def security_posture(self) -> dict[str, object]:
         """Report configured controls without inferring protection from module presence."""
         journal = self.state_journal
-        memory_encrypted = type(self.memory).__name__ == "EncryptedMemoryStore"
+        memory_encrypted = isinstance(self.memory, EncryptedMemoryStore)
+        memory_persistent = memory_encrypted and self.memory.persistent
         provider_executor = self.hypersynth.tool_executor.provider_executor
         ledger = getattr(provider_executor, "operation_ledger", None)
         independent_verifier = self.hypersynth.kernel.universal_intelligence.independent_verifier
@@ -90,7 +92,7 @@ class OperationalNORYXRuntime(NORYXRuntime):
             "skill_qualification_configured": self.qualification_registry is not None,
             "state_journal_persistent": journal is not None,
             "state_journal_encrypted": journal is not None and journal.encrypted is True,
-            "memory_persistent": memory_encrypted,
+            "memory_persistent": memory_persistent,
             "memory_encrypted": memory_encrypted,
             "provider_executor_configured": provider_executor is not None,
             "provider_operation_ledger_configured": ledger is not None,
