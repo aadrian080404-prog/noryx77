@@ -493,3 +493,12 @@ Section 17 above records the earlier source snapshot in which the Release resour
 - Added `revoke_from_authority()`, which verifies Ed25519 against the registry's pinned authority key and confirms the record's authority reference before applying the existing durable revocation path.
 - Added tests for wrong issuer, authority-reference substitution, successful revocation and persistence across SQLite registry restart.
 - This is a signed revocation primitive, not a complete external revocation service: key rollover, authority rotation, independent audit receipts, propagation SLAs, offline-device policy and operational recovery remain open. The local administrative `revoke()` path remains available to trusted in-process administration.
+
+
+## 21. W06 / W03 — explicit independent verification and durable-memory profile
+
+- W06: `VerificationEngine.verify_output()` retains the legacy structural-presence behavior by default, but accepts an explicit independent verifier. When `require_independent=True`, absence of that verifier fails closed. Exceptions, non-boolean verdicts and negative verdicts are rejected with distinct reasons.
+- The verifier callback is only a contract boundary: its independence, authority, calibration and evidence must be governed outside this helper. This change does not turn a callback into cryptographic proof or semantic correctness by itself.
+- W03: `EncryptedMemoryStore` gains `require_persistent=True` for protected configurations. It rejects missing SQLite durability or a missing default key ID at construction; ordinary ephemeral configurations remain compatible.
+- Added regression tests for missing/failed/malformed independent verification and for durable encrypted-memory configuration.
+- Runtime wiring, independently governed verifier identities, key-provider lifecycle and protected-profile deployment remain separate integration gates.
