@@ -409,3 +409,69 @@ PR #213 remains open, draft and unmerged. `main` and `architecture-freeze-2026-0
 - W10/W11/W12: qualification, federation and financial-finality gates remain unchanged.
 
 This is a release-readiness finding, not a claim that the APK is compromised in the field or that a production endpoint accepted the static value. Do not mark the Android production authentication path complete until the remediation and adversarial tests above pass. PR #213 remains open and draft; main and the frozen architecture baseline remain untouched.
+
+
+## 18. Cross-workstream re-audit and Android fail-closed regression — 2026-12-13
+
+### Evidence correction for Android bootstrap state
+
+Section 17 above records the earlier source snapshot in which the Release resource contained a fixed bootstrap value. That finding is superseded by the later audited branch state:
+- `noryx-browser/app/src/main/res/values/gateway.xml` now has an empty Release bootstrap token.
+- The Debug overlay still has a debug-only bootstrap value and loopback HTTP endpoint.
+- `NoryxGatewayClient.authenticate()` rejects an empty/blank bootstrap token with `gateway_proof_pairing_required` before making a network request.
+- The Android client still does not implement Ed25519 challenge signing, public-key enrollment, or proof-bound session issuance. The browser remains unpaired rather than authenticated under the protected principal profile.
+- The client now has regression tests proving that both direct authentication and execution fail before any transport request when the Release bootstrap token is blank. This pins the no-silent-downgrade behavior; it does not implement pairing.
+
+### W01 — protected gateway profile configuration
+
+- `NoryxGateway` accepts a `PrincipalProofAuthority` only when it is durable and the injected runtime reports `protected_profile_enabled == True`.
+- `RuntimeAdapter.protected_profile_enabled` derives this from the concrete runtime's `hypersynth.kernel.require_worker_envelope` unless the runtime exposes an explicit boolean.
+- `OperationalNORYXRuntime` and `NORYXRuntime` default `require_worker_envelope=False`. Therefore enabling the proof authority requires deliberate construction of the runtime with the protected worker-envelope profile; merely configuring a durable principal registry is insufficient.
+- The HTTP challenge and proof endpoints do not create trust anchors. An authority-controlled enrollment process must register the public key before the challenge can be issued. The audited HTTP surface does not provide that enrollment ceremony.
+- Deployment readiness requires checking the actual runtime construction, durable registry/challenge paths, audience, TLS termination, enrollment governance and revocation. Source defaults do not prove deployed configuration.
+
+### W02 / W04 — canonical HYPERSYNTH execution and Recovery boundary
+
+- Current `Hypersynth.run()` admits and constructs all plan assignments, but executes the canonical assignment loop sequentially. The separate `AgentCoordinator` parallel scheduler is not substituted into this path.
+- `RecoveryController.run_concurrent_if_normal()` explicitly rejects SQLite-backed controllers with `durable_concurrent_admission_unavailable`, because its active-operation counter is process-local and cannot fence other processes.
+- The in-process bounded admission path is not a distributed lease. Durable Recovery uses `run_if_normal()` to serialize its guarded operation with SQLite recovery transitions.
+- This is an intentional fail-closed boundary. Do not remove the durable-controller rejection or enable parallel HYPERSYNTH dispatch until durable cross-process admission leases, owner/epoch fencing, cancellation/drain, crash expiry and external-effect reconciliation are implemented and tested.
+- OperationalAgentFabric is the canonical selector and applies qualification checks before dispatch and at result admission. That does not turn the execution loop into a concurrent scheduler.
+
+### W03 / W09 — memory and key material
+
+- `EncryptedMemoryStore` serializes and encrypts records before persistence; SQLite stores ciphertext and envelope/record metadata. An explicit usable key ID is required at write time. Persistent encrypted storage is optional and requires a stable external cipher/key provider.
+- The runtime requires a cipher and key ID when a persistent encrypted memory path is configured. The in-memory MemoryStore remains the default when no persistent path is supplied.
+- StateJournal encryption can be required by the operational runtime configuration; external KMS/HSM custody, key rotation/revocation authority and disaster recovery are still not established.
+- The security posture must report configured persistence and encryption separately from external key custody. A configured cipher is not evidence of hardware-backed or externally governed keys.
+
+### W05 / W12 — provider effects
+
+- ResilientProviderExecutor requires a caller-supplied stable operation ID whenever a ProviderOperationLedger is configured; generated per-call IDs are not accepted for ledger-backed crash recovery.
+- Expected provider effect class and contract version can be pinned across failover. Only explicit `not_applied` permits a secondary attempt; generic exceptions/timeouts remain indeterminate.
+- Ledger presence does not prove that every provider entrypoint is routed through it, that a remote provider honors idempotency, or that a receipt is signed and independently verifiable.
+- Provider status-query reconciliation, settlement and complete double-entry financial finality remain separate acceptance gates.
+
+### W06 / W07 — verification quality
+
+- The default `VerificationEngine.verify_output()` currently rejects null/empty output but otherwise reports `output_present`. It is structural presence verification, not semantic correctness, provenance authenticity or an independent proof.
+- An optional independent-verifier injection point exists, but configuration is reported separately and must be backed by an independently operated verifier and adversarial evidence before stronger claims are made.
+- FINCH isotonic calibration still requires trusted, independently governed real-world training/holdout evidence. A holdout split and a score mapping alone do not establish calibration.
+
+### W08 — egress
+
+- The durable EgressPolicy persists allow-list rules and expiring leases; lease expiry and revocation are checked at the application policy boundary.
+- The module explicitly does not install an OS firewall, pin DNS answers, validate redirects at the socket layer or control a physical radio. Device-level network enforcement remains open.
+
+### W10 / W11 — qualification and federation
+
+- SkillQualificationRegistry supports evidence-gated lifecycle and durable SQLite visibility, but evidence digests are not reviewer signatures and the registry is not a federated trust authority.
+- FederationQuorum validates a fixed membership epoch and vote evidence; the journal provides durable replay/conflict evidence. Neither provides distributed consensus, safe membership reconfiguration, replicated state or partition-safe finality.
+
+### Exact-HEAD verification boundary
+
+- Android regression test commit: `735300a8571bd25c7066d8d0eb506609849d8cbe`.
+- Operations evidence commit follows as a documentation-only change.
+- CI for the test commit must complete before claiming the new Android tests passed. Earlier CI on the preceding HEAD does not cover this test addition.
+- No production readiness, Android pairing completion, distributed execution, semantic-proof, OS-level egress or financial-finality claim is made.
+- PR #213 remains open, draft and unmerged. `main` and `architecture-freeze-2026-09-06` remain untouched.
