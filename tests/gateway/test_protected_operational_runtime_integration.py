@@ -16,6 +16,7 @@ from gateway.principal_proof import (
 )
 from gateway.runtime_adapter import RuntimeAdapter
 from gateway.server import NoryxGateway
+from core.crypto import AuthenticatedCipher, InMemoryKeyProvider
 from core.operational_runtime import OperationalNORYXRuntime
 from core.skill_qualification import SkillQualificationRegistry
 from noryx7_runtime.model_fabric import ModelFabric
@@ -63,6 +64,18 @@ def test_authenticated_gateway_protected_runtime_never_commits_uncommitted_outpu
             runtime_id="protected-gateway-integration",
         ),
         qualification_registry=qualification,
+        state_journal_path=str(tmp_path / "protected-state.sqlite3"),
+        state_journal_cipher=AuthenticatedCipher(
+            InMemoryKeyProvider({"protected-state-key": b"s" * 32})
+        ),
+        state_journal_key_id="protected-state-key",
+        memory_store_path=str(tmp_path / "protected-memory.sqlite3"),
+        memory_store_cipher=AuthenticatedCipher(
+            InMemoryKeyProvider({"protected-memory-key": b"m" * 32})
+        ),
+        memory_store_key_id="protected-memory-key",
+        require_persistent_memory=True,
+        independent_verifier=lambda task, assessments: None,
         require_worker_envelope=True,
     )
     proof_path = str(tmp_path / "principal-proof.sqlite3")
