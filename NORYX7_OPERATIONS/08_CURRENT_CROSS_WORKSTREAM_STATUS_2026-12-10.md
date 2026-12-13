@@ -485,3 +485,11 @@ Section 17 above records the earlier source snapshot in which the Release resour
 - The existing `register()` API remains an explicit low-level provisioning/bootstrap path for compatibility and offline administration. It is not silently treated as authority-signed enrollment.
 - This is a local cryptographic enrollment primitive, not yet a complete enrollment ceremony: authority-key provisioning/rotation, authenticated reviewer workflow, signed revocation, hardware-backed device key generation, Android challenge signing and deployment wiring remain open. Production gateway configuration must not infer that a registry populated through the legacy bootstrap API has passed an online enrollment ceremony.
 - CI on the new code head must complete before this change is treated as verified. No production-readiness or complete W01 claim is made.
+
+
+## 20. W01 / W09 — authority-signed key revocation
+
+- Added a versioned canonical revocation statement binding key ID, key version and the enrollment authority reference.
+- Added `revoke_from_authority()`, which verifies Ed25519 against the registry's pinned authority key and confirms the record's authority reference before applying the existing durable revocation path.
+- Added tests for wrong issuer, authority-reference substitution, successful revocation and persistence across SQLite registry restart.
+- This is a signed revocation primitive, not a complete external revocation service: key rollover, authority rotation, independent audit receipts, propagation SLAs, offline-device policy and operational recovery remain open. The local administrative `revoke()` path remains available to trusted in-process administration.
