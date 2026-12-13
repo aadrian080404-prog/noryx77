@@ -260,6 +260,11 @@ class OfflineRuntime:
     def queue(self) -> OfflineSyncQueue:
         return self._queue
 
+    def close(self) -> None:
+        close_queue = getattr(self._queue, "close", None)
+        if callable(close_queue):
+            close_queue()
+
     def install_snapshot(self, snapshot: OfflineSnapshot) -> None:
         if not self._authenticated_snapshot(snapshot):
             raise OfflineDeniedError("invalid_offline_snapshot")
