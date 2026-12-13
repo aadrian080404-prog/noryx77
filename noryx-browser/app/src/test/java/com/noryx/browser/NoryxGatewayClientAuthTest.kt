@@ -107,7 +107,7 @@ class NoryxGatewayClientAuthTest {
                 "POST",
                 "/v1/session",
                 """{"bootstrap_token":"debug-only-token","client_id":"noryx-browser-android"}""",
-                null,
+                "sensitive-test-bearer-token",
             )
 
             assertEquals(302, response.code)
