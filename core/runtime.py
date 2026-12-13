@@ -157,6 +157,7 @@ class NORYXRuntime:
         key_id: str,
         snapshot_authenticator,
         clock,
+        queue_path: str | None = None,
     ) -> None:
         """Configure the canonical fail-closed offline runtime."""
         self._offline = OfflineRuntime(
@@ -166,6 +167,7 @@ class NORYXRuntime:
             cipher=BoundAuthenticatedCipher(cipher, key_id=key_id),
             clock=clock,
             snapshot_authenticator=snapshot_authenticator,
+            queue_path=queue_path,
         )
         self.audit.record(
             "offline_runtime_configured",
@@ -178,6 +180,10 @@ class NORYXRuntime:
 
     def close(self) -> None:
         """Close durable runtime resources; safe to call more than once."""
+        if self._offline is not None:
+            close_offline = getattr(self._offline, "close", None)
+            if callable(close_offline):
+                close_offline()
         if self.state_journal is not None:
             self.state_journal.close()
         if isinstance(self.memory, EncryptedMemoryStore):
