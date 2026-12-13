@@ -312,6 +312,46 @@ class PrincipalKeyRegistry:
             raise PermissionError("principal_enrollment_signature_invalid") from None
         self.register(record)
 
+    @staticmethod
+    def revocation_statement(
+        key_id: str, key_version: int, authority_ref: str,
+    ) -> bytes:
+        """Canonical statement for authority-approved revocation."""
+        _text(key_id, "key_id")
+        _text(authority_ref, "authority_ref")
+        if type(key_version) is not int or key_version <= 0:
+            raise ValueError("invalid_key_version")
+        payload = {
+            "authority_ref": authority_ref,
+            "domain": "noryx7/principal-key-revocation/v1",
+            "key_id": key_id,
+            "key_version": key_version,
+        }
+        return json.dumps(
+            payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+        ).encode("utf-8")
+
+    def revoke_from_authority(
+        self, key_id: str, key_version: int, *, authority_ref: str,
+        signature: bytes,
+    ) -> None:
+        """Revoke a key only with a signature from the pinned enrollment authority."""
+        if self._enrollment_authority_public_key is None:
+            raise PermissionError("principal_enrollment_authority_not_configured")
+        if type(signature) is not bytes or len(signature) != _SIGNATURE_SIZE:
+            raise PermissionError("principal_revocation_signature_invalid")
+        statement = self.revocation_statement(key_id, key_version, authority_ref)
+        try:
+            Ed25519PublicKey.from_public_bytes(
+                self._enrollment_authority_public_key,
+            ).verify(signature, statement)
+        except (InvalidSignature, ValueError, TypeError):
+            raise PermissionError("principal_revocation_signature_invalid") from None
+        record = self.get_active(key_id, key_version)
+        if record.authority_ref != authority_ref:
+            raise PermissionError("principal_revocation_authority_binding_mismatch")
+        self.revoke(key_id, key_version)
+
     def revoke(self, key_id: str, key_version: int) -> None:
         _text(key_id, "key_id")
         if type(key_version) is not int or key_version <= 0:
