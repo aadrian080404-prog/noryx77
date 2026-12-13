@@ -93,3 +93,23 @@ def test_runtime_offline_durable_queue_survives_runtime_restart(tmp_path):
     assert pending[0].execution.execution_id == "exec-1"
     assert reopened.offline.queue.decrypt("exec-1") != b""
     reopened.close()
+
+
+
+def test_runtime_reconciles_prepared_queue_records_against_state_store(tmp_path):
+    queue_path = str(tmp_path / "offline-reconcile.sqlite3")
+    runtime = _runtime(queue_path)
+    runtime.install_offline_snapshot(_snapshot("exec-1"))
+    from core.offline import OfflineExecution
+
+    payload = b"prepared"
+    execution = OfflineExecution(
+        "exec-1", "exec-1", "local-analysis", "compute_local",
+        hashlib.sha256(payload).hexdigest(), "0",
+    )
+    runtime.offline.queue.enqueue(execution, payload)
+
+    result = runtime.reconcile_offline_queue()
+    assert result == {"promoted": 0, "discarded": 1}
+    assert len(runtime.offline.queue) == 0
+    runtime.close()
