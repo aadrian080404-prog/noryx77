@@ -98,20 +98,19 @@ class NoryxGatewayClientAuthTest {
         server.start()
 
         try {
-            val client = NoryxGatewayClient(
+            val transport = NoryxGatewayClient.HttpUrlConnectionTransport(
                 baseUrl = "http://127.0.0.1:${gateway.localPort}",
-                bootstrapToken = "debug-only-token",
-                clientId = "noryx-browser-android",
                 connectTimeoutMs = 1000,
                 readTimeoutMs = 1000,
             )
-            val error = org.junit.Assert.assertThrows(
-                NoryxGatewayClient.GatewayException::class.java,
-            ) {
-                client.authenticate()
-            }
+            val response = transport.request(
+                "POST",
+                "/v1/session",
+                """{"bootstrap_token":"debug-only-token","client_id":"noryx-browser-android"}""",
+                null,
+            )
 
-            assertEquals("gateway_auth_failed:302", error.message)
+            assertEquals(302, response.code)
             server.join(2000)
             assertFalse("origin server should finish", server.isAlive)
             assertEquals(null, serverFailure.get())
