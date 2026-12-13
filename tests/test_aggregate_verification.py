@@ -102,3 +102,37 @@ def test_aggregate_verification_rejects_noncanonical_expected_identifiers():
         expected_execution_id="exec-1", expected_task_ids=("a", HostileString("b")),
     )
     assert checks[0].reason == "invalid_expected_task_ids"
+
+
+def test_output_verification_requires_explicit_independent_verifier_when_policy_demands_it():
+    engine = VerificationEngine()
+    result = engine.verify_output("non-empty", require_independent=True)
+    assert not result.valid
+    assert result.reason == "independent_verifier_required"
+
+
+def test_output_verification_uses_independent_verifier_and_fails_closed():
+    engine = VerificationEngine()
+    assert engine.verify_output(
+        {"answer": 42}, independent_verifier=lambda output: output["answer"] == 42,
+        require_independent=True,
+    ).reason == "independent_verification_passed"
+    assert engine.verify_output(
+        {"answer": 41}, independent_verifier=lambda output: output["answer"] == 42,
+        require_independent=True,
+    ).reason == "independent_verification_failed"
+    assert engine.verify_output(
+        "output", independent_verifier=lambda output: 1,
+        require_independent=True,
+    ).reason == "invalid_independent_verdict"
+    assert engine.verify_output(
+        "output", independent_verifier=lambda output: (_ for _ in ()).throw(RuntimeError()),
+        require_independent=True,
+    ).reason == "independent_verifier_error"
+
+
+def test_output_verification_rejects_malformed_verification_policy():
+    engine = VerificationEngine()
+    assert engine.verify_output("ok", require_independent=1).reason == "invalid_verification_policy"
+    assert engine.verify_output("ok", stage="").reason == "invalid_stage"
+    assert engine.verify_output("ok", independent_verifier=object()).reason == "invalid_independent_verifier"
