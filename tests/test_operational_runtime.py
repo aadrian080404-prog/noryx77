@@ -354,3 +354,22 @@ def test_operational_runtime_security_posture_does_not_infer_controls_from_impor
     assert posture["provider_operation_ledger_configured"] is False
     assert posture["independent_verifier_configured"] is False
     runtime.close()
+
+
+
+def test_operational_runtime_security_posture_distinguishes_ephemeral_encrypted_memory(tmp_path):
+    from core.crypto import AuthenticatedCipher, InMemoryKeyProvider
+    from core.secure_memory import EncryptedMemoryStore
+
+    provider = InMemoryKeyProvider({"ephemeral-key": b"e" * 32})
+    cipher = AuthenticatedCipher(provider)
+    runtime = OperationalNORYXRuntime(
+        model_fabric=ModelFabric([FakeOperationalModel()], runtime_id="posture-ephemeral-memory"),
+    )
+    runtime.memory = EncryptedMemoryStore(
+        cipher, namespace="ephemeral-posture", key_id="ephemeral-key",
+    )
+    posture = runtime.security_posture()
+    assert posture["memory_encrypted"] is True
+    assert posture["memory_persistent"] is False
+    runtime.close()
