@@ -126,6 +126,12 @@ class ResilientProviderExecutor:
         if operation_id_length > 128:
             raise ValueError("invalid_provider_operation_id")
 
+        # Reject an initially unauthorized request before creating a durable
+        # PREPARED ledger record. Authorization is checked again for each
+        # dispatch attempt and immediately before crossing the provider boundary.
+        if authorize(principal_id, authorize_capability, logical_target) is not True:
+            raise PermissionError("execution_not_authorized")
+
         if self.operation_ledger is not None:
             self.operation_ledger.prepare(
                 operation_id, principal_id=principal_id, capability=capability,
