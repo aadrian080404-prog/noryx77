@@ -201,3 +201,23 @@ def test_provider_failure_rejects_derived_effect_classification():
             "derived effect classification",
             effect_status=ExtendedString("not_applied"),
         )
+
+
+
+def test_initial_provider_authorization_denial_does_not_create_ledger_operation(tmp_path):
+    ledger = ProviderOperationLedger(str(tmp_path / "denied-before-prepare.sqlite"))
+    executor = ResilientProviderExecutor(operation_ledger=ledger)
+    executor.register(Provider("primary", frozenset({"payment"}), lambda payload: pytest.fail("provider_must_not_run")))
+
+    with pytest.raises(PermissionError, match="execution_not_authorized"):
+        executor.execute(
+            "payment",
+            {"amount": 100},
+            principal_id="user",
+            logical_target="payment:merchant",
+            authorize=lambda principal, capability, target: False,
+            operation_id="denied-payment-op",
+        )
+
+    assert ledger.get("denied-payment-op") is None
+    ledger.close()
