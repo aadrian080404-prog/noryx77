@@ -259,3 +259,40 @@ def test_operational_runtime_wires_provider_ledger_and_independent_verifier(tmp_
     assert runtime.hypersynth.kernel.universal_intelligence.independent_verifier is independent_verifier
     runtime.close()
     ledger.close()
+
+
+
+def test_operational_runtime_independent_verifier_receives_digest_bound_evidence():
+    from core.contracts import VerificationResult
+    from core.universal_intelligence import independent_verification_binding
+
+    calls = []
+
+    def independent_verifier(task, assessments):
+        binding = independent_verification_binding(task, assessments)
+        calls.append(binding)
+        return VerificationResult(
+            True, "independent_semantic_verification",
+            "test_verdict", binding,
+        )
+
+    runtime = OperationalNORYXRuntime(
+        model_fabric=ModelFabric([FakeOperationalModel()], runtime_id="operational-independent-verifier"),
+        independent_verifier=independent_verifier,
+    )
+    task = TaskSpec(
+        task_id="independent-verifier-task",
+        task_type="conversation",
+        objective="Produce a bounded answer and independently verify the exact result.",
+        input="test",
+        constraints={},
+        verification_requirements=("agent_result",),
+        risk_class="normal",
+        execution_id="independent-verifier-execution",
+    )
+    result = runtime.run_hypersynth(task)
+    assert calls
+    assert len(calls[0]) == 2
+    assert result["universal_intelligence"].verification.valid is True
+    assert result["universal_intelligence"].commit_eligible is True
+    runtime.close()
