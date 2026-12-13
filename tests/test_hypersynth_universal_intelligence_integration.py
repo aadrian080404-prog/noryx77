@@ -82,7 +82,7 @@ def test_high_risk_task_is_blocked_before_semantic_verifier_can_grant_commit():
     result = runtime.run(high_risk_task)
 
     assert result["status"] == "rejected"
-    assert result["verification"].reason == "risk_requires_explicit_review"
+    assert result["verification"].reason == "security"
     assert verifier_calls == []
 
 
