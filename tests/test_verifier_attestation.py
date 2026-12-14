@@ -40,6 +40,7 @@ def test_signed_attestation_accepts_exact_task_assessment_and_execution_binding(
         task_sha256=TASK,
         assessments_sha256=ASSESSMENTS,
         execution_id=EXECUTION,
+        recovery_epoch=0,
     )
 
 
