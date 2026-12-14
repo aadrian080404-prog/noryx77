@@ -80,6 +80,7 @@ class StateJournal:
         self.max_commits = max_commits
         self._cipher = cipher
         self._key_id = key_id
+        self._require_encryption = require_encryption
         self._key_lifecycle = key_lifecycle
         self._lock = RLock()
         self._closed = False
@@ -166,7 +167,13 @@ class StateJournal:
             payload = json.loads(state_json, parse_constant=_reject_nonfinite_json_constant, object_pairs_hook=_reject_duplicate_json_object)
         except (TypeError, ValueError, json.JSONDecodeError) as exc:
             raise RuntimeError("invalid_state_journal_payload") from exc
-        if isinstance(payload, dict) and payload.get("__noryx7_encrypted__") is True:
+        encrypted_payload = (
+            type(payload) is dict
+            and payload.get("__noryx7_encrypted__") is True
+        )
+        if self._require_encryption and not encrypted_payload:
+            raise RuntimeError("state_journal_plaintext_record_forbidden")
+        if encrypted_payload:
             if self._cipher is None:
                 raise RuntimeError("state_journal_decryption_key_required")
             try:
