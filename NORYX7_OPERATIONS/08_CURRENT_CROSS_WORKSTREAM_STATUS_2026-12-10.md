@@ -560,3 +560,30 @@ Regression tests cover an execution-identity mismatch, a string-valued `"true"` 
 Exact implementation commits: `81d3e039dbf6381473a5e66ae04bad65419b352b` and `d8ba5a460fb73b2e16b0c77706563376dff52331`.
 
 Validation on `d8ba5a460fb73b2e16b0c77706563376dff52331`: NORYX7 Tests, Core Verification, JARVIS Polyglot Verification, Source Secrecy, and Runner Smoke succeeded. Python suite: 1,602 passed and 34 subtests passed. Foundation Verification was queued/pending at the latest check; therefore Android Gradle verification for this exact HEAD remains unconfirmed. The earlier Foundation run on `37d7472` failed while resolving Gradle dependencies because Maven Central returned HTTP 429; that failure did not report a Kotlin compile or test assertion failure.
+
+
+## 26. W06 — independent-verifier authenticity gap and Android JVM test runtime (2026-12-14)
+
+### Independent-verifier authenticity finding
+
+A source-and-test audit of `core/universal_intelligence.py` found that `independent_verification_binding()` binds the canonical task and assessment digests, but the UIF currently accepts a plain `VerificationResult` returned by an injected callable. The acceptance check requires the expected digest strings in `details`, the expected stage and a positive boolean; it does not authenticate the verifier identity, verify a signature, enforce an authority/key version, or check an attestation expiry/revocation state.
+
+The current positive-path unit tests construct exactly such a callback locally and echo the expected digests. This demonstrates contract conformance, not independent operation. Consequently, `commit_eligible=True` from this local API must not be interpreted as cryptographic proof that a separate verifier produced the verdict. The production integration gate remains closed until the callback result is replaced or wrapped by a versioned signed attestation verified against an out-of-band pinned trust anchor, with verifier identity, task digest, assessment digest, issued/expiry times, key version and revocation policy bound into the signed statement. The trust-anchor provisioning and verifier execution must be governed outside the process that is asking for commit.
+
+No weakening of the current fail-closed HYPERSYNTH path is authorized. Do not enable protected commits merely because a callback is present or because the digest strings match.
+
+### Android local JVM test correction
+
+Commit `cc8c42a9c7cc0b2fa876fd5105e0c15561144548` adds `org.json:json:20240303` as a test-only dependency in `noryx-browser/app/build.gradle.kts`. Android framework JSON APIs are stubbed in local JVM tests; the pure JVM tests need a real implementation. The dependency is scoped to `testImplementation` and does not replace the Android runtime API in the application artifact.
+
+On the exact commit, Python/Core/JARVIS/Runner Smoke/Source Secrecy checks had succeeded at the latest poll. Foundation had advanced through dependency verification and the complete Python suite, and was still executing `Verify NORYX Browser`; the Android result was therefore pending and must not be inferred from the dependency change alone.
+
+### Cross-segment consequence
+
+- W01/W09/W10: the W06 verifier trust anchor must use explicit authority provisioning, versioning and revocation; it must not reuse a session client label as an authority identity.
+- W02/W04: a signed verdict must bind the exact canonical execution and Recovery epoch; no parallel dispatch is enabled by this finding.
+- W03/W05/W12: the signed attestation must be durably associated with the ledger reconciliation and state commit, without claiming cross-database atomicity.
+- W07: verifier identity and calibration dataset provenance must be separate claims; a valid signature authenticates the issuer, not the truth of its semantic judgment.
+- W08/W11: network transport and federation membership must not silently become trust anchors for verifier identity.
+
+This is an audit finding and an implementation gate, not a claim that signed verifier attestation or production integration has already been implemented. PR #213 remains open and draft; main and the frozen architecture baseline are unchanged.
