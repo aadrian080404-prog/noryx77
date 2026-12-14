@@ -59,6 +59,7 @@ class VerifierAttestation:
     task_sha256: str
     assessments_sha256: str
     execution_id: str
+    recovery_epoch: int
     issued_at: int
     expires_at: int
     verdict: bool
@@ -75,6 +76,8 @@ class VerifierAttestation:
             and type(self.assessments_sha256) is str
             and _DIGEST_RE.fullmatch(self.assessments_sha256) is not None
             and _text(self.execution_id, "execution_id")
+            and type(self.recovery_epoch) is int
+            and self.recovery_epoch >= 0
             and type(self.issued_at) is int
             and self.issued_at > 0
             and type(self.expires_at) is int
@@ -95,6 +98,7 @@ class VerifierAttestation:
             "task_sha256": self.task_sha256,
             "assessments_sha256": self.assessments_sha256,
             "execution_id": self.execution_id,
+            "recovery_epoch": self.recovery_epoch,
             "issued_at": self.issued_at,
             "expires_at": self.expires_at,
             "verdict": self.verdict,
@@ -154,6 +158,7 @@ class VerifierTrustStore:
         task_sha256: str,
         assessments_sha256: str,
         execution_id: str,
+        recovery_epoch: int,
     ) -> bool:
         if type(attestation) is not VerifierAttestation or not attestation.is_well_formed():
             return False
@@ -162,6 +167,7 @@ class VerifierTrustStore:
             or type(assessments_sha256) is not str
             or _DIGEST_RE.fullmatch(assessments_sha256) is None
             or not _text(execution_id, "execution_id")
+            or type(recovery_epoch) is not int or recovery_epoch < 0
         ):
             return False
         if (
@@ -169,6 +175,7 @@ class VerifierTrustStore:
             or attestation.task_sha256 != task_sha256
             or attestation.assessments_sha256 != assessments_sha256
             or attestation.execution_id != execution_id
+            or attestation.recovery_epoch != recovery_epoch
         ):
             return False
         identity = (attestation.verifier_id, attestation.key_id, attestation.key_version)
