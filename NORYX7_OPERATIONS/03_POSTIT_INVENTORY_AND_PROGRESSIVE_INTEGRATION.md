@@ -1841,3 +1841,21 @@ No claim of production readiness, impenetrable security, distributed execution, 
 - Continue W06/W07/W10 together around evidence provenance, independent qualification and holdout governance.
 - Continue W08/W11 around enforceable network boundaries and membership-safe federation; local policy and vote journaling are not substitutes for OS enforcement or distributed consensus.
 - PR #213 remains open, draft and unmerged. `main` and `architecture-freeze-2026-09-06` remain untouched. No production-readiness, impenetrable-security, distributed-execution or financial-finality claim is made.
+
+
+## 63. Strict transactional provider reconciliation — W05/W09/W12 (2026-12-14)
+
+- Added an opt-in require_transactional_reconciliation policy to ProviderOperationLedger. When enabled, construction fails closed unless a transactional authority callback is supplied; the legacy external callback cannot satisfy this policy.
+- The transactional authority callback executes on the ledger's SQLite connection while the reconciliation transaction is open. An authorization denial or callback exception aborts the transition.
+- Added regression coverage for missing transactional authority, legacy-only authority under strict mode, exact-boolean policy validation, authorization observed inside the write transaction, and rollback of authority-side database writes when authorization denies.
+- This is a local SQLite atomicity guarantee only. It does not provide a provider-signed receipt, external revocation atomicity, cross-database ACID, provider idempotency, settlement, or financial finality.
+- Strict mode is opt-in and does not silently change legacy runtime configurations. A production integration must explicitly supply a trusted authority implementation and must not treat a digest supplied by the caller as proof that a provider issued a receipt.
+- Code commits: f89fbb38b1e64046f53a7476bde76da0f51127bd, 72a1f189853df3f6896f7cf320c45fa5ce4c9bea, 329c048f62100ef47bb9221398c744f1c48aae98.
+- Exact-HEAD CI for the latest commit is pending; no passing test count is claimed until it completes.
+
+### Cross-segment follow-through
+- W01/W09: the transactional authority must bind reviewer identity to a trusted principal/key lifecycle; a string actor ID alone is not an authenticated reviewer.
+- W03/W04: a provider reconciliation event is not a StateJournal or encrypted-memory commit; crash repair across those independent stores remains a separate protocol.
+- W06/W07/W10: verifier attestation, FINCH confidence and reviewer qualification remain distinct evidence classes. None can be substituted for a provider's signed effect receipt.
+- W08/W11: local database serialization does not establish network enforcement or distributed consensus.
+- W12: a reconciled provider operation is not settlement finality; signed provider evidence and independently auditable accounting remain required.
