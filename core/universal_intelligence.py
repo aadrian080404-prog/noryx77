@@ -271,7 +271,7 @@ class UniversalIntelligenceFabric:
                 expected_binding = independent_verification_binding(task, assessments)
                 task_digest = expected_binding[0].split("=", 1)[1]
                 assessments_digest = expected_binding[1].split("=", 1)[1]
-                attestation = self.independent_attestation_provider(task, assessments)
+                attestation = self.independent_attestation_provider(task, assessments, recovery_epoch)
                 authenticated = (
                     type(recovery_epoch) is int and recovery_epoch >= 0
                     and type(attestation) is VerifierAttestation
