@@ -221,7 +221,7 @@ class RuntimeEncryptedMemoryTests(unittest.TestCase):
                 "runtime-independent-verifier", "runtime-key", 1,
                 binding[0].split("=", 1)[1], binding[1].split("=", 1)[1],
                 task.execution_id, recovery_epoch, now - 5, now + 60,
-                True, b"\\x00" * 64,
+                True, b"\x00" * 64,
             )
             return replace(unsigned, signature=private.sign(unsigned.statement()))
 
@@ -269,7 +269,7 @@ class RuntimeEncryptedMemoryTests(unittest.TestCase):
                 "runtime-independent-verifier", "runtime-key", 1,
                 binding[0].split("=", 1)[1], binding[1].split("=", 1)[1],
                 task.execution_id, recovery_epoch + 1, now - 5, now + 60,
-                True, b"\\x00" * 64,
+                True, b"\x00" * 64,
             )
             return replace(unsigned, signature=private.sign(unsigned.statement()))
 
