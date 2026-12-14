@@ -266,7 +266,9 @@ class UniversalIntelligenceFabric:
         if contradiction:
             verification = VerificationResult(False, "universal_intelligence", "contradiction_or_uncertainty", (f"evidence_coverage={coverage:.3f}", f"budget={budget}", f"risk_high={high_risk}"))
         authenticated = False
-        if self.independent_attestation_provider is not None:
+        if contradiction:
+            pass
+        elif self.independent_attestation_provider is not None:
             try:
                 expected_binding = independent_verification_binding(task, assessments)
                 task_digest = expected_binding[0].split("=", 1)[1]
