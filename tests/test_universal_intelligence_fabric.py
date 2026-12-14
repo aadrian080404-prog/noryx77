@@ -67,8 +67,11 @@ def test_specialists_have_no_authorization_or_commit_surface():
     assert not hasattr(UniversalIntelligenceFabric, "authorize")
 
 
-def test_fabric_requires_explicit_independent_semantic_verifier():
+def test_legacy_plain_verifier_result_cannot_authorize_commit():
+    called = []
+
     def verifier(_task, _assessments):
+        called.append(True)
         return VerificationResult(True, "independent_semantic_verification", "independent_check_passed", independent_verification_binding(_task, _assessments))
 
     result = UniversalIntelligenceFabric(independent_verifier=verifier).assess(
@@ -76,12 +79,14 @@ def test_fabric_requires_explicit_independent_semantic_verifier():
         (DomainAssessment("scientific", "bounded conclusion", evidence(), 0.9, 0.1, (), "normal", "pythagorean"),),
         budget="specialist",
     )
-    assert result.verification.valid
-    assert result.commit_eligible
-    assert result.metadata["calibration_status"] == "independent_verified"
+    assert not result.verification.valid
+    assert result.verification.reason == "independent_verifier_attestation_required"
+    assert not result.commit_eligible
+    assert result.metadata["calibration_status"] == "uncalibrated"
+    assert called == []
 
 
-def test_independent_verifier_must_explicitly_clear_high_uncertainty():
+def test_legacy_verifier_cannot_clear_high_uncertainty_without_signed_attestation():
     observed = {}
 
     def verifier(_task, assessments):
@@ -95,11 +100,89 @@ def test_independent_verifier_must_explicitly_clear_high_uncertainty():
         task(),
         (DomainAssessment("scientific", "uncertain conclusion", evidence(), 0.1, 0.95, (), "normal", "eurelian"),),
     )
-    assert observed["uncertainty"] == 0.95
-    assert result.verification.valid
-    assert result.commit_eligible
+    assert observed == {}
+    assert not result.verification.valid
+    assert result.verification.reason == "independent_verifier_attestation_required"
+    assert not result.commit_eligible
     assert result.metadata["high_uncertainty"] is True
 
+
+
+def test_signed_verifier_attestation_is_required_for_uif_commit_eligibility():
+    from dataclasses import replace
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from core.verifier_attestation import VerifierAttestation, VerifierKey, VerifierTrustStore
+
+    private = Ed25519PrivateKey.generate()
+    public = private.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    key = VerifierKey("independent-lab", "uif-key", 1, public)
+    now = 1_800_000_000
+    trust = VerifierTrustStore((key,), clock=lambda: now)
+
+    def provider(current_task, assessments):
+        binding = independent_verification_binding(current_task, assessments)
+        task_digest = binding[0].split("=", 1)[1]
+        assessments_digest = binding[1].split("=", 1)[1]
+        unsigned = VerifierAttestation(
+            "independent-lab", "uif-key", 1,
+            task_digest, assessments_digest, current_task.execution_id,
+            now - 5, now + 60, True, b"\\x00" * 64,
+        )
+        return replace(unsigned, signature=private.sign(unsigned.statement()))
+
+    result = UniversalIntelligenceFabric(
+        independent_attestation_provider=provider,
+        verifier_trust_store=trust,
+    ).assess(
+        task(),
+        (DomainAssessment("scientific", "bounded conclusion", evidence(), 0.9, 0.1, (), "normal", "pythagorean"),),
+        budget="specialist",
+    )
+    assert result.verification.valid
+    assert result.verification.reason == "signed_independent_semantic_verification_ok"
+    assert result.commit_eligible
+    assert result.metadata["calibration_status"] == "independent_verified"
+
+
+def test_signed_verifier_attestation_rejects_assessment_digest_substitution():
+    from dataclasses import replace
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from core.verifier_attestation import VerifierAttestation, VerifierKey, VerifierTrustStore
+
+    private = Ed25519PrivateKey.generate()
+    public = private.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    key = VerifierKey("independent-lab", "uif-key", 1, public)
+    now = 1_800_000_000
+    trust = VerifierTrustStore((key,), clock=lambda: now)
+
+    def provider(current_task, assessments):
+        binding = independent_verification_binding(current_task, assessments)
+        unsigned = VerifierAttestation(
+            "independent-lab", "uif-key", 1,
+            binding[0].split("=", 1)[1], "0" * 64,
+            current_task.execution_id, now - 5, now + 60, True,
+            b"\\x00" * 64,
+        )
+        return replace(unsigned, signature=private.sign(unsigned.statement()))
+
+    result = UniversalIntelligenceFabric(
+        independent_attestation_provider=provider,
+        verifier_trust_store=trust,
+    ).assess(
+        task(),
+        (DomainAssessment("scientific", "bounded conclusion", evidence(), 0.9, 0.1, (), "normal", "pythagorean"),),
+    )
+    assert not result.verification.valid
+    assert result.verification.reason == "signed_independent_semantic_verification_failed"
+    assert not result.commit_eligible
 
 def test_fabric_rejects_untrusted_or_wrong_stage_verifier_result():
     def wrong_stage(_task, _assessments):
