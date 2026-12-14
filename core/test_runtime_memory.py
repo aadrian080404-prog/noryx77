@@ -194,6 +194,101 @@ class RuntimeEncryptedMemoryTests(unittest.TestCase):
         self.assertEqual(observed["uncertainty"], 1.0)
         runtime.close()
 
+
+    def test_runtime_commits_only_after_signed_verifier_attestation_bound_to_recovery_epoch(self):
+        from dataclasses import replace
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from .contracts import TaskSpec
+        from .memory import MemoryStore
+        from .universal_intelligence import independent_verification_binding
+        from .verifier_attestation import VerifierAttestation, VerifierKey, VerifierTrustStore
+
+        private = Ed25519PrivateKey.generate()
+        public = private.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+        key = VerifierKey("runtime-independent-verifier", "runtime-key", 1, public)
+        now = 1_800_000_000
+        trust = VerifierTrustStore((key,), clock=lambda: now)
+        observed = {}
+
+        def attestation_provider(task, assessments, recovery_epoch):
+            observed["recovery_epoch"] = recovery_epoch
+            binding = independent_verification_binding(task, assessments)
+            unsigned = VerifierAttestation(
+                "runtime-independent-verifier", "runtime-key", 1,
+                binding[0].split("=", 1)[1], binding[1].split("=", 1)[1],
+                task.execution_id, recovery_epoch, now - 5, now + 60,
+                True, b"\\x00" * 64,
+            )
+            return replace(unsigned, signature=private.sign(unsigned.statement()))
+
+        runtime = NORYXRuntime(
+            independent_attestation_provider=attestation_provider,
+            verifier_trust_store=trust,
+        )
+        result = runtime.run_hypersynth(TaskSpec(
+            task_id="signed-runtime-commit",
+            task_type="compute",
+            objective="verify and commit only signed evidence",
+            input="bounded input",
+        ))
+        self.assertEqual(result["status"], "completed", result)
+        self.assertTrue(result["state_commit"])
+        self.assertTrue(result["memory_persisted"])
+        self.assertEqual(observed["recovery_epoch"], 0)
+        self.assertTrue(result["universal_intelligence"].commit_eligible)
+        self.assertEqual(
+            result["universal_intelligence"].metadata["calibration_status"],
+            "signed_independent_verified",
+        )
+        runtime.close()
+
+    def test_runtime_rejects_signed_attestation_for_different_recovery_epoch(self):
+        from dataclasses import replace
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from .contracts import TaskSpec
+        from .universal_intelligence import independent_verification_binding
+        from .verifier_attestation import VerifierAttestation, VerifierKey, VerifierTrustStore
+
+        private = Ed25519PrivateKey.generate()
+        public = private.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+        key = VerifierKey("runtime-independent-verifier", "runtime-key", 1, public)
+        now = 1_800_000_000
+        trust = VerifierTrustStore((key,), clock=lambda: now)
+
+        def stale_epoch_provider(task, assessments, recovery_epoch):
+            binding = independent_verification_binding(task, assessments)
+            unsigned = VerifierAttestation(
+                "runtime-independent-verifier", "runtime-key", 1,
+                binding[0].split("=", 1)[1], binding[1].split("=", 1)[1],
+                task.execution_id, recovery_epoch + 1, now - 5, now + 60,
+                True, b"\\x00" * 64,
+            )
+            return replace(unsigned, signature=private.sign(unsigned.statement()))
+
+        runtime = NORYXRuntime(
+            independent_attestation_provider=stale_epoch_provider,
+            verifier_trust_store=trust,
+        )
+        result = runtime.run_hypersynth(TaskSpec(
+            task_id="stale-recovery-attestation",
+            task_type="compute",
+            objective="reject stale verifier evidence",
+            input="bounded input",
+        ))
+        self.assertEqual(result["status"], "completed_uncommitted", result)
+        self.assertFalse(result["universal_intelligence"].commit_eligible)
+        self.assertIsNone(runtime.state.get(result["execution_id"]))
+        self.assertFalse(result["memory_persisted"])
+        runtime.close()
+
     def test_recovery_transition_between_verification_and_commit_blocks_commit(self):
         from .contracts import TaskSpec, VerificationResult
         from .universal_intelligence import independent_verification_binding
