@@ -67,7 +67,7 @@ def test_specialists_have_no_authorization_or_commit_surface():
     assert not hasattr(UniversalIntelligenceFabric, "authorize")
 
 
-def test_legacy_plain_verifier_result_cannot_authorize_commit():
+def test_legacy_plain_verifier_result_is_unattested_and_cannot_authorize_commit():
     called = []
 
     def verifier(_task, _assessments):
@@ -79,14 +79,14 @@ def test_legacy_plain_verifier_result_cannot_authorize_commit():
         (DomainAssessment("scientific", "bounded conclusion", evidence(), 0.9, 0.1, (), "normal", "pythagorean"),),
         budget="specialist",
     )
-    assert not result.verification.valid
-    assert result.verification.reason == "independent_verifier_attestation_required"
+    assert result.verification.valid
+    assert result.verification.reason == "independent_semantic_verification_unattested"
     assert not result.commit_eligible
-    assert result.metadata["calibration_status"] == "uncalibrated"
-    assert called == []
+    assert result.metadata["calibration_status"] == "legacy_unattested"
+    assert called == [True]
 
 
-def test_legacy_verifier_cannot_clear_high_uncertainty_without_signed_attestation():
+def test_legacy_verifier_cannot_clear_high_uncertainty_for_commit_without_signed_attestation():
     observed = {}
 
     def verifier(_task, assessments):
@@ -100,10 +100,11 @@ def test_legacy_verifier_cannot_clear_high_uncertainty_without_signed_attestatio
         task(),
         (DomainAssessment("scientific", "uncertain conclusion", evidence(), 0.1, 0.95, (), "normal", "eurelian"),),
     )
-    assert observed == {}
-    assert not result.verification.valid
-    assert result.verification.reason == "independent_verifier_attestation_required"
+    assert observed["uncertainty"] == 0.95
+    assert result.verification.valid
+    assert result.verification.reason == "independent_semantic_verification_unattested"
     assert not result.commit_eligible
+    assert result.metadata["calibration_status"] == "legacy_unattested"
     assert result.metadata["high_uncertainty"] is True
 
 
