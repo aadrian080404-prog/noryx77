@@ -242,7 +242,7 @@ class UniversalIntelligenceFabric:
             strategy = "standard"
         return SpecialistRoute(domain, strategy, budget, f"deterministic objective/context/risk routing; domain_score={best_score}")
 
-    def assess(self, task: TaskSpec, assessments: tuple[DomainAssessment, ...], *, budget: str = "standard") -> FabricResult:
+    def assess(self, task: TaskSpec, assessments: tuple[DomainAssessment, ...], *, budget: str = "standard", recovery_epoch: int | None = None) -> FabricResult:
         if not _canonical_task(task):
             return self._rejected("", "invalid_task")
         if type(assessments) is not tuple or not assessments:
@@ -273,12 +273,14 @@ class UniversalIntelligenceFabric:
                 assessments_digest = expected_binding[1].split("=", 1)[1]
                 attestation = self.independent_attestation_provider(task, assessments)
                 authenticated = (
-                    type(attestation) is VerifierAttestation
+                    type(recovery_epoch) is int and recovery_epoch >= 0
+                    and type(attestation) is VerifierAttestation
                     and self.verifier_trust_store.verify(
                         attestation,
                         task_sha256=task_digest,
                         assessments_sha256=assessments_digest,
                         execution_id=task.execution_id,
+                        recovery_epoch=recovery_epoch,
                     )
                 )
             except Exception:
