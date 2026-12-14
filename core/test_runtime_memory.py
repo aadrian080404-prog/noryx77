@@ -150,7 +150,7 @@ class RuntimeEncryptedMemoryTests(unittest.TestCase):
                 NORYXRuntime(memory_store_path=os.path.join(directory, "memory.sqlite"))
 
 
-    def test_runtime_commits_and_persists_memory_after_independent_verification(self):
+    def test_runtime_does_not_commit_legacy_unsigned_verifier_result(self):
         from .contracts import TaskSpec, VerificationResult
         from .memory import MemoryStore
         from .universal_intelligence import independent_verification_binding
@@ -183,20 +183,13 @@ class RuntimeEncryptedMemoryTests(unittest.TestCase):
                 input="private input that must not be persisted",
             )
         )
-        self.assertEqual(result["status"], "completed", result)
-        self.assertTrue(result["state_commit"])
-        self.assertTrue(result["memory_persisted"])
+        self.assertEqual(result["status"], "completed_uncommitted", result)
+        self.assertIsNone(result["state_commit"])
+        self.assertFalse(result["memory_persisted"])
         execution_id = result["execution_id"]
         committed = runtime.state.get(execution_id)
-        self.assertIsNotNone(committed)
-        self.assertEqual(committed.state.user_input, "")
-        self.assertEqual(
-            committed.state.input_digest,
-            __import__("hashlib").sha256(
-                b"private input that must not be persisted"
-            ).hexdigest(),
-        )
-        self.assertEqual(len(memory.list(execution_id=execution_id)), 2)
+        self.assertIsNone(committed)
+        self.assertEqual(len(memory.list(execution_id=execution_id)), 0)
         self.assertEqual(observed["task_id"], "verified-post-commit")
         self.assertEqual(observed["uncertainty"], 1.0)
         runtime.close()
@@ -228,7 +221,7 @@ class RuntimeEncryptedMemoryTests(unittest.TestCase):
             )
         )
         self.assertEqual(result["status"], "rejected", result)
-        self.assertEqual(result["reason"], "state_commit_failed")
+        self.assertEqual(result["reason"], "uncommitted_result_authority_or_recovery_denied")
         self.assertIsNone(runtime.state.get(result["execution_id"]))
         self.assertEqual(len(runtime.memory.list(execution_id=result["execution_id"])), 0)
         runtime.close()
