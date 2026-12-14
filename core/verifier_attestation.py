@@ -10,6 +10,7 @@ from dataclasses import dataclass
 import re
 import time
 from typing import Callable
+from types import MappingProxyType
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -108,7 +109,7 @@ class VerifierTrustStore:
         keys: tuple[VerifierKey, ...],
         *,
         revoked: tuple[tuple[str, str, int], ...] = (),
-        clock: Callable[[], int] = time.time,
+        clock: Callable[[], int] = lambda: int(time.time()),
         max_ttl_seconds: int = 300,
         clock_skew_seconds: int = 30,
     ) -> None:
@@ -140,7 +141,7 @@ class VerifierTrustStore:
             ):
                 raise ValueError("invalid_verifier_revocation")
             checked_revocations.add(item)
-        self._keys = index
+        self._keys = MappingProxyType(index)
         self._revoked = frozenset(checked_revocations)
         self._clock = clock
         self._max_ttl = max_ttl_seconds
