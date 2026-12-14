@@ -1889,3 +1889,31 @@ A regression test creates a plaintext journal using the legacy-compatible mode, 
 On regression-test commit `7396f03eed1a0533a0d1d625fae82427604d4feb`, both **NORYX7 Tests** and **Core Verification** completed successfully with **1,625 passed, 34 subtests passed**. Runner Smoke, Source Secrecy, and JARVIS Polyglot also completed successfully. Foundation verification was queued at the time this note was written; Android/Foundation must not be called green until its own run completes.
 
 This section records a targeted hardening step, not a production-readiness claim.
+
+
+
+## 65. W05/W12 — Provider Effect Receipt: independent signed-evidence primitive
+
+**Code commit:** `1cc6cddd54e4c84b4d9b666d8ae931bad3884784`  
+**Regression-test commit:** `201e72053cb928ceb62b74a5b2ea99c4fd442dae`
+
+A separate provider-receipt primitive now exists in `core/provider_receipt.py`. It is deliberately distinct from `core/verifier_attestation.py`: a verifier attestation authenticates an independent verifier's assessment, while a provider receipt authenticates a provider's statement about one external operation result.
+
+The signed statement is domain-separated (`noryx7/provider-effect-receipt/v1`) and binds:
+- provider identity, key ID and key version;
+- operation ID and canonical request digest;
+- provider result digest and execution ID;
+- Recovery epoch and outcome (`applied` or `not_applied`);
+- issue and expiry times.
+
+`ProviderReceiptTrustStore` uses an immutable snapshot of out-of-band pinned Ed25519 keys and revocations, exact type/shape validation, bounded validity, clock-skew checks, and exact comparison against caller-supplied expected bindings. It fails closed for unknown or revoked keys, malformed envelopes, signature failures, expired receipts, and any binding substitution.
+
+### Explicit limitations and next integration gate
+
+This commit introduces the receipt verifier as an independently testable primitive. It does **not yet** wire receipts into `ProviderOperationLedger.finish()`, provider dispatch, settlement, or W12 financial finality. A valid signature authenticates the provider's statement; it does not prove that the provider's statement is true, that funds settled, or that a remote side effect is irreversible.
+
+Before ledger integration, define durable receipt retention and replay semantics: preserve the signed envelope (not merely a caller-supplied digest), bind it to the ledger's exact request digest/provider/operation/attempt, and make the receipt acceptance plus state/event append atomic in the same local transaction. Recovery epoch and execution identity must be sourced from the authoritative runtime, not caller assertions. Provider key rotation/revocation must be refreshed from a trusted external authority; this in-memory trust snapshot is not live revocation.
+
+### Verification status at documentation time
+
+On test commit `201e72053cb928ceb62b74a5b2ea99c4fd442dae`, NORYX7 Tests and Core Verification completed with **1,639 passed, 34 subtests passed**. JARVIS Polyglot, Source Secrecy, and Runner Smoke also completed successfully. Foundation/Android remained queued behind a retry of the previous Foundation run; its result is not claimed here.
