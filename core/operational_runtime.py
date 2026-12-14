@@ -6,6 +6,7 @@ from .planning import Planner
 from .runtime import NORYXRuntime
 from .skill_qualification import SkillQualificationRegistry
 from .secure_memory import EncryptedMemoryStore
+from .verifier_attestation import VerifierTrustStore
 
 
 class OperationalNORYXRuntime(NORYXRuntime):
@@ -21,6 +22,7 @@ class OperationalNORYXRuntime(NORYXRuntime):
         require_persistent_memory: bool = False,
         model_fabric=None, qualification_registry: SkillQualificationRegistry | None = None,
         provider_executor=None, independent_verifier=None,
+        independent_attestation_provider=None, verifier_trust_store: VerifierTrustStore | None = None,
         require_worker_envelope: bool = False,
     ):
         if type(require_worker_envelope) is not bool:
@@ -37,8 +39,12 @@ class OperationalNORYXRuntime(NORYXRuntime):
             or state_journal_require_encryption is not True
         ):
             raise ValueError("encrypted_durable_state_journal_required_for_protected_profile")
-        if require_worker_envelope and not callable(independent_verifier):
-            raise ValueError("independent_verifier_required_for_protected_profile")
+        if (independent_attestation_provider is None) != (verifier_trust_store is None):
+            raise ValueError("verifier_attestation_provider_and_trust_store_required_together")
+        if require_worker_envelope and (
+            independent_attestation_provider is None or verifier_trust_store is None
+        ):
+            raise ValueError("signed_independent_verifier_required_for_protected_profile")
         if model_fabric is None:
             raise ValueError("model_fabric_required_for_operational_agents")
         if qualification_registry is not None and not isinstance(qualification_registry, SkillQualificationRegistry):
@@ -57,6 +63,8 @@ class OperationalNORYXRuntime(NORYXRuntime):
             qualification_registry=qualification_registry,
             provider_executor=provider_executor,
             independent_verifier=independent_verifier,
+            independent_attestation_provider=independent_attestation_provider,
+            verifier_trust_store=verifier_trust_store,
             require_worker_envelope=require_worker_envelope,
         )
         self.agent_runtime = AgentRuntime(self.router, self.identity_registry)
@@ -112,6 +120,14 @@ class OperationalNORYXRuntime(NORYXRuntime):
             "provider_executor_configured": provider_executor is not None,
             "provider_operation_ledger_configured": ledger is not None,
             "independent_verifier_configured": callable(independent_verifier),
+            "signed_independent_verifier_configured": (
+                callable(self.hypersynth.kernel.universal_intelligence.independent_attestation_provider)
+                and self.hypersynth.kernel.universal_intelligence.verifier_trust_store is not None
+            ),
+            "protected_commit_verification_configured": (
+                callable(self.hypersynth.kernel.universal_intelligence.independent_attestation_provider)
+                and self.hypersynth.kernel.universal_intelligence.verifier_trust_store is not None
+            ),
             "external_kms_attested": False,
             "os_egress_enforcement_attested": False,
             "federated_consensus_attested": False,
