@@ -26,7 +26,7 @@ def setup_attestation(*, verdict=True, issued_at=NOW - 5, expires_at=NOW + 60):
     key = VerifierKey("verifier-east", "signing-key", 3, public)
     unsigned = VerifierAttestation(
         "verifier-east", "signing-key", 3, TASK, ASSESSMENTS,
-        EXECUTION, issued_at, expires_at, verdict, b"\x00" * 64,
+        EXECUTION, 0, issued_at, expires_at, verdict, b"\x00" * 64,
     )
     signed = replace(unsigned, signature=private.sign(unsigned.statement()))
     store = VerifierTrustStore((key,), clock=lambda: NOW)
@@ -39,7 +39,7 @@ def test_signed_attestation_accepts_exact_task_assessment_and_execution_binding(
         attestation,
         task_sha256=TASK,
         assessments_sha256=ASSESSMENTS,
-        execution_id=EXECUTION,
+        execution_id=EXECUTION, recovery_epoch=0,
         recovery_epoch=0,
     )
 
@@ -68,7 +68,7 @@ def test_signed_attestation_rejects_tampering_and_unpinned_issuer():
     tampered = replace(attestation, verdict=False)
     assert not store.verify(
         tampered, task_sha256=TASK,
-        assessments_sha256=ASSESSMENTS, execution_id=EXECUTION,
+        assessments_sha256=ASSESSMENTS, execution_id=EXECUTION, recovery_epoch=0,
     )
     other = VerifierTrustStore(
         (replace(key, verifier_id="different-verifier"),),
@@ -76,7 +76,7 @@ def test_signed_attestation_rejects_tampering_and_unpinned_issuer():
     )
     assert not other.verify(
         attestation, task_sha256=TASK,
-        assessments_sha256=ASSESSMENTS, execution_id=EXECUTION,
+        assessments_sha256=ASSESSMENTS, execution_id=EXECUTION, recovery_epoch=0,
     )
 
 
@@ -89,7 +89,7 @@ def test_signed_attestation_rejects_revoked_key():
     )
     assert not store.verify(
         attestation, task_sha256=TASK,
-        assessments_sha256=ASSESSMENTS, execution_id=EXECUTION,
+        assessments_sha256=ASSESSMENTS, execution_id=EXECUTION, recovery_epoch=0,
     )
 
 
@@ -98,7 +98,7 @@ def test_signed_attestation_rejects_expired_or_overlong_validity():
     store = VerifierTrustStore((key,), clock=lambda: NOW)
     assert not store.verify(
         expired, task_sha256=TASK,
-        assessments_sha256=ASSESSMENTS, execution_id=EXECUTION,
+        assessments_sha256=ASSESSMENTS, execution_id=EXECUTION, recovery_epoch=0,
     )
 
     private = Ed25519PrivateKey.generate()
@@ -109,13 +109,13 @@ def test_signed_attestation_rejects_expired_or_overlong_validity():
     long_key = VerifierKey("verifier-east", "long-key", 1, public)
     unsigned = VerifierAttestation(
         "verifier-east", "long-key", 1, TASK, ASSESSMENTS,
-        EXECUTION, NOW - 400, NOW + 100, True, b"\x00" * 64,
+        EXECUTION, 0, NOW - 400, NOW + 100, True, b"\x00" * 64,
     )
     long_lived = replace(unsigned, signature=private.sign(unsigned.statement()))
     long_store = VerifierTrustStore((long_key,), clock=lambda: NOW)
     assert not long_store.verify(
         long_lived, task_sha256=TASK,
-        assessments_sha256=ASSESSMENTS, execution_id=EXECUTION,
+        assessments_sha256=ASSESSMENTS, execution_id=EXECUTION, recovery_epoch=0,
     )
 
 
@@ -132,10 +132,10 @@ def test_unsigned_or_noncanonical_attestation_fails_closed():
     unsigned = replace(attestation, signature=b"\x00" * 64)
     assert not store.verify(
         unsigned, task_sha256=TASK,
-        assessments_sha256=ASSESSMENTS, execution_id=EXECUTION,
+        assessments_sha256=ASSESSMENTS, execution_id=EXECUTION, recovery_epoch=0,
     )
     malformed = replace(attestation, key_version=True)
     assert not store.verify(
         malformed, task_sha256=TASK,
-        assessments_sha256=ASSESSMENTS, execution_id=EXECUTION,
+        assessments_sha256=ASSESSMENTS, execution_id=EXECUTION, recovery_epoch=0,
     )
