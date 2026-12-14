@@ -50,6 +50,7 @@ def test_signed_attestation_accepts_exact_task_assessment_and_execution_binding(
         {"task_sha256": "c" * 64},
         {"assessments_sha256": "d" * 64},
         {"execution_id": "different-execution"},
+        {"recovery_epoch": 1},
     ],
 )
 def test_signed_attestation_rejects_binding_substitution(kwargs):
@@ -58,6 +59,7 @@ def test_signed_attestation_rejects_binding_substitution(kwargs):
         "task_sha256": TASK,
         "assessments_sha256": ASSESSMENTS,
         "execution_id": EXECUTION,
+        "recovery_epoch": 0,
     }
     expected.update(kwargs)
     assert not store.verify(attestation, **expected)
