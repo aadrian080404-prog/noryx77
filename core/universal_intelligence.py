@@ -263,11 +263,9 @@ class UniversalIntelligenceFabric:
         contradiction = any(bool(item.contradictions) for item in assessments)
         high_risk = any(item.risk_level.lower() in {"high", "critical"} for item in assessments)
         high_uncertainty = any(float(item.uncertainty) > 0.5 for item in assessments)
-        if contradiction:
-            verification = VerificationResult(False, "universal_intelligence", "contradiction_or_uncertainty", (f"evidence_coverage={coverage:.3f}", f"budget={budget}", f"risk_high={high_risk}"))
         authenticated = False
         if contradiction:
-            pass
+            verification = VerificationResult(False, "universal_intelligence", "contradiction_or_uncertainty", (f"evidence_coverage={coverage:.3f}", f"budget={budget}", f"risk_high={high_risk}"))
         elif self.independent_attestation_provider is not None:
             try:
                 expected_binding = independent_verification_binding(task, assessments)
