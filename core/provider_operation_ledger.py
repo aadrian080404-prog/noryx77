@@ -45,7 +45,12 @@ class ProviderOperationLedger:
         *,
         authorize_reconciler: Callable[[str, str], bool] | None = None,
         authorize_reconciler_transaction: Callable[[sqlite3.Connection, str, str], bool] | None = None,
+        require_transactional_reconciliation: bool = False,
     ) -> None:
+        if type(require_transactional_reconciliation) is not bool:
+            raise ValueError("invalid_transactional_reconciliation_policy")
+        if require_transactional_reconciliation and authorize_reconciler_transaction is None:
+            raise ValueError("transactional_reconciler_authority_required")
         if type(path) is not str or not path.strip() or path == ":memory:":
             raise ValueError("durable_operation_ledger_path_required")
         try:
