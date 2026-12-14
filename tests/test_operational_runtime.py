@@ -343,6 +343,31 @@ def test_operational_runtime_independent_verifier_receives_digest_bound_evidence
 
 
 
+
+def test_operational_runtime_exposes_signed_verifier_trust_configuration():
+    from core.verifier_attestation import VerifierKey, VerifierTrustStore
+
+    provider = lambda task, assessments, recovery_epoch: None
+    trust = VerifierTrustStore((
+        VerifierKey("operational-verifier", "operational-key", 1, b"k" * 32),
+    ))
+    runtime = OperationalNORYXRuntime(
+        model_fabric=ModelFabric(
+            [FakeOperationalModel()],
+            runtime_id="operational-signed-verifier-wiring",
+        ),
+        independent_attestation_provider=provider,
+        verifier_trust_store=trust,
+    )
+    fabric = runtime.hypersynth.kernel.universal_intelligence
+    assert fabric.independent_attestation_provider is provider
+    assert fabric.verifier_trust_store is trust
+    posture = runtime.security_posture()
+    assert posture["signed_independent_verifier_configured"] is True
+    assert posture["protected_commit_verification_configured"] is True
+    runtime.close()
+
+
 def test_operational_runtime_security_posture_reports_configured_controls_without_overclaiming(tmp_path):
     from core.crypto import AuthenticatedCipher, InMemoryKeyProvider
     from core.provider_operation_ledger import ProviderOperationLedger
