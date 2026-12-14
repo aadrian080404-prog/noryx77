@@ -135,12 +135,24 @@ def test_signed_verifier_attestation_is_required_for_uif_commit_eligibility():
         )
         return replace(unsigned, signature=private.sign(unsigned.statement()))
 
+    current_task = task()
+    current_assessments = (
+        DomainAssessment("scientific", "bounded conclusion", evidence(), 0.9, 0.1, (), "normal", "pythagorean"),
+    )
+    probe = provider(current_task, current_assessments, 0)
+    binding = independent_verification_binding(current_task, current_assessments)
+    assert trust.verify(
+        probe,
+        task_sha256=binding[0].split("=", 1)[1],
+        assessments_sha256=binding[1].split("=", 1)[1],
+        execution_id=current_task.execution_id,
+        recovery_epoch=0,
+    )
     result = UniversalIntelligenceFabric(
         independent_attestation_provider=provider,
         verifier_trust_store=trust,
     ).assess(
-        task(),
-        (DomainAssessment("scientific", "bounded conclusion", evidence(), 0.9, 0.1, (), "normal", "pythagorean"),),
+        current_task, current_assessments,
         budget="specialist", recovery_epoch=0,
     )
     assert result.verification.valid
