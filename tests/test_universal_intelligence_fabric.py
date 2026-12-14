@@ -141,6 +141,15 @@ def test_signed_verifier_attestation_is_required_for_uif_commit_eligibility():
     )
     probe = provider(current_task, current_assessments, 0)
     binding = independent_verification_binding(current_task, current_assessments)
+    assert probe.is_well_formed()
+    assert probe.task_sha256 == binding[0].split("=", 1)[1]
+    assert probe.assessments_sha256 == binding[1].split("=", 1)[1]
+    assert probe.execution_id == current_task.execution_id
+    assert probe.recovery_epoch == 0
+    assert probe.verdict is True
+    assert probe.expires_at - probe.issued_at <= 300
+    assert probe.issued_at <= now + 30
+    assert now < probe.expires_at
     assert trust.verify(
         probe,
         task_sha256=binding[0].split("=", 1)[1],
