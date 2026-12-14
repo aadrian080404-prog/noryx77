@@ -21,6 +21,7 @@ def _unit_interval(value: object) -> bool:
 
 from .contracts import TaskSpec, VerificationResult
 from .canonical_digest import canonical_sha256
+from .verifier_attestation import VerifierAttestation, VerifierTrustStore
 
 
 def _canonical_task(task: object, *, text_input: bool = False) -> bool:
@@ -190,10 +191,22 @@ class UniversalIntelligenceFabric:
         "finance_economics": ("finance", "financial", "investment", "economy", "economics", "market", "stock", "budget", "revenue"),
     }
 
-    def __init__(self, *, independent_verifier=None) -> None:
+    def __init__(
+        self, *, independent_verifier=None,
+        independent_attestation_provider=None,
+        verifier_trust_store: VerifierTrustStore | None = None,
+    ) -> None:
         if independent_verifier is not None and not callable(independent_verifier):
             raise TypeError("independent_verifier_must_be_callable")
+        if independent_attestation_provider is not None and not callable(independent_attestation_provider):
+            raise TypeError("independent_attestation_provider_must_be_callable")
+        if (independent_attestation_provider is None) != (verifier_trust_store is None):
+            raise ValueError("verifier_attestation_provider_and_trust_store_required_together")
+        if verifier_trust_store is not None and type(verifier_trust_store) is not VerifierTrustStore:
+            raise TypeError("invalid_verifier_trust_store")
         self.independent_verifier = independent_verifier
+        self.independent_attestation_provider = independent_attestation_provider
+        self.verifier_trust_store = verifier_trust_store
 
     def route(self, task: TaskSpec) -> SpecialistRoute:
         """Select a bounded cognitive route; this changes cognition, never authority."""
@@ -252,33 +265,50 @@ class UniversalIntelligenceFabric:
         high_uncertainty = any(float(item.uncertainty) > 0.5 for item in assessments)
         if contradiction:
             verification = VerificationResult(False, "universal_intelligence", "contradiction_or_uncertainty", (f"evidence_coverage={coverage:.3f}", f"budget={budget}", f"risk_high={high_risk}"))
-        elif self.independent_verifier is None:
-            # Local confidence/evidence values are descriptive, never semantic
-            # proof. Without an explicitly supplied verifier, remain fail-closed.
-            verification = VerificationResult(False, "universal_intelligence", "independent_verifier_unavailable", (f"evidence_coverage={coverage:.3f}", f"budget={budget}", f"high_uncertainty={high_uncertainty}", "calibration=unavailable"))
+        elif self.independent_attestation_provider is None:
+            # A legacy callback may remain available to compatibility callers,
+            # but a plain VerificationResult cannot authenticate its issuer.
+            # It therefore cannot clear the protected UIF commit boundary.
+            verification = VerificationResult(
+                False, "universal_intelligence",
+                "independent_verifier_attestation_required",
+                (f"evidence_coverage={coverage:.3f}", f"budget={budget}",
+                 f"risk_high={high_risk}", f"high_uncertainty={high_uncertainty}"),
+            )
         else:
-            # High uncertainty is disclosed to the independent verifier rather
-            # than silently converted into either a pass or an unconditional
-            # denial. Only its explicit, well-formed semantic verdict can clear it.
             try:
                 expected_binding = independent_verification_binding(task, assessments)
-                independent_check = self.independent_verifier(task, assessments)
+                task_digest = expected_binding[0].removeprefix("task_sha256=")
+                assessments_digest = expected_binding[1].removeprefix("assessments_sha256=")
+                attestation = self.independent_attestation_provider(task, assessments)
+                authenticated = (
+                    type(attestation) is VerifierAttestation
+                    and self.verifier_trust_store.verify(
+                        attestation,
+                        task_sha256=task_digest,
+                        assessments_sha256=assessments_digest,
+                        execution_id=task.execution_id,
+                    )
+                )
             except Exception:
-                expected_binding = None
-                independent_check = None
-            if (
-                expected_binding is not None
-                and type(independent_check) is VerificationResult
-                and VerificationResult.is_well_formed(independent_check)
-                and independent_check.valid is True
-                and independent_check.stage == "independent_semantic_verification"
-                and type(independent_check.details) is tuple
-                and all(type(item) is str for item in independent_check.details)
-                and all(item in independent_check.details for item in expected_binding)
-            ):
-                verification = VerificationResult(True, "universal_intelligence", "independent_semantic_verification_ok", (f"evidence_coverage={coverage:.3f}", f"budget={budget}", f"risk_high={high_risk}", f"high_uncertainty={high_uncertainty}"))
+                authenticated = False
+            if authenticated:
+                verification = VerificationResult(
+                    True, "universal_intelligence",
+                    "signed_independent_semantic_verification_ok",
+                    (f"evidence_coverage={coverage:.3f}", f"budget={budget}",
+                     f"risk_high={high_risk}", f"high_uncertainty={high_uncertainty}",
+                     f"verifier_id={attestation.verifier_id}",
+                     f"verifier_key_id={attestation.key_id}",
+                     f"verifier_key_version={attestation.key_version}"),
+                )
             else:
-                verification = VerificationResult(False, "universal_intelligence", "independent_semantic_verification_failed", (f"evidence_coverage={coverage:.3f}", f"budget={budget}", f"risk_high={high_risk}", f"high_uncertainty={high_uncertainty}"))
+                verification = VerificationResult(
+                    False, "universal_intelligence",
+                    "signed_independent_semantic_verification_failed",
+                    (f"evidence_coverage={coverage:.3f}", f"budget={budget}",
+                     f"risk_high={high_risk}", f"high_uncertainty={high_uncertainty}"),
+                )
         eligible = bool(verification.valid and not high_risk)
         metadata = {
             "budget": budget,
