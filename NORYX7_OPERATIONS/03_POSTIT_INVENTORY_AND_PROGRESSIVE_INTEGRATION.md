@@ -1859,3 +1859,33 @@ No claim of production readiness, impenetrable security, distributed execution, 
 - W06/W07/W10: verifier attestation, FINCH confidence and reviewer qualification remain distinct evidence classes. None can be substituted for a provider's signed effect receipt.
 - W08/W11: local database serialization does not establish network enforcement or distributed consensus.
 - W12: a reconciled provider operation is not settlement finality; signed provider evidence and independently auditable accounting remain required.
+
+
+
+## 64. W03 strict-encryption read enforcement and cross-segment re-audit
+
+**Code commit:** `f19fc5cf3d8482d9c66132526d62fb8c349922f9`  
+**Regression-test commit / current code head at this audit:** `7396f03eed1a0533a0d1d625fae82427604d4feb`
+
+### W03 — StateJournal encryption policy
+
+A read-path gap was found: `require_encryption=True` required a cipher and key ID at construction and encrypted new writes, but a pre-existing plaintext row could still be accepted during recovery.
+
+The journal now retains the exact-boolean policy and rejects any non-envelope record during recovery with `state_journal_plaintext_record_forbidden` when strict encryption is enabled. The check is applied before state construction, so a valid-looking plaintext state cannot pass as encrypted evidence.
+
+A regression test creates a plaintext journal using the legacy-compatible mode, reopens it with strict encryption and a configured cipher, and asserts that recovery fails closed. Legacy plaintext compatibility remains available only when strict encryption is not requested. This is a local storage-policy guarantee; it does not provide KMS/HSM custody, key backup, filesystem isolation, or protection against a compromised process holding the decryption key.
+
+### Cross-segment boundaries reconfirmed
+
+- **W01/W09:** principal identifiers and key fingerprints in a journal row are integrity-bound metadata, not proof that the original principal is currently authorized. Key lifecycle and revocation authority remain separate.
+- **W03/W04:** the journal's SQLite transaction protects local append/recovery consistency. It does not create an atomic transaction with external provider effects or a distributed Recovery lease.
+- **W05/W12:** the operation ledger's reconciliation digest remains caller-supplied evidence. It is not a provider-signed receipt and does not establish settlement or financial finality.
+- **W06/W07:** Ed25519 verifier attestations authenticate a pinned issuer and bind task, assessments, execution and Recovery epoch. They do not prove semantic correctness or replace provider effect receipts.
+- **W08:** persisted egress policy and lease state do not attest that an OS firewall, remote host, or network path enforced the policy.
+- **W11:** signed votes and a local SQLite vote journal do not constitute a Byzantine-fault-tolerant distributed consensus protocol or membership-reconfiguration protocol.
+
+### Verification status
+
+On regression-test commit `7396f03eed1a0533a0d1d625fae82427604d4feb`, both **NORYX7 Tests** and **Core Verification** completed successfully with **1,625 passed, 34 subtests passed**. Runner Smoke, Source Secrecy, and JARVIS Polyglot also completed successfully. Foundation verification was queued at the time this note was written; Android/Foundation must not be called green until its own run completes.
+
+This section records a targeted hardening step, not a production-readiness claim.
