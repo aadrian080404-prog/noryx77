@@ -265,21 +265,12 @@ class UniversalIntelligenceFabric:
         high_uncertainty = any(float(item.uncertainty) > 0.5 for item in assessments)
         if contradiction:
             verification = VerificationResult(False, "universal_intelligence", "contradiction_or_uncertainty", (f"evidence_coverage={coverage:.3f}", f"budget={budget}", f"risk_high={high_risk}"))
-        elif self.independent_attestation_provider is None:
-            # A legacy callback may remain available to compatibility callers,
-            # but a plain VerificationResult cannot authenticate its issuer.
-            # It therefore cannot clear the protected UIF commit boundary.
-            verification = VerificationResult(
-                False, "universal_intelligence",
-                "independent_verifier_attestation_required",
-                (f"evidence_coverage={coverage:.3f}", f"budget={budget}",
-                 f"risk_high={high_risk}", f"high_uncertainty={high_uncertainty}"),
-            )
-        else:
+        authenticated = False
+        if self.independent_attestation_provider is not None:
             try:
                 expected_binding = independent_verification_binding(task, assessments)
-                task_digest = expected_binding[0].removeprefix("task_sha256=")
-                assessments_digest = expected_binding[1].removeprefix("assessments_sha256=")
+                task_digest = expected_binding[0].split("=", 1)[1]
+                assessments_digest = expected_binding[1].split("=", 1)[1]
                 attestation = self.independent_attestation_provider(task, assessments)
                 authenticated = (
                     type(attestation) is VerifierAttestation
@@ -309,11 +300,51 @@ class UniversalIntelligenceFabric:
                     (f"evidence_coverage={coverage:.3f}", f"budget={budget}",
                      f"risk_high={high_risk}", f"high_uncertainty={high_uncertainty}"),
                 )
-        eligible = bool(verification.valid and not high_risk)
+        elif self.independent_verifier is None:
+            # Local confidence/evidence values are descriptive, never semantic
+            # proof. Without an explicitly supplied verifier, remain fail-closed.
+            verification = VerificationResult(
+                False, "universal_intelligence", "independent_verifier_unavailable",
+                (f"evidence_coverage={coverage:.3f}", f"budget={budget}",
+                 f"high_uncertainty={high_uncertainty}", "calibration=unavailable"),
+            )
+        else:
+            # Legacy callbacks may still produce a semantic assessment for
+            # compatibility, but their unsigned result never grants commit authority.
+            try:
+                expected_binding = independent_verification_binding(task, assessments)
+                independent_check = self.independent_verifier(task, assessments)
+            except Exception:
+                expected_binding = None
+                independent_check = None
+            if (
+                expected_binding is not None
+                and type(independent_check) is VerificationResult
+                and VerificationResult.is_well_formed(independent_check)
+                and independent_check.valid is True
+                and independent_check.stage == "independent_semantic_verification"
+                and type(independent_check.details) is tuple
+                and all(type(item) is str for item in independent_check.details)
+                and all(item in independent_check.details for item in expected_binding)
+            ):
+                verification = VerificationResult(
+                    True, "universal_intelligence",
+                    "independent_semantic_verification_unattested",
+                    (f"evidence_coverage={coverage:.3f}", f"budget={budget}",
+                     f"risk_high={high_risk}", f"high_uncertainty={high_uncertainty}"),
+                )
+            else:
+                verification = VerificationResult(
+                    False, "universal_intelligence",
+                    "independent_semantic_verification_failed",
+                    (f"evidence_coverage={coverage:.3f}", f"budget={budget}",
+                     f"risk_high={high_risk}", f"high_uncertainty={high_uncertainty}"),
+                )
+        eligible = bool(verification.valid and not high_risk and authenticated)
         metadata = {
             "budget": budget,
             "domains": tuple(domains),
-            "calibration_status": "independent_verified" if verification.valid else "uncalibrated",
+            "calibration_status": "signed_independent_verified" if authenticated else ("legacy_unattested" if verification.valid else "uncalibrated"),
             "high_uncertainty": high_uncertainty,
         }
         return FabricResult(task.task_id, assessments, coverage, contradiction, eligible, verification, metadata)
