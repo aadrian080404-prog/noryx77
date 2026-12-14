@@ -146,7 +146,7 @@ def test_signed_verifier_attestation_is_required_for_uif_commit_eligibility():
     assert result.verification.valid
     assert result.verification.reason == "signed_independent_semantic_verification_ok"
     assert result.commit_eligible
-    assert result.metadata["calibration_status"] == "independent_verified"
+    assert result.metadata["calibration_status"] == "signed_independent_verified"
 
 
 def test_signed_verifier_attestation_rejects_assessment_digest_substitution():
