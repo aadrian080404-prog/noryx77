@@ -587,3 +587,21 @@ On the exact commit, Python/Core/JARVIS/Runner Smoke/Source Secrecy checks had s
 - W08/W11: network transport and federation membership must not silently become trust anchors for verifier identity.
 
 This is an audit finding and an implementation gate, not a claim that signed verifier attestation or production integration has already been implemented. PR #213 remains open and draft; main and the frozen architecture baseline are unchanged.
+
+
+## 27. W06 — first signed verifier-attestation primitive (2026-12-14)
+
+A new additive module, `core/verifier_attestation.py`, introduces a cryptographic attestation contract without changing the existing UIF callback acceptance path:
+
+- `VerifierAttestation` signs a domain-separated canonical statement containing verifier identity, key ID/version, task SHA-256, assessments SHA-256, execution ID, issue/expiry times and verdict.
+- `VerifierTrustStore` verifies Ed25519 signatures against explicitly pinned public keys, rejects unknown or revoked key versions, enforces exact task/assessment/execution binding, and rejects expired or overlong attestations.
+- Pinned keys are held in a read-only mapping snapshot; revocations are an explicit immutable snapshot supplied by the caller.
+- The module reuses the repository's strict canonical JSON encoder and the existing `cryptography` dependency. It does not conflate verifier keys with browser-session principal keys.
+
+Implementation commits: `4ed57ef6457b64f0f23357a7102d70f9aadc9ec5` and `226284e817c9d7e8d2260b47ecb00810bdf9ee63`. Focused tests in `tests/test_verifier_attestation.py` cover valid signatures, task/assessment/execution substitution, tampering, unknown issuer, key revocation, expiry, excessive validity, malformed keys and unsigned evidence; test commit `082cc152df5230f31511e9b81936c75ad9b7f241`.
+
+**Integration status: primitive added, not yet wired into UIF or HYPERSYNTH.** The current `UniversalIntelligenceFabric.assess()` still accepts the legacy callback's plain `VerificationResult` plus digest echo. This must remain a known compatibility gap and must not be described as authenticated independent verification. Protected commit eligibility must not rely on this new module until the caller obtains the attestation from a separately governed verifier and the canonical runtime verifies it before commit.
+
+Remaining W06/W01/W09/W03/W05/W12 work: authority-controlled key enrollment/rotation and live revocation distribution; durable attestation receipt and audit linkage; binding to Recovery epoch and provider operation identity where relevant; UIF/runtime integration with strict profile behavior; and end-to-end tests proving no unsigned callback can cross the protected commit boundary. A signature authenticates the signer and signed bytes, not semantic truth, calibration or independence of the verifier's operation.
+
+At the time this section was written, CI for the test-bearing HEAD `082cc152df5230f31511e9b81936c75ad9b7f241` was still running. A subsequent code-only hardening commit `226284e817c9d7e8d2260b47ecb00810bdf9ee63` corrected the default epoch clock to return integer seconds and wrapped the pinned-key map in a read-only mapping. No passing CI claim is made for either commit until workflows complete on the exact latest HEAD.
