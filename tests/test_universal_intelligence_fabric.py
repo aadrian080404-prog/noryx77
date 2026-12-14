@@ -131,7 +131,7 @@ def test_signed_verifier_attestation_is_required_for_uif_commit_eligibility():
         unsigned = VerifierAttestation(
             "independent-lab", "uif-key", 1,
             task_digest, assessments_digest, current_task.execution_id, recovery_epoch,
-            now - 5, now + 60, True, b"\\x00" * 64,
+            now - 5, now + 60, True, b"\x00" * 64,
         )
         return replace(unsigned, signature=private.sign(unsigned.statement()))
 
@@ -191,7 +191,7 @@ def test_signed_verifier_attestation_rejects_assessment_digest_substitution():
             "independent-lab", "uif-key", 1,
             binding[0].split("=", 1)[1], "0" * 64,
             current_task.execution_id, recovery_epoch, now - 5, now + 60, True,
-            b"\\x00" * 64,
+            b"\x00" * 64,
         )
         return replace(unsigned, signature=private.sign(unsigned.statement()))
 
