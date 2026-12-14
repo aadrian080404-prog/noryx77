@@ -865,3 +865,68 @@ def test_transactional_reconciliation_rolls_back_record_and_event_if_append_fail
     assert ledger.get("reconcile-append-failure") == before
     assert ledger.history("reconcile-append-failure") == before_events
     ledger.close()
+
+
+def test_strict_reconciliation_requires_transactional_authority(tmp_path):
+    path = str(tmp_path / "strict-reconciliation.sqlite")
+    with pytest.raises(
+        ValueError, match="transactional_reconciler_authority_required"
+    ):
+        ProviderOperationLedger(path, require_transactional_reconciliation=True)
+
+    with pytest.raises(
+        ValueError, match="transactional_reconciler_authority_required"
+    ):
+        ProviderOperationLedger(
+            path,
+            authorize_reconciler=lambda actor, operation: True,
+            require_transactional_reconciliation=True,
+        )
+
+
+def test_strict_reconciliation_uses_authority_inside_ledger_transaction(tmp_path):
+    observed = []
+
+    def authorize(db, actor, operation):
+        observed.append((db.in_transaction, actor, operation))
+        return actor == "independent-reviewer"
+
+    ledger = ProviderOperationLedger(
+        str(tmp_path / "strict-transactional-reconciliation.sqlite"),
+        authorize_reconciler_transaction=authorize,
+        require_transactional_reconciliation=True,
+    )
+    ledger.prepare(
+        "strict-op", principal_id="principal", capability="payment",
+        logical_target="merchant:strict", payload={"amount": 42},
+    )
+    ledger.begin_attempt("strict-op", "provider-a")
+    ledger.finish("strict-op", "indeterminate", provider="provider-a")
+
+    with pytest.raises(PermissionError, match="provider_reconciliation_not_authorized"):
+        ledger.reconcile(
+            "strict-op", actor_id="untrusted-reviewer",
+            outcome="not_applied", receipt_digest=_receipt("strict-denied"),
+        )
+    assert ledger.get("strict-op").status == "indeterminate"
+
+    reconciled = ledger.reconcile(
+        "strict-op", actor_id="independent-reviewer",
+        outcome="not_applied", receipt_digest=_receipt("strict-accepted"),
+    )
+    assert reconciled.status == "reconciled_not_applied"
+    assert observed == [
+        (True, "untrusted-reviewer", "strict-op"),
+        (True, "independent-reviewer", "strict-op"),
+    ]
+    ledger.close()
+
+
+@pytest.mark.parametrize("value", [None, 0, 1, "true"])
+def test_strict_reconciliation_policy_requires_exact_boolean(tmp_path, value):
+    with pytest.raises(ValueError, match="invalid_transactional_reconciliation_policy"):
+        ProviderOperationLedger(
+            str(tmp_path / "strict-policy.sqlite"),
+            authorize_reconciler_transaction=lambda db, actor, operation: True,
+            require_transactional_reconciliation=value,
+        )
