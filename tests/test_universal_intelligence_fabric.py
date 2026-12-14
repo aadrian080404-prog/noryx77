@@ -130,7 +130,7 @@ def test_signed_verifier_attestation_is_required_for_uif_commit_eligibility():
         assessments_digest = binding[1].split("=", 1)[1]
         unsigned = VerifierAttestation(
             "independent-lab", "uif-key", 1,
-            task_digest, assessments_digest, current_task.execution_id,
+            task_digest, assessments_digest, current_task.execution_id, 0,
             now - 5, now + 60, True, b"\\x00" * 64,
         )
         return replace(unsigned, signature=private.sign(unsigned.statement()))
@@ -141,7 +141,7 @@ def test_signed_verifier_attestation_is_required_for_uif_commit_eligibility():
     ).assess(
         task(),
         (DomainAssessment("scientific", "bounded conclusion", evidence(), 0.9, 0.1, (), "normal", "pythagorean"),),
-        budget="specialist",
+        budget="specialist", recovery_epoch=0,
     )
     assert result.verification.valid
     assert result.verification.reason == "signed_independent_semantic_verification_ok"
@@ -169,7 +169,7 @@ def test_signed_verifier_attestation_rejects_assessment_digest_substitution():
         unsigned = VerifierAttestation(
             "independent-lab", "uif-key", 1,
             binding[0].split("=", 1)[1], "0" * 64,
-            current_task.execution_id, now - 5, now + 60, True,
+            current_task.execution_id, 0, now - 5, now + 60, True,
             b"\\x00" * 64,
         )
         return replace(unsigned, signature=private.sign(unsigned.statement()))
@@ -180,6 +180,7 @@ def test_signed_verifier_attestation_rejects_assessment_digest_substitution():
     ).assess(
         task(),
         (DomainAssessment("scientific", "bounded conclusion", evidence(), 0.9, 0.1, (), "normal", "pythagorean"),),
+        recovery_epoch=0,
     )
     assert not result.verification.valid
     assert result.verification.reason == "signed_independent_semantic_verification_failed"
