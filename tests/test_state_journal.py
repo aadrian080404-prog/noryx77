@@ -613,3 +613,24 @@ def test_append_preserves_caller_owned_transaction_and_rollback(tmp_path):
     assert not journal._db.in_transaction
     assert journal.get("append-caller-owned-exec") is None
     journal.close()
+
+
+
+def test_required_encryption_rejects_legacy_plaintext_records_on_recovery(tmp_path):
+    path = str(tmp_path / "legacy-plaintext-state.db")
+    legacy = StateJournal(path)
+    StateStore(journal=legacy).commit(
+        make_state(), execution_id="legacy-plaintext-exec",
+        task_id="legacy-plaintext-task", verification_valid=True,
+        verification_stage="runtime_result", principal_id="legacy-principal",
+        principal_key_fingerprint="a" * 64,
+    )
+    legacy.close()
+
+    cipher = AuthenticatedCipher(InMemoryKeyProvider({"journal-key": b"q" * 32}))
+    strict = StateJournal(
+        path, cipher=cipher, key_id="journal-key", require_encryption=True,
+    )
+    with pytest.raises(RuntimeError, match="state_journal_plaintext_record_forbidden"):
+        strict.recover()
+    strict.close()
