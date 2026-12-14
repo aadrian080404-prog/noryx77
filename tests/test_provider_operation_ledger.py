@@ -930,3 +930,42 @@ def test_strict_reconciliation_policy_requires_exact_boolean(tmp_path, value):
             authorize_reconciler_transaction=lambda db, actor, operation: True,
             require_transactional_reconciliation=value,
         )
+
+
+def test_transactional_reconciler_side_effects_roll_back_when_authority_denies(tmp_path):
+    path = str(tmp_path / "transactional-authority-rollback.sqlite")
+    with sqlite3.connect(path) as db:
+        db.execute(
+            "CREATE TABLE authority_audit (actor_id TEXT NOT NULL, operation_id TEXT NOT NULL)"
+        )
+
+    def authorize(db, actor, operation):
+        db.execute(
+            "INSERT INTO authority_audit (actor_id, operation_id) VALUES (?, ?)",
+            (actor, operation),
+        )
+        return False
+
+    ledger = ProviderOperationLedger(
+        path,
+        authorize_reconciler_transaction=authorize,
+        require_transactional_reconciliation=True,
+    )
+    ledger.prepare(
+        "rollback-op", principal_id="principal", capability="payment",
+        logical_target="merchant:rollback", payload={"amount": 7},
+    )
+    ledger.begin_attempt("rollback-op", "provider-a")
+    ledger.finish("rollback-op", "indeterminate", provider="provider-a")
+
+    with pytest.raises(PermissionError, match="provider_reconciliation_not_authorized"):
+        ledger.reconcile(
+            "rollback-op", actor_id="reviewer",
+            outcome="not_applied", receipt_digest=_receipt("denied-review"),
+        )
+
+    with sqlite3.connect(path) as db:
+        assert db.execute("SELECT * FROM authority_audit").fetchall() == []
+    assert ledger.get("rollback-op").status == "indeterminate"
+    assert ledger.history("rollback-op")[-1]["status"] == "indeterminate"
+    ledger.close()
