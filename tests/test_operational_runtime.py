@@ -336,7 +336,9 @@ def test_operational_runtime_independent_verifier_receives_digest_bound_evidence
     assert calls
     assert len(calls[0]) == 2
     assert result["universal_intelligence"].verification.valid is True
-    assert result["universal_intelligence"].commit_eligible is True
+    assert result["universal_intelligence"].verification.reason == "independent_semantic_verification_unattested"
+    assert result["universal_intelligence"].commit_eligible is False
+    assert result["universal_intelligence"].metadata["calibration_status"] == "legacy_unattested"
     runtime.close()
 
 
