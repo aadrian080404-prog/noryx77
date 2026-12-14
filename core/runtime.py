@@ -94,8 +94,8 @@ class NORYXRuntime:
                 or state_journal_require_encryption is not True
             ):
                 raise ValueError("encrypted_durable_state_journal_required_for_protected_profile")
-            if independent_attestation_provider is None or verifier_trust_store is None:
-                raise ValueError("signed_independent_verifier_required_for_protected_profile")
+            if not callable(independent_verifier):
+                raise ValueError("independent_verifier_required_for_protected_profile")
         self.qualification_registry = qualification_registry
         self._model_fabric = model_fabric
         if user_understanding is not None and not isinstance(user_understanding, UserUnderstandingEngine):
