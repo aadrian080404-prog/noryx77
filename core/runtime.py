@@ -30,6 +30,7 @@ from .state import NORYXState, StateCommit, StateStore
 from .state_journal import StateJournal
 from .verification import VerificationEngine
 from .skill_qualification import SkillQualificationRegistry
+from .verifier_attestation import VerifierTrustStore
 
 
 class NORYXRuntime:
@@ -52,6 +53,8 @@ class NORYXRuntime:
         qualification_registry: SkillQualificationRegistry | None = None,
         provider_executor=None,
         independent_verifier=None,
+        independent_attestation_provider=None,
+        verifier_trust_store: VerifierTrustStore | None = None,
         require_worker_envelope: bool = False,
     ):
         self.limits = limits or RuntimeLimits()
@@ -72,6 +75,12 @@ class NORYXRuntime:
             raise ValueError("invalid_state_journal_encryption_policy")
         if qualification_registry is not None and not isinstance(qualification_registry, SkillQualificationRegistry):
             raise TypeError("invalid_skill_qualification_registry")
+        if (independent_attestation_provider is None) != (verifier_trust_store is None):
+            raise ValueError("verifier_attestation_provider_and_trust_store_required_together")
+        if independent_attestation_provider is not None and not callable(independent_attestation_provider):
+            raise ValueError("independent_attestation_provider_must_be_callable")
+        if verifier_trust_store is not None and type(verifier_trust_store) is not VerifierTrustStore:
+            raise TypeError("invalid_verifier_trust_store")
         if require_worker_envelope:
             if qualification_registry is None:
                 raise ValueError("qualification_registry_required_for_protected_profile")
@@ -85,8 +94,8 @@ class NORYXRuntime:
                 or state_journal_require_encryption is not True
             ):
                 raise ValueError("encrypted_durable_state_journal_required_for_protected_profile")
-            if not callable(independent_verifier):
-                raise ValueError("independent_verifier_required_for_protected_profile")
+            if independent_attestation_provider is None or verifier_trust_store is None:
+                raise ValueError("signed_independent_verifier_required_for_protected_profile")
         self.qualification_registry = qualification_registry
         self._model_fabric = model_fabric
         if user_understanding is not None and not isinstance(user_understanding, UserUnderstandingEngine):
@@ -167,6 +176,8 @@ class NORYXRuntime:
             qualification_registry=self.qualification_registry,
             provider_executor=provider_executor,
             independent_verifier=independent_verifier,
+            independent_attestation_provider=independent_attestation_provider,
+            verifier_trust_store=verifier_trust_store,
             require_worker_envelope=require_worker_envelope,
             principal_registry=(
                 self.runtime_principal_registry
