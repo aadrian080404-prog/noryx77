@@ -124,13 +124,13 @@ def test_signed_verifier_attestation_is_required_for_uif_commit_eligibility():
     now = 1_800_000_000
     trust = VerifierTrustStore((key,), clock=lambda: now)
 
-    def provider(current_task, assessments):
+    def provider(current_task, assessments, recovery_epoch):
         binding = independent_verification_binding(current_task, assessments)
         task_digest = binding[0].split("=", 1)[1]
         assessments_digest = binding[1].split("=", 1)[1]
         unsigned = VerifierAttestation(
             "independent-lab", "uif-key", 1,
-            task_digest, assessments_digest, current_task.execution_id, 0,
+            task_digest, assessments_digest, current_task.execution_id, recovery_epoch,
             now - 5, now + 60, True, b"\\x00" * 64,
         )
         return replace(unsigned, signature=private.sign(unsigned.statement()))
@@ -164,12 +164,12 @@ def test_signed_verifier_attestation_rejects_assessment_digest_substitution():
     now = 1_800_000_000
     trust = VerifierTrustStore((key,), clock=lambda: now)
 
-    def provider(current_task, assessments):
+    def provider(current_task, assessments, recovery_epoch):
         binding = independent_verification_binding(current_task, assessments)
         unsigned = VerifierAttestation(
             "independent-lab", "uif-key", 1,
             binding[0].split("=", 1)[1], "0" * 64,
-            current_task.execution_id, 0, now - 5, now + 60, True,
+            current_task.execution_id, recovery_epoch, now - 5, now + 60, True,
             b"\\x00" * 64,
         )
         return replace(unsigned, signature=private.sign(unsigned.statement()))
