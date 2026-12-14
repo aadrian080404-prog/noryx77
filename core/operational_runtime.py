@@ -41,10 +41,8 @@ class OperationalNORYXRuntime(NORYXRuntime):
             raise ValueError("encrypted_durable_state_journal_required_for_protected_profile")
         if (independent_attestation_provider is None) != (verifier_trust_store is None):
             raise ValueError("verifier_attestation_provider_and_trust_store_required_together")
-        if require_worker_envelope and (
-            independent_attestation_provider is None or verifier_trust_store is None
-        ):
-            raise ValueError("signed_independent_verifier_required_for_protected_profile")
+        if require_worker_envelope and not callable(independent_verifier):
+            raise ValueError("independent_verifier_required_for_protected_profile")
         if model_fabric is None:
             raise ValueError("model_fabric_required_for_operational_agents")
         if qualification_registry is not None and not isinstance(qualification_registry, SkillQualificationRegistry):
