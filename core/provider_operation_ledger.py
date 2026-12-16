@@ -7,12 +7,14 @@ indeterminate effects fenced until an explicit reconciliation decision.
 from __future__ import annotations
 
 import hashlib
+import json
 import sqlite3
 from dataclasses import dataclass
 from threading import RLock
 from typing import Any, Callable
 
 from .canonical_digest import canonical_json_bytes
+from .provider_receipt import ProviderEffectReceipt, ProviderReceiptTrustStore
 
 from .sqlite_utils import enable_wal
 
@@ -46,9 +48,23 @@ class ProviderOperationLedger:
         authorize_reconciler: Callable[[str, str], bool] | None = None,
         authorize_reconciler_transaction: Callable[[sqlite3.Connection, str, str], bool] | None = None,
         require_transactional_reconciliation: bool = False,
+        provider_receipt_trust_store: ProviderReceiptTrustStore | None = None,
+        provider_execution_context: Callable[[str], tuple[str, int]] | None = None,
+        require_provider_receipts: bool = False,
     ) -> None:
         if type(require_transactional_reconciliation) is not bool:
             raise ValueError("invalid_transactional_reconciliation_policy")
+        if type(require_provider_receipts) is not bool:
+            raise ValueError("invalid_provider_receipt_policy")
+        if require_provider_receipts and (
+            type(provider_receipt_trust_store) is not ProviderReceiptTrustStore
+            or not callable(provider_execution_context)
+        ):
+            raise ValueError("provider_receipt_verification_context_required")
+        if not require_provider_receipts and (
+            provider_receipt_trust_store is not None or provider_execution_context is not None
+        ):
+            raise ValueError("provider_receipt_configuration_requires_strict_policy")
         if require_transactional_reconciliation and authorize_reconciler_transaction is None:
             raise ValueError("transactional_reconciler_authority_required")
         if type(path) is not str or not path.strip() or path == ":memory:":
@@ -63,6 +79,9 @@ class ProviderOperationLedger:
             raise ValueError("choose_one_reconciler_authority")
         if authorize_reconciler_transaction is not None and not callable(authorize_reconciler_transaction):
             raise TypeError("transactional_reconciler_authority_required")
+        self._require_provider_receipts = require_provider_receipts
+        self._provider_receipt_trust_store = provider_receipt_trust_store
+        self._provider_execution_context = provider_execution_context
         self._authorize_reconciler = authorize_reconciler
         self._authorize_reconciler_transaction = authorize_reconciler_transaction
         self._lock = RLock()
@@ -99,6 +118,18 @@ class ProviderOperationLedger:
                 previous_event_digest TEXT NOT NULL,
                 event_digest TEXT NOT NULL,
                 PRIMARY KEY(operation_id, event_sequence)
+            )
+            """
+        )
+
+        self._db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS provider_effect_receipts (
+                operation_id TEXT NOT NULL,
+                attempt_count INTEGER NOT NULL,
+                receipt_digest TEXT NOT NULL,
+                envelope_json TEXT NOT NULL,
+                PRIMARY KEY(operation_id, attempt_count)
             )
             """
         )
@@ -373,11 +404,143 @@ class ProviderOperationLedger:
     def finish(self, operation_id: str, status: str, *, provider: str) -> ProviderOperation:
         if type(status) is not str or status not in {"succeeded", "not_applied", "indeterminate"}:
             raise ValueError("invalid_provider_operation_status")
+        if self._require_provider_receipts and status in {"succeeded", "not_applied"}:
+            raise PermissionError("signed_provider_effect_receipt_required")
         provider = self._text(provider, "provider")
         return self._transition(
             operation_id, {"dispatched"}, status,
             expected_provider=provider,
         )
+
+    def finish_with_provider_receipt(
+        self,
+        operation_id: str,
+        receipt: ProviderEffectReceipt,
+        *,
+        expected_result_sha256: str,
+    ) -> ProviderOperation:
+        """Atomically persist a signed provider envelope and finish its attempt.
+
+        The execution ID and Recovery epoch are read from the configured
+        authoritative runtime callback; callers cannot supply those bindings.
+        The expected result digest must come from the caller's independently
+        observed result, not be copied from the receipt.
+        """
+        if not self._require_provider_receipts:
+            raise RuntimeError("provider_receipt_strict_policy_not_enabled")
+        operation_id = self._text(operation_id, "operation_id", 128)
+        if (
+            type(expected_result_sha256) is not str
+            or len(expected_result_sha256) != 64
+            or any(ch not in "0123456789abcdef" for ch in expected_result_sha256)
+        ):
+            raise ValueError("invalid_expected_provider_result_digest")
+        if type(receipt) is not ProviderEffectReceipt or not receipt.is_well_formed():
+            raise ValueError("invalid_provider_effect_receipt")
+
+        with self._lock:
+            self._ensure_open()
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                current = self.get(operation_id)
+                if current is None:
+                    raise KeyError("provider_operation_not_found")
+                if current.status != "dispatched":
+                    raise RuntimeError("provider_operation_state_conflict")
+                try:
+                    context = self._provider_execution_context(operation_id)
+                except Exception:
+                    raise RuntimeError("provider_execution_context_unavailable") from None
+                if (
+                    type(context) is not tuple or len(context) != 2
+                    or type(context[0]) is not str or not context[0].strip()
+                    or type(context[1]) is not int or context[1] < 0
+                ):
+                    raise RuntimeError("provider_execution_context_invalid")
+                execution_id, recovery_epoch = context
+                if not self._provider_receipt_trust_store.verify(
+                    receipt,
+                    provider_id=current.provider,
+                    operation_id=current.operation_id,
+                    request_sha256=current.request_digest,
+                    result_sha256=expected_result_sha256,
+                    execution_id=execution_id,
+                    recovery_epoch=recovery_epoch,
+                    outcome=receipt.outcome,
+                ):
+                    raise PermissionError("provider_effect_receipt_verification_failed")
+
+                envelope = {
+                    "provider_id": receipt.provider_id,
+                    "key_id": receipt.key_id,
+                    "key_version": receipt.key_version,
+                    "operation_id": receipt.operation_id,
+                    "request_sha256": receipt.request_sha256,
+                    "result_sha256": receipt.result_sha256,
+                    "execution_id": receipt.execution_id,
+                    "recovery_epoch": receipt.recovery_epoch,
+                    "outcome": receipt.outcome,
+                    "issued_at": receipt.issued_at,
+                    "expires_at": receipt.expires_at,
+                    "signature_hex": receipt.signature.hex(),
+                }
+                envelope_json = canonical_json_bytes(envelope).decode("utf-8")
+                receipt_digest = hashlib.sha256(envelope_json.encode("utf-8")).hexdigest()
+                self._db.execute(
+                    "INSERT INTO provider_effect_receipts "
+                    "(operation_id,attempt_count,receipt_digest,envelope_json) "
+                    "VALUES (?,?,?,?)",
+                    (operation_id, current.attempt_count, receipt_digest, envelope_json),
+                )
+                status = "succeeded" if receipt.outcome == "applied" else "not_applied"
+                updated = self._transition(
+                    operation_id, {"dispatched"}, status,
+                    expected_provider=current.provider,
+                )
+                self._db.execute("COMMIT")
+                return updated
+            except BaseException:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
+
+    def get_provider_receipt_envelope(
+        self, operation_id: str, *, attempt_count: int | None = None,
+    ) -> dict[str, Any] | None:
+        operation_id = self._text(operation_id, "operation_id", 128)
+        if attempt_count is not None and (
+            type(attempt_count) is not int or attempt_count < 1
+        ):
+            raise ValueError("invalid_provider_receipt_attempt")
+        with self._lock:
+            self._ensure_open()
+            if attempt_count is None:
+                row = self._db.execute(
+                    "SELECT receipt_digest,envelope_json FROM provider_effect_receipts "
+                    "WHERE operation_id=? ORDER BY attempt_count DESC LIMIT 1",
+                    (operation_id,),
+                ).fetchone()
+            else:
+                row = self._db.execute(
+                    "SELECT receipt_digest,envelope_json FROM provider_effect_receipts "
+                    "WHERE operation_id=? AND attempt_count=?",
+                    (operation_id, attempt_count),
+                ).fetchone()
+            if row is None:
+                return None
+            if (
+                type(row) is not tuple or len(row) != 2
+                or type(row[0]) is not str or type(row[1]) is not str
+                or hashlib.sha256(row[1].encode("utf-8")).hexdigest() != row[0]
+            ):
+                raise RuntimeError("persisted_provider_receipt_integrity_failure")
+            try:
+                envelope = json.loads(row[1])
+            except (TypeError, ValueError):
+                raise RuntimeError("persisted_provider_receipt_integrity_failure") from None
+            if type(envelope) is not dict:
+                raise RuntimeError("persisted_provider_receipt_integrity_failure")
+            return envelope
 
     def reconcile(
         self, operation_id: str, *, actor_id: str, outcome: str, receipt_digest: str,
