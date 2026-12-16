@@ -7,12 +7,23 @@ the provider explicitly proves that the operation was not applied.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 from typing import Any, Callable
 from uuid import uuid4
 
 from core.execution_fabric import ExecutionFabric, ProposedAction
 from core.provider_router import ProviderRouter, Provider
 from core.provider_operation_ledger import ProviderOperationLedger
+from core.provider_receipt import ProviderEffectReceipt
+from core.canonical_digest import canonical_json_bytes
+
+
+@dataclass(frozen=True)
+class ProviderReceiptExecutionResult:
+    """Provider output accompanied by its signed effect receipt."""
+
+    output: Any
+    receipt: ProviderEffectReceipt
 
 
 @dataclass(frozen=True)
@@ -188,7 +199,9 @@ class ResilientProviderExecutor:
             if authorize(principal_id, authorize_capability, logical_target) is not True:
                 if self.operation_ledger is not None:
                     self.operation_ledger.finish(
-                        operation_id, "not_applied", provider=provider.name,
+                        operation_id,
+                        "indeterminate" if self.operation_ledger.requires_provider_receipts else "not_applied",
+                        provider=provider.name,
                     )
                 raise PermissionError("execution_not_authorized")
             try:
@@ -198,14 +211,19 @@ class ResilientProviderExecutor:
                     ProviderAttempt(provider.name, attempt, False, type(exc).__name__)
                 )
                 if self.operation_ledger is not None:
+                    strict_receipts = self.operation_ledger.requires_provider_receipts
                     self.operation_ledger.finish(
                         operation_id,
-                        "not_applied" if exc.effect_status == "not_applied" else "indeterminate",
+                        "indeterminate" if strict_receipts or exc.effect_status != "not_applied" else "not_applied",
                         provider=provider.name,
                     )
-                if exc.effect_status != "not_applied":
+                else:
+                    strict_receipts = False
+                if exc.effect_status != "not_applied" or strict_receipts:
                     raise ProviderOutcomeIndeterminate(
-                        provider.name, operation_id, exc.effect_status, tuple(attempts)
+                        provider.name, operation_id,
+                        "unknown" if strict_receipts else exc.effect_status,
+                        tuple(attempts),
                     ) from exc
                 excluded.add(provider.name)
                 if (
@@ -224,7 +242,53 @@ class ResilientProviderExecutor:
                     provider.name, operation_id, "unknown", tuple(attempts)
                 ) from exc
 
-            if self.operation_ledger is not None:
+            if self.operation_ledger is not None and self.operation_ledger.requires_provider_receipts:
+                if type(output) is not ProviderReceiptExecutionResult:
+                    self.operation_ledger.finish(
+                        operation_id, "indeterminate", provider=provider.name,
+                    )
+                    attempts.append(
+                        ProviderAttempt(provider.name, attempt, False, "MissingProviderEffectReceipt")
+                    )
+                    raise ProviderOutcomeIndeterminate(
+                        provider.name, operation_id, "unknown", tuple(attempts)
+                    )
+                try:
+                    result_digest = hashlib.sha256(
+                        canonical_json_bytes(output.output)
+                    ).hexdigest()
+                    completed = self.operation_ledger.finish_with_provider_receipt(
+                        operation_id, output.receipt,
+                        expected_result_sha256=result_digest,
+                    )
+                except Exception as exc:
+                    # A returned result without an accepted receipt may already
+                    # have caused an external effect. Preserve the dispatch fence.
+                    try:
+                        self.operation_ledger.finish(
+                            operation_id, "indeterminate", provider=provider.name,
+                        )
+                    except Exception:
+                        pass
+                    attempts.append(
+                        ProviderAttempt(provider.name, attempt, False, type(exc).__name__)
+                    )
+                    raise ProviderOutcomeIndeterminate(
+                        provider.name, operation_id, "unknown", tuple(attempts)
+                    ) from exc
+                if completed.status == "not_applied":
+                    attempts.append(
+                        ProviderAttempt(provider.name, attempt, False, "SignedNoEffectReceipt")
+                    )
+                    excluded.add(provider.name)
+                    if (
+                        len(excluded) >= self.router.provider_count
+                        or attempt >= self.max_attempts
+                    ):
+                        raise RuntimeError("provider_failover_exhausted")
+                    continue
+                output = output.output
+            elif self.operation_ledger is not None:
                 self.operation_ledger.finish(operation_id, "succeeded", provider=provider.name)
             attempts.append(ProviderAttempt(provider.name, attempt, True))
             return ResilientProviderResult(
