@@ -212,7 +212,10 @@ class ProviderOperationLedger:
                     and not receipt_digest and not reconciler_id
                 )
             elif status in {"dispatched", "succeeded", "not_applied", "indeterminate"}:
-                valid_state = has_dispatch and not receipt_digest and not reconciler_id
+                valid_state = (
+                    has_dispatch and not reconciler_id
+                    and (not receipt_digest or status in {"succeeded", "not_applied"})
+                )
             else:
                 valid_state = has_dispatch and has_reconciliation
             if not valid_state:
@@ -338,7 +341,10 @@ class ProviderOperationLedger:
                     if status == "dispatched":
                         valid_transition = valid_transition and bool(provider) and not receipt and not reconciler
                     elif status in {"succeeded", "not_applied", "indeterminate"}:
-                        valid_transition = valid_transition and bool(provider) and not receipt and not reconciler
+                        valid_transition = (
+                            valid_transition and bool(provider) and not reconciler
+                            and (not receipt or status in {"succeeded", "not_applied"})
+                        )
                     elif status in {"reconciled_applied", "reconciled_not_applied"}:
                         valid_transition = (
                             valid_transition and bool(provider)
@@ -496,6 +502,7 @@ class ProviderOperationLedger:
                 updated = self._transition(
                     operation_id, {"dispatched"}, status,
                     expected_provider=current.provider,
+                    receipt_digest=receipt_digest,
                 )
                 self._db.execute("COMMIT")
                 return updated
@@ -540,6 +547,28 @@ class ProviderOperationLedger:
                 raise RuntimeError("persisted_provider_receipt_integrity_failure") from None
             if type(envelope) is not dict:
                 raise RuntimeError("persisted_provider_receipt_integrity_failure")
+            # Bind the full signed envelope digest into the append-only ledger
+            # event for the matching dispatch attempt.
+            events = self.history(operation_id)
+            dispatches = [
+                index for index, event in enumerate(events)
+                if event["status"] == "dispatched"
+            ]
+            if attempt_count is None:
+                selected_attempt = len(dispatches)
+            else:
+                selected_attempt = attempt_count
+            if selected_attempt < 1 or selected_attempt > len(dispatches):
+                raise RuntimeError("persisted_provider_receipt_attempt_mismatch")
+            dispatch_index = dispatches[selected_attempt - 1]
+            if dispatch_index + 1 >= len(events):
+                raise RuntimeError("persisted_provider_receipt_event_missing")
+            terminal_event = events[dispatch_index + 1]
+            if (
+                terminal_event["status"] not in {"succeeded", "not_applied"}
+                or terminal_event["receipt_digest"] != row[0]
+            ):
+                raise RuntimeError("persisted_provider_receipt_event_mismatch")
             return envelope
 
     def reconcile(
