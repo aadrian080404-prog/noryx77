@@ -268,15 +268,7 @@ def _strict_provider_receipt_setup(provider_names, *, now=1_800_000_000):
 
 
 def test_strict_provider_executor_requires_and_commits_signed_effect_receipt(tmp_path):
-    ledger = ProviderOperationLedger(
-        str(tmp_path / "strict-executor-success.sqlite"),
-        provider_receipt_trust_store=None,
-        provider_execution_context=lambda _operation_id: ("execution-provider-test", 5),
-        require_provider_receipts=False,
-    )
-    # Configure the strict ledger after creating the trust snapshot.
     trust, context, signed_result = _strict_provider_receipt_setup(("primary",))
-    ledger.close()
     ledger = ProviderOperationLedger(
         str(tmp_path / "strict-executor-success.sqlite"),
         provider_receipt_trust_store=trust,
