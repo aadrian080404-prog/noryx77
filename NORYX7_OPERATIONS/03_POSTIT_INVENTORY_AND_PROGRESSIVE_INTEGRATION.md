@@ -1917,3 +1917,34 @@ Before ledger integration, define durable receipt retention and replay semantics
 ### Verification status at documentation time
 
 On test commit `201e72053cb928ceb62b74a5b2ea99c4fd442dae`, NORYX7 Tests and Core Verification completed with **1,639 passed, 34 subtests passed**. JARVIS Polyglot, Source Secrecy, and Runner Smoke also completed successfully. Foundation/Android remained queued behind a retry of the previous Foundation run; its result is not claimed here.
+
+
+## 66. Foundation CI recovery and exact-HEAD verification — 2026-12-16
+
+**Workflow hardening commit:** `5c7337eaae08e3e69ef518272c7391c336998671`
+
+The Foundation workflow previously failed at the NORYX Browser Gradle dependency-resolution step during a transient Maven Central HTTP 429 response. The failure was environmental throttling, not evidence of a Kotlin compilation or Android test defect.
+
+The Gradle verification step now retries only recognizable HTTP 429 / 5xx repository-throttling failures, with bounded progressive waits and at most three attempts. Other Gradle failures remain immediate failures. This avoids masking source, compilation, test, or configuration defects.
+
+### Exact-HEAD verification
+
+On commit `5c7337eaae08e3e69ef518272c7391c336998671`, all six required workflows completed successfully:
+- NORYX7 Tests — success, **1,639 passed, 34 subtests passed**.
+- Core Verification — success, **1,639 passed, 34 subtests passed**.
+- Foundation Verification — success, including Python compilation/tests and NORYX Browser Gradle verification.
+- JARVIS Polyglot Verification — Python, Rust and Go jobs successful.
+- Runner Smoke — success.
+- Source Secrecy — success.
+
+This confirms the CI recovery on this exact commit; it does not establish production readiness, full external-effect correctness, distributed consensus, Android release qualification, or financial finality.
+
+### Cross-segment consequences
+
+- W03/W04: passing CI does not change the local-only scope of SQLite durability and Recovery fencing.
+- W05/W12: provider-signed receipt verification remains a standalone primitive, not yet accepted and retained atomically by the operation ledger.
+- W06/W07/W10: successful test execution does not replace independent semantic validation or external qualification authority.
+- W08/W11: application egress policy and local vote journals remain distinct from OS enforcement and distributed consensus.
+- W09: external KMS/HSM custody, key rotation/revocation authority and disaster recovery remain open.
+
+PR #213 remains open and draft. No merge, force-push, main-branch change, or frozen-baseline change was performed.
