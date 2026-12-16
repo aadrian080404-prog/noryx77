@@ -257,7 +257,7 @@ def _strict_provider_receipt_setup(provider_names, *, now=1_800_000_000):
         unsigned = ProviderEffectReceipt(
             provider_name, "signing-key", 1, operation_id, request_digest,
             result_digest, context[0], context[1], outcome,
-            now - 2, now + 60, b"\\x00" * 64,
+            now - 2, now + 60, b"\x00" * 64,
         )
         return replace(
             unsigned,
