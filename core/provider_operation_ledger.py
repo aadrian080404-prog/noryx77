@@ -138,6 +138,10 @@ class ProviderOperationLedger:
         if self._closed:
             raise RuntimeError("provider_operation_ledger_closed")
 
+    @property
+    def requires_provider_receipts(self) -> bool:
+        return self._require_provider_receipts
+
     @staticmethod
     def _text(value: str, field: str, limit: int = 256) -> str:
         if type(value) is not str or not value.strip():
