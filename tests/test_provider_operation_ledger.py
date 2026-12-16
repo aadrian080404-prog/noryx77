@@ -2,6 +2,15 @@ import hashlib
 
 import pytest
 import sqlite3
+from dataclasses import replace
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from core.provider_receipt import (
+    ProviderEffectReceipt,
+    ProviderReceiptKey,
+    ProviderReceiptTrustStore,
+)
 
 from core.canonical_digest import canonical_json_bytes
 from core.provider_operation_ledger import ProviderOperationLedger
@@ -968,4 +977,215 @@ def test_transactional_reconciler_side_effects_roll_back_when_authority_denies(t
         assert db.execute("SELECT * FROM authority_audit").fetchall() == []
     assert ledger.get("rollback-op").status == "indeterminate"
     assert ledger.history("rollback-op")[-1]["status"] == "indeterminate"
+    ledger.close()
+
+
+
+def _signed_provider_receipt(ledger, operation_id, *, outcome="applied", result_sha256=None):
+    provider = "provider-receipt-test"
+    execution_id = "runtime-execution-77"
+    recovery_epoch = 12
+    now = 1_800_000_000
+    private = Ed25519PrivateKey.generate()
+    public = private.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    key = ProviderReceiptKey(provider, "provider-key", 3, public)
+    record = ledger.get(operation_id)
+    request_digest = record.request_digest
+    result_digest = result_sha256 or hashlib.sha256(b"independently-observed-result").hexdigest()
+    unsigned = ProviderEffectReceipt(
+        provider, "provider-key", 3, operation_id, request_digest,
+        result_digest, execution_id, recovery_epoch, outcome,
+        now - 5, now + 60, b"\\x00" * 64,
+    )
+    receipt = replace(unsigned, signature=private.sign(unsigned.statement()))
+    trust = ProviderReceiptTrustStore((key,), clock=lambda: now)
+    return receipt, trust, (execution_id, recovery_epoch), result_digest
+
+
+def _strict_receipt_ledger(path, *, context=("runtime-execution-77", 12), holder=None):
+    if holder is None:
+        holder = {}
+    return ProviderOperationLedger(
+        str(path),
+        provider_receipt_trust_store=holder.get("trust"),
+        provider_execution_context=lambda _operation_id: context,
+        require_provider_receipts=True,
+    )
+
+
+def test_strict_provider_receipt_completion_persists_signed_envelope_and_reopens(tmp_path):
+    path = tmp_path / "strict-provider-receipt.sqlite"
+    # First create the operation so its canonical request digest is available.
+    bootstrap = ProviderOperationLedger(str(path))
+    bootstrap.prepare(
+        "receipt-op", principal_id="principal", capability="payment",
+        logical_target="merchant:receipt", payload={"amount": 91},
+    )
+    bootstrap.begin_attempt("receipt-op", "provider-receipt-test")
+    receipt, trust, context, result_digest = _signed_provider_receipt(
+        bootstrap, "receipt-op",
+    )
+    bootstrap.close()
+
+    ledger = ProviderOperationLedger(
+        str(path),
+        provider_receipt_trust_store=trust,
+        provider_execution_context=lambda _operation_id: context,
+        require_provider_receipts=True,
+    )
+    completed = ledger.finish_with_provider_receipt(
+        "receipt-op", receipt, expected_result_sha256=result_digest,
+    )
+    assert completed.status == "succeeded"
+    envelope = ledger.get_provider_receipt_envelope("receipt-op")
+    assert envelope is not None
+    assert envelope["signature_hex"] == receipt.signature.hex()
+    assert envelope["operation_id"] == "receipt-op"
+    ledger.close()
+
+    reopened = ProviderOperationLedger(
+        str(path),
+        provider_receipt_trust_store=trust,
+        provider_execution_context=lambda _operation_id: context,
+        require_provider_receipts=True,
+    )
+    assert reopened.get_provider_receipt_envelope("receipt-op", attempt_count=1) == envelope
+    assert reopened.get("receipt-op").status == "succeeded"
+    reopened.close()
+
+
+def test_strict_provider_receipt_policy_blocks_unsigned_success_path(tmp_path):
+    path = tmp_path / "strict-provider-receipt-required.sqlite"
+    bootstrap = ProviderOperationLedger(str(path))
+    bootstrap.prepare(
+        "receipt-required", principal_id="principal", capability="payment",
+        logical_target="merchant:required", payload={"amount": 4},
+    )
+    bootstrap.begin_attempt("receipt-required", "provider-receipt-test")
+    bootstrap.close()
+    now = 1_800_000_000
+    private = Ed25519PrivateKey.generate()
+    public = private.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    trust = ProviderReceiptTrustStore(
+        (ProviderReceiptKey("provider-receipt-test", "provider-key", 3, public),),
+        clock=lambda: now,
+    )
+    ledger = ProviderOperationLedger(
+        str(path), provider_receipt_trust_store=trust,
+        provider_execution_context=lambda _operation_id: ("runtime-execution-77", 12),
+        require_provider_receipts=True,
+    )
+    with pytest.raises(PermissionError, match="signed_provider_effect_receipt_required"):
+        ledger.finish("receipt-required", "succeeded", provider="provider-receipt-test")
+    assert ledger.get("receipt-required").status == "dispatched"
+    ledger.close()
+
+
+def test_provider_receipt_result_digest_and_runtime_context_are_authoritative(tmp_path):
+    path = tmp_path / "provider-receipt-bindings.sqlite"
+    bootstrap = ProviderOperationLedger(str(path))
+    bootstrap.prepare(
+        "receipt-binding", principal_id="principal", capability="payment",
+        logical_target="merchant:binding", payload={"amount": 8},
+    )
+    bootstrap.begin_attempt("receipt-binding", "provider-receipt-test")
+    receipt, trust, _context, result_digest = _signed_provider_receipt(
+        bootstrap, "receipt-binding",
+    )
+    bootstrap.close()
+
+    ledger = ProviderOperationLedger(
+        str(path), provider_receipt_trust_store=trust,
+        provider_execution_context=lambda _operation_id: ("different-execution", 12),
+        require_provider_receipts=True,
+    )
+    with pytest.raises(PermissionError, match="provider_effect_receipt_verification_failed"):
+        ledger.finish_with_provider_receipt(
+            "receipt-binding", receipt, expected_result_sha256=result_digest,
+        )
+    assert ledger.get("receipt-binding").status == "dispatched"
+    ledger.close()
+
+    # A separate, correctly bound runtime still rejects a substituted result digest.
+    ledger = ProviderOperationLedger(
+        str(path), provider_receipt_trust_store=trust,
+        provider_execution_context=lambda _operation_id: ("runtime-execution-77", 12),
+        require_provider_receipts=True,
+    )
+    with pytest.raises(PermissionError, match="provider_effect_receipt_verification_failed"):
+        ledger.finish_with_provider_receipt(
+            "receipt-binding", receipt,
+            expected_result_sha256=hashlib.sha256(b"substituted").hexdigest(),
+        )
+    assert ledger.get("receipt-binding").status == "dispatched"
+    ledger.close()
+
+
+def test_provider_receipt_and_ledger_transition_roll_back_together_on_event_failure(tmp_path, monkeypatch):
+    path = tmp_path / "provider-receipt-atomicity.sqlite"
+    bootstrap = ProviderOperationLedger(str(path))
+    bootstrap.prepare(
+        "receipt-atomic", principal_id="principal", capability="payment",
+        logical_target="merchant:atomic", payload={"amount": 15},
+    )
+    bootstrap.begin_attempt("receipt-atomic", "provider-receipt-test")
+    receipt, trust, context, result_digest = _signed_provider_receipt(
+        bootstrap, "receipt-atomic",
+    )
+    bootstrap.close()
+
+    ledger = ProviderOperationLedger(
+        str(path), provider_receipt_trust_store=trust,
+        provider_execution_context=lambda _operation_id: context,
+        require_provider_receipts=True,
+    )
+    def reject_append(*_args):
+        raise sqlite3.IntegrityError("provider_receipt_event_append_rejected")
+    monkeypatch.setattr(ledger, "_append_event", reject_append)
+    with pytest.raises(sqlite3.IntegrityError, match="provider_receipt_event_append_rejected"):
+        ledger.finish_with_provider_receipt(
+            "receipt-atomic", receipt, expected_result_sha256=result_digest,
+        )
+    assert ledger.get("receipt-atomic").status == "dispatched"
+    assert ledger.get_provider_receipt_envelope("receipt-atomic") is None
+    assert ledger._db.in_transaction is False
+    ledger.close()
+
+
+def test_signed_provider_no_effect_receipt_allows_new_attempt_without_replaying_old_receipt(tmp_path):
+    path = tmp_path / "provider-receipt-no-effect.sqlite"
+    bootstrap = ProviderOperationLedger(str(path))
+    bootstrap.prepare(
+        "receipt-no-effect", principal_id="principal", capability="payment",
+        logical_target="merchant:no-effect", payload={"amount": 2},
+    )
+    bootstrap.begin_attempt("receipt-no-effect", "provider-receipt-test")
+    receipt, trust, context, result_digest = _signed_provider_receipt(
+        bootstrap, "receipt-no-effect", outcome="not_applied",
+    )
+    bootstrap.close()
+
+    ledger = ProviderOperationLedger(
+        str(path), provider_receipt_trust_store=trust,
+        provider_execution_context=lambda _operation_id: context,
+        require_provider_receipts=True,
+    )
+    result = ledger.finish_with_provider_receipt(
+        "receipt-no-effect", receipt, expected_result_sha256=result_digest,
+    )
+    assert result.status == "not_applied"
+    ledger.begin_attempt("receipt-no-effect", "secondary-provider")
+    assert ledger.get("receipt-no-effect").attempt_count == 2
+    assert ledger.get_provider_receipt_envelope(
+        "receipt-no-effect", attempt_count=1,
+    )["outcome"] == "not_applied"
+    assert ledger.get_provider_receipt_envelope(
+        "receipt-no-effect", attempt_count=2,
+    ) is None
     ledger.close()
