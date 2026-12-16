@@ -1004,18 +1004,6 @@ def _signed_provider_receipt(ledger, operation_id, *, outcome="applied", result_
     trust = ProviderReceiptTrustStore((key,), clock=lambda: now)
     return receipt, trust, (execution_id, recovery_epoch), result_digest
 
-
-def _strict_receipt_ledger(path, *, context=("runtime-execution-77", 12), holder=None):
-    if holder is None:
-        holder = {}
-    return ProviderOperationLedger(
-        str(path),
-        provider_receipt_trust_store=holder.get("trust"),
-        provider_execution_context=lambda _operation_id: context,
-        require_provider_receipts=True,
-    )
-
-
 def test_strict_provider_receipt_completion_persists_signed_envelope_and_reopens(tmp_path):
     path = tmp_path / "strict-provider-receipt.sqlite"
     # First create the operation so its canonical request digest is available.
