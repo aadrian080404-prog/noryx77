@@ -375,3 +375,65 @@ def test_ipv4_mapped_ipv6_alias_is_rejected_without_policy_mutation(tmp_path, ho
 def test_egress_policy_rejects_malformed_or_oversized_sqlite_paths(path, message):
     with pytest.raises(ValueError, match=message):
         EgressPolicy(sqlite_path=path)
+
+
+
+def test_connected_peer_must_match_exact_dns_resolution_snapshot():
+    policy = EgressPolicy(clock=lambda: 10)
+    policy.allow("browser", "example.com", 443)
+    policy.open_network_lease("dns-bound", expires_at=20)
+    request = EgressRequest("browser", "example.com", 443)
+
+    assert policy.authorize_connected_peer(
+        request, peer_address="203.0.113.8",
+        resolved_addresses=("203.0.113.8", "2001:db8::8"),
+    )
+    assert not policy.authorize_connected_peer(
+        request, peer_address="203.0.113.9",
+        resolved_addresses=("203.0.113.8", "2001:db8::8"),
+    )
+    assert not policy.authorize_connected_peer(
+        request, peer_address="203.0.113.8",
+        resolved_addresses=("203.0.113.8", "203.0.113.8"),
+    )
+    policy.close()
+
+
+@pytest.mark.parametrize(
+    "peer, resolved",
+    [
+        ("127.0.0.1%lo", ("127.0.0.1",)),
+        ("not-an-ip", ("127.0.0.1",)),
+        ("127.0.0.1", ("not-an-ip",)),
+        ("::ffff:127.0.0.1", ("::ffff:127.0.0.1",)),
+        ("127.0.0.1", ()),
+        ("127.0.0.1", tuple(f"192.0.2.{i}" for i in range(65))),
+    ],
+)
+def test_connected_peer_binding_rejects_malformed_or_ambiguous_dns_evidence(peer, resolved):
+    policy = EgressPolicy(clock=lambda: 10)
+    policy.allow("browser", "example.com", 443)
+    policy.open_network_lease("dns-bound", expires_at=20)
+    request = EgressRequest("browser", "example.com", 443)
+    assert not policy.authorize_connected_peer(
+        request, peer_address=peer, resolved_addresses=resolved,
+    )
+    policy.close()
+
+
+def test_connected_peer_binding_still_obeys_live_lease_and_host_rule():
+    now = [10]
+    policy = EgressPolicy(clock=lambda: now[0])
+    policy.allow("browser", "example.com", 443)
+    policy.open_network_lease("dns-bound", expires_at=20)
+    request = EgressRequest("browser", "example.com", 443)
+    assert policy.authorize_connected_peer(
+        request, peer_address="203.0.113.8",
+        resolved_addresses=("203.0.113.8",),
+    )
+    now[0] = 20
+    assert not policy.authorize_connected_peer(
+        request, peer_address="203.0.113.8",
+        resolved_addresses=("203.0.113.8",),
+    )
+    policy.close()
