@@ -1,10 +1,22 @@
+import hashlib
+from dataclasses import replace
+
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from core.provider_router import Provider
 from core.provider_operation_ledger import ProviderOperationLedger
+from core.provider_receipt import (
+    ProviderEffectReceipt,
+    ProviderReceiptKey,
+    ProviderReceiptTrustStore,
+)
+from core.canonical_digest import canonical_json_bytes
 from core.provider_resilience import (
     ProviderExecutionFailure,
     ProviderOutcomeIndeterminate,
+    ProviderReceiptExecutionResult,
     ResilientProviderExecutor,
 )
 
@@ -220,4 +232,155 @@ def test_initial_provider_authorization_denial_does_not_create_ledger_operation(
         )
 
     assert ledger.get("denied-payment-op") is None
+    ledger.close()
+
+
+
+def _strict_provider_receipt_setup(provider_names, *, now=1_800_000_000):
+    private_keys = {}
+    pinned = []
+    for provider_name in provider_names:
+        private = Ed25519PrivateKey.generate()
+        public = private.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+        private_keys[provider_name] = private
+        pinned.append(ProviderReceiptKey(provider_name, "signing-key", 1, public))
+    trust = ProviderReceiptTrustStore(tuple(pinned), clock=lambda: now)
+    context = ("execution-provider-test", 5)
+
+    def signed_result(provider_name, operation_id, request_digest, output, *, outcome="applied", wrong_digest=False):
+        result_digest = hashlib.sha256(canonical_json_bytes(output)).hexdigest()
+        if wrong_digest:
+            result_digest = hashlib.sha256(b"substituted-result").hexdigest()
+        unsigned = ProviderEffectReceipt(
+            provider_name, "signing-key", 1, operation_id, request_digest,
+            result_digest, context[0], context[1], outcome,
+            now - 2, now + 60, b"\\x00" * 64,
+        )
+        return replace(
+            unsigned,
+            signature=private_keys[provider_name].sign(unsigned.statement()),
+        )
+
+    return trust, context, signed_result
+
+
+def test_strict_provider_executor_requires_and_commits_signed_effect_receipt(tmp_path):
+    ledger = ProviderOperationLedger(
+        str(tmp_path / "strict-executor-success.sqlite"),
+        provider_receipt_trust_store=None,
+        provider_execution_context=lambda _operation_id: ("execution-provider-test", 5),
+        require_provider_receipts=False,
+    )
+    # Configure the strict ledger after creating the trust snapshot.
+    trust, context, signed_result = _strict_provider_receipt_setup(("primary",))
+    ledger.close()
+    ledger = ProviderOperationLedger(
+        str(tmp_path / "strict-executor-success.sqlite"),
+        provider_receipt_trust_store=trust,
+        provider_execution_context=lambda _operation_id: context,
+        require_provider_receipts=True,
+    )
+    output = {"charged": True, "reference": "txn-55"}
+
+    def handler(parameters):
+        operation = ledger.get(parameters["operation_id"])
+        receipt = signed_result(
+            "primary", operation.operation_id, operation.request_digest, output,
+        )
+        return ProviderReceiptExecutionResult(output, receipt)
+
+    executor = ResilientProviderExecutor(operation_ledger=ledger)
+    executor.register(
+        Provider("primary", frozenset({"payment"}), handler, supports_idempotency_key=True)
+    )
+    result = executor.execute(
+        "payment", {"amount": 100}, principal_id="principal",
+        logical_target="merchant:55", authorize=lambda *_: True,
+        operation_id="strict-executor-op",
+    )
+    assert result.output == output
+    assert result.provider == "primary"
+    assert ledger.get("strict-executor-op").status == "succeeded"
+    assert ledger.get_provider_receipt_envelope("strict-executor-op")["outcome"] == "applied"
+    ledger.close()
+
+
+def test_strict_provider_executor_uses_signed_no_effect_receipt_for_failover(tmp_path):
+    trust, context, signed_result = _strict_provider_receipt_setup(("primary", "secondary"))
+    ledger = ProviderOperationLedger(
+        str(tmp_path / "strict-executor-failover.sqlite"),
+        provider_receipt_trust_store=trust,
+        provider_execution_context=lambda _operation_id: context,
+        require_provider_receipts=True,
+    )
+    calls = []
+
+    def make_handler(provider_name, outcome):
+        def handler(parameters):
+            calls.append(provider_name)
+            operation = ledger.get(parameters["operation_id"])
+            output = {"provider": provider_name}
+            receipt = signed_result(
+                provider_name, operation.operation_id, operation.request_digest,
+                output, outcome=outcome,
+            )
+            return ProviderReceiptExecutionResult(output, receipt)
+        return handler
+
+    executor = ResilientProviderExecutor(operation_ledger=ledger, max_attempts=2)
+    executor.register(
+        Provider("primary", frozenset({"payment"}), make_handler("primary", "not_applied"),
+                 supports_idempotency_key=True)
+    )
+    executor.register(
+        Provider("secondary", frozenset({"payment"}), make_handler("secondary", "applied"),
+                 supports_idempotency_key=True)
+    )
+    result = executor.execute(
+        "payment", {"amount": 50}, principal_id="principal",
+        logical_target="merchant:50", authorize=lambda *_: True,
+        operation_id="strict-executor-failover-op",
+    )
+    assert calls == ["primary", "secondary"]
+    assert result.provider == "secondary"
+    assert result.output == {"provider": "secondary"}
+    assert [attempt.error for attempt in result.attempts] == ["SignedNoEffectReceipt", None]
+    assert ledger.get("strict-executor-failover-op").status == "succeeded"
+    assert ledger.get_provider_receipt_envelope(
+        "strict-executor-failover-op", attempt_count=1,
+    )["outcome"] == "not_applied"
+    assert ledger.get_provider_receipt_envelope(
+        "strict-executor-failover-op", attempt_count=2,
+    )["outcome"] == "applied"
+    ledger.close()
+
+
+def test_strict_provider_executor_fences_unreceipted_success_as_indeterminate(tmp_path):
+    trust, context, _signed_result = _strict_provider_receipt_setup(("primary", "secondary"))
+    ledger = ProviderOperationLedger(
+        str(tmp_path / "strict-executor-missing-receipt.sqlite"),
+        provider_receipt_trust_store=trust,
+        provider_execution_context=lambda _operation_id: context,
+        require_provider_receipts=True,
+    )
+    secondary_calls = []
+    executor = ResilientProviderExecutor(operation_ledger=ledger, max_attempts=2)
+    executor.register(
+        Provider("primary", frozenset({"payment"}), lambda _p: {"charged": True})
+    )
+    executor.register(
+        Provider("secondary", frozenset({"payment"}), lambda p: secondary_calls.append(p))
+    )
+    with pytest.raises(ProviderOutcomeIndeterminate) as raised:
+        executor.execute(
+            "payment", {"amount": 9}, principal_id="principal",
+            logical_target="merchant:9", authorize=lambda *_: True,
+            operation_id="strict-missing-receipt-op",
+        )
+    assert raised.value.effect_status == "unknown"
+    assert ledger.get("strict-missing-receipt-op").status == "indeterminate"
+    assert secondary_calls == []
     ledger.close()
