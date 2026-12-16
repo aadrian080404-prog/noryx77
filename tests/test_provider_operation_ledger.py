@@ -998,7 +998,7 @@ def _signed_provider_receipt(ledger, operation_id, *, outcome="applied", result_
     unsigned = ProviderEffectReceipt(
         provider, "provider-key", 3, operation_id, request_digest,
         result_digest, execution_id, recovery_epoch, outcome,
-        now - 5, now + 60, b"\\x00" * 64,
+        now - 5, now + 60, b"\x00" * 64,
     )
     receipt = replace(unsigned, signature=private.sign(unsigned.statement()))
     trust = ProviderReceiptTrustStore((key,), clock=lambda: now)
