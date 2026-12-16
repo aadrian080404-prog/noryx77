@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import sqlite3
 import threading
 from typing import Callable, Final, TypeVar
+
+from .sqlite_utils import enable_wal
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
@@ -84,48 +87,191 @@ def _attestation_message(identity: AgentIdentity, statement: bytes) -> bytes:
 
 
 class IdentityRegistry:
-    """Explicit trust-anchor registry mapping agent IDs to approved public keys."""
+    """Explicit trust-anchor registry with optional durable SQLite backing.
 
-    def __init__(self):
+    SQLite mode persists public trust anchors and serializes revocation against
+    bounded verification/commit callbacks. It is not a distributed trust
+    authority or a signed membership/revocation publication service.
+    """
+
+    def __init__(self, *, sqlite_path: str | None = None):
+        if sqlite_path is not None:
+            if type(sqlite_path) is not str or not sqlite_path.strip() or sqlite_path == ":memory:":
+                raise ValueError("durable_identity_registry_path_required")
+            try:
+                if len(sqlite_path.encode("utf-8")) > 4096:
+                    raise ValueError("durable_identity_registry_path_invalid")
+            except UnicodeEncodeError:
+                raise ValueError("durable_identity_registry_path_invalid_unicode") from None
         self._keys: dict[str, bytes] = {}
         self._lock = threading.RLock()
+        self._closed = False
+        self._db = None
+        if sqlite_path is not None:
+            self._db = sqlite3.connect(
+                sqlite_path, timeout=30, isolation_level=None, check_same_thread=False,
+            )
+            enable_wal(self._db)
+            self._db.execute("PRAGMA synchronous=FULL")
+            self._db.execute(
+                "CREATE TABLE IF NOT EXISTS trusted_agent_identities ("
+                "agent_id TEXT PRIMARY KEY, public_key BLOB NOT NULL)"
+            )
+            for row in self._db.execute(
+                "SELECT agent_id, public_key FROM trusted_agent_identities"
+            ):
+                if (
+                    type(row) is not tuple or len(row) != 2
+                    or type(row[0]) is not str or not row[0].strip()
+                    or type(row[1]) is not bytes or len(row[1]) != PUBLIC_KEY_SIZE
+                ):
+                    raise RuntimeError("persisted_identity_registry_malformed")
+                try:
+                    if len(row[0].encode("utf-8")) > MAX_ID_SIZE:
+                        raise ValueError
+                except (UnicodeEncodeError, ValueError):
+                    raise RuntimeError("persisted_identity_registry_malformed") from None
+                self._keys[row[0]] = bytes(row[1])
+
+    def _ensure_open(self) -> None:
+        if self._closed:
+            raise RuntimeError("identity_registry_closed")
 
     def register(self, identity: AgentIdentity) -> None:
         if type(identity) is not AgentIdentity or not identity.is_well_formed():
             raise ValueError("invalid_agent_identity")
         with self._lock:
-            if identity.agent_id in self._keys:
-                raise ValueError("agent_identity_already_registered")
+            self._ensure_open()
+            if self._db is None:
+                if identity.agent_id in self._keys:
+                    raise ValueError("agent_identity_already_registered")
+                self._keys[identity.agent_id] = bytes(identity.public_key)
+                return
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._db.execute(
+                    "SELECT public_key FROM trusted_agent_identities WHERE agent_id=?",
+                    (identity.agent_id,),
+                ).fetchone()
+                if row is not None:
+                    raise ValueError("agent_identity_already_registered")
+                self._db.execute(
+                    "INSERT INTO trusted_agent_identities(agent_id, public_key) VALUES (?, ?)",
+                    (identity.agent_id, identity.public_key),
+                )
+                self._db.execute("COMMIT")
+            except BaseException:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
             self._keys[identity.agent_id] = bytes(identity.public_key)
 
     def revoke(self, agent_id: str) -> None:
         if type(agent_id) is not str or not agent_id.strip():
             raise ValueError("invalid_agent_id")
+        try:
+            if len(agent_id.encode("utf-8")) > MAX_ID_SIZE:
+                raise ValueError("invalid_agent_id")
+        except UnicodeEncodeError:
+            raise ValueError("invalid_agent_id") from None
         with self._lock:
+            self._ensure_open()
+            if self._db is None:
+                self._keys.pop(agent_id, None)
+                return
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                self._db.execute(
+                    "DELETE FROM trusted_agent_identities WHERE agent_id=?", (agent_id,),
+                )
+                self._db.execute("COMMIT")
+            except BaseException:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
             self._keys.pop(agent_id, None)
 
     def is_trusted(self, identity: AgentIdentity) -> bool:
         if type(identity) is not AgentIdentity or not identity.is_well_formed():
             return False
         with self._lock:
-            return self._keys.get(identity.agent_id) == identity.public_key
+            self._ensure_open()
+            if self._db is None:
+                return self._keys.get(identity.agent_id) == identity.public_key
+            row = self._db.execute(
+                "SELECT public_key FROM trusted_agent_identities WHERE agent_id=?",
+                (identity.agent_id,),
+            ).fetchone()
+            if row is None:
+                self._keys.pop(identity.agent_id, None)
+                return False
+            if (
+                type(row) is not tuple or len(row) != 1
+                or type(row[0]) is not bytes or len(row[0]) != PUBLIC_KEY_SIZE
+            ):
+                raise RuntimeError("persisted_identity_registry_malformed")
+            self._keys[identity.agent_id] = bytes(row[0])
+            return row[0] == identity.public_key
 
     def with_trusted_identity(self, agent_id: str, callback: Callable[[AgentIdentity], T]) -> T:
-        """Run a short verification/commit critical section against one live key.
+        """Run a bounded verification/commit section against one live key.
 
-        Revocation and key replacement cannot interleave with the callback. The
-        callback is intended for bounded cryptographic verification and state
-        commit only; it must not perform external I/O or invoke agent code.
+        In SQLite mode BEGIN IMMEDIATE makes the trust read and callback atomic
+        with respect to registry revocation/rotation in other processes.
+        The callback must not perform external I/O or invoke agent code.
         """
         if type(agent_id) is not str or not agent_id.strip():
             raise ValueError("invalid_agent_id")
+        try:
+            if len(agent_id.encode("utf-8")) > MAX_ID_SIZE:
+                raise ValueError("invalid_agent_id")
+        except UnicodeEncodeError:
+            raise ValueError("invalid_agent_id") from None
         if not callable(callback):
             raise TypeError("callback must be callable")
         with self._lock:
-            public_key = self._keys.get(agent_id)
-            if public_key is None:
-                raise PermissionError("agent_identity_not_trusted")
-            return callback(AgentIdentity(agent_id, bytes(public_key)))
+            self._ensure_open()
+            if self._db is None:
+                public_key = self._keys.get(agent_id)
+                if public_key is None:
+                    raise PermissionError("agent_identity_not_trusted")
+                return callback(AgentIdentity(agent_id, bytes(public_key)))
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._db.execute(
+                    "SELECT public_key FROM trusted_agent_identities WHERE agent_id=?",
+                    (agent_id,),
+                ).fetchone()
+                if row is None:
+                    raise PermissionError("agent_identity_not_trusted")
+                if (
+                    type(row) is not tuple or len(row) != 1
+                    or type(row[0]) is not bytes or len(row[0]) != PUBLIC_KEY_SIZE
+                ):
+                    raise RuntimeError("persisted_identity_registry_malformed")
+                identity = AgentIdentity(agent_id, bytes(row[0]))
+                result = callback(identity)
+                self._db.execute("COMMIT")
+                self._keys[agent_id] = bytes(row[0])
+                return result
+            except BaseException:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
+
+    def close(self) -> None:
+        with self._lock:
+            if self._db is not None and not self._closed:
+                self._db.close()
+            self._closed = True
+
+    def __enter__(self) -> "IdentityRegistry":
+        with self._lock:
+            self._ensure_open()
+        return self
+
+    def __exit__(self, exc_type, exc, traceback) -> None:
+        self.close()
 
 
 class AgentIdentityAuthority:
