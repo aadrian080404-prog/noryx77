@@ -257,3 +257,93 @@ if __name__ == "__main__":
             revoke.result(timeout=5)
 
         self.assertFalse(registry.is_trusted(identity))
+
+
+
+class DurableIdentityRegistryTests(unittest.TestCase):
+    def test_trust_anchor_survives_restart_and_revocation_survives_restart(self):
+        import tempfile
+        from pathlib import Path
+
+        identity, private_key = AgentIdentityAuthority.generate("durable-agent")
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "identity.sqlite")
+            registry = IdentityRegistry(sqlite_path=path)
+            registry.register(identity)
+            attestation = AgentIdentityAuthority.sign(identity, private_key, b"boot:v1")
+            self.assertTrue(AgentIdentityAuthority.verify(attestation, registry))
+            registry.close()
+
+            reopened = IdentityRegistry(sqlite_path=path)
+            self.assertTrue(AgentIdentityAuthority.verify(attestation, reopened))
+            reopened.revoke("durable-agent")
+            reopened.close()
+
+            final = IdentityRegistry(sqlite_path=path)
+            self.assertFalse(AgentIdentityAuthority.verify(attestation, final))
+            final.close()
+
+    def test_second_registry_instance_observes_external_revocation(self):
+        import tempfile
+        from pathlib import Path
+
+        identity, _ = AgentIdentityAuthority.generate("cross-process-agent")
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "identity.sqlite")
+            first = IdentityRegistry(sqlite_path=path)
+            second = IdentityRegistry(sqlite_path=path)
+            first.register(identity)
+            self.assertTrue(second.is_trusted(identity))
+            first.revoke(identity.agent_id)
+            self.assertFalse(second.is_trusted(identity))
+            first.close()
+            second.close()
+
+    def test_durable_trust_callback_rolls_back_on_failure(self):
+        import tempfile
+        from pathlib import Path
+
+        identity, _ = AgentIdentityAuthority.generate("callback-agent")
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "identity.sqlite")
+            registry = IdentityRegistry(sqlite_path=path)
+            registry.register(identity)
+
+            def fail(_identity):
+                raise RuntimeError("verification_commit_failed")
+
+            with self.assertRaisesRegex(RuntimeError, "verification_commit_failed"):
+                registry.with_trusted_identity(identity.agent_id, fail)
+            self.assertTrue(registry.is_trusted(identity))
+            registry.close()
+
+    def test_durable_registry_rejects_duplicate_and_hostile_identity(self):
+        import tempfile
+        from pathlib import Path
+
+        identity, _ = AgentIdentityAuthority.generate("duplicate-agent")
+        with tempfile.TemporaryDirectory() as directory:
+            registry = IdentityRegistry(sqlite_path=str(Path(directory) / "identity.sqlite"))
+            registry.register(identity)
+            with self.assertRaisesRegex(ValueError, "agent_identity_already_registered"):
+                registry.register(identity)
+
+            class HostileString(str):
+                def strip(self, *args, **kwargs):
+                    raise AssertionError("untrusted_string_method_called")
+
+            with self.assertRaisesRegex(ValueError, "invalid_agent_id"):
+                registry.revoke(HostileString("duplicate-agent"))
+            registry.close()
+
+    def test_durable_registry_rejects_invalid_paths_and_closed_use(self):
+        import tempfile
+        from pathlib import Path
+
+        with self.assertRaisesRegex(ValueError, "durable_identity_registry_path_required"):
+            IdentityRegistry(sqlite_path=":memory:")
+        with tempfile.TemporaryDirectory() as directory:
+            registry = IdentityRegistry(sqlite_path=str(Path(directory) / "identity.sqlite"))
+            registry.close()
+            with self.assertRaisesRegex(RuntimeError, "identity_registry_closed"):
+                registry.is_trusted(AgentIdentityAuthority.generate("closed-agent")[0])
