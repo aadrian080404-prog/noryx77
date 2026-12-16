@@ -523,21 +523,22 @@ class ProviderOperationLedger:
             self._ensure_open()
             if attempt_count is None:
                 row = self._db.execute(
-                    "SELECT receipt_digest,envelope_json FROM provider_effect_receipts "
+                    "SELECT receipt_digest,envelope_json,attempt_count FROM provider_effect_receipts "
                     "WHERE operation_id=? ORDER BY attempt_count DESC LIMIT 1",
                     (operation_id,),
                 ).fetchone()
             else:
                 row = self._db.execute(
-                    "SELECT receipt_digest,envelope_json FROM provider_effect_receipts "
+                    "SELECT receipt_digest,envelope_json,attempt_count FROM provider_effect_receipts "
                     "WHERE operation_id=? AND attempt_count=?",
                     (operation_id, attempt_count),
                 ).fetchone()
             if row is None:
                 return None
             if (
-                type(row) is not tuple or len(row) != 2
+                type(row) is not tuple or len(row) != 3
                 or type(row[0]) is not str or type(row[1]) is not str
+                or type(row[2]) is not int or row[2] < 1
                 or hashlib.sha256(row[1].encode("utf-8")).hexdigest() != row[0]
             ):
                 raise RuntimeError("persisted_provider_receipt_integrity_failure")
@@ -554,10 +555,9 @@ class ProviderOperationLedger:
                 index for index, event in enumerate(events)
                 if event["status"] == "dispatched"
             ]
-            if attempt_count is None:
-                selected_attempt = len(dispatches)
-            else:
-                selected_attempt = attempt_count
+            selected_attempt = row[2]
+            if attempt_count is not None and selected_attempt != attempt_count:
+                raise RuntimeError("persisted_provider_receipt_attempt_mismatch")
             if selected_attempt < 1 or selected_attempt > len(dispatches):
                 raise RuntimeError("persisted_provider_receipt_attempt_mismatch")
             dispatch_index = dispatches[selected_attempt - 1]
