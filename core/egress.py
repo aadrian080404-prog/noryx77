@@ -304,6 +304,49 @@ class EgressPolicy:
                 # A malformed durable rule must never authorize network access.
                 return False
 
+    @staticmethod
+    def _canonical_peer_address(value: str) -> str:
+        if type(value) is not str or not value or _utf8_length(value, "invalid_egress_peer_address") > 64:
+            raise ValueError("invalid_egress_peer_address")
+        if "%" in value:
+            raise ValueError("invalid_egress_peer_address")
+        try:
+            address = ipaddress.ip_address(value)
+        except ValueError:
+            raise ValueError("invalid_egress_peer_address") from None
+        if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+            raise ValueError("invalid_egress_peer_address")
+        return str(address)
+
+    def authorize_connected_peer(
+        self,
+        request: EgressRequest,
+        *,
+        peer_address: str,
+        resolved_addresses: tuple[str, ...] | list[str],
+    ) -> bool:
+        """Bind the connected socket peer to the exact DNS resolution snapshot.
+
+        The caller must pass addresses returned by its resolver and the peer
+        address reported by the connected socket, immediately before sending
+        application data. This detects resolution/connect substitution; it
+        does not itself perform DNS resolution or install an OS firewall.
+        """
+        if type(request) is not EgressRequest:
+            return False
+        if type(resolved_addresses) not in (tuple, list) or not 1 <= len(resolved_addresses) <= 64:
+            return False
+        try:
+            peer = self._canonical_peer_address(peer_address)
+            resolved = tuple(
+                self._canonical_peer_address(address) for address in resolved_addresses
+            )
+        except (TypeError, ValueError, UnicodeError):
+            return False
+        if len(set(resolved)) != len(resolved) or peer not in resolved:
+            return False
+        return self.authorize(request)
+
     def rules(self) -> tuple[tuple[str, str, int, str], ...]:
         with self._lock:
             self._ensure_open()
