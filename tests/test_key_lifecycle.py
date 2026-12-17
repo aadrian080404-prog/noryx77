@@ -476,3 +476,70 @@ def test_sqlite_key_lifecycle_uses_shared_bounded_wal_initializer(tmp_path, monk
         assert lifecycle._db.execute("PRAGMA journal_mode").fetchone() == ("wal",)
     finally:
         lifecycle.close()
+
+
+def test_external_key_resolution_requires_active_metadata_and_bounded_exact_bytes():
+    from core.key_lifecycle import ExternalKeyBoundary
+
+    class Boundary(ExternalKeyBoundary):
+        def __init__(self):
+            self.calls = []
+        def get_key(self, key_id, version):
+            self.calls.append((key_id, version))
+            return b"k" * 32
+
+    lifecycle = KeyLifecycle()
+    lifecycle.register("signing")
+    boundary = Boundary()
+    record, material = lifecycle.resolve_active_key("signing", boundary)
+    assert record.version == 1
+    assert material == b"k" * 32
+    assert boundary.calls == [("signing", 1)]
+
+
+@pytest.mark.parametrize("material", [None, "not-bytes", bytearray(b"x" * 32), b"short", b"x" * 4097])
+def test_external_key_resolution_rejects_malformed_or_unbounded_material(material):
+    from core.key_lifecycle import ExternalKeyBoundary
+
+    class Boundary(ExternalKeyBoundary):
+        def get_key(self, key_id, version):
+            return material
+
+    lifecycle = KeyLifecycle()
+    lifecycle.register("signing")
+    with pytest.raises(PermissionError, match="external_key_material_invalid"):
+        lifecycle.resolve_active_key("signing", Boundary())
+
+
+def test_external_key_resolution_rechecks_lifecycle_after_external_call():
+    from core.key_lifecycle import ExternalKeyBoundary
+
+    lifecycle = KeyLifecycle()
+    lifecycle.register("signing")
+
+    class RevokingBoundary(ExternalKeyBoundary):
+        def get_key(self, key_id, version):
+            lifecycle.revoke(key_id)
+            return b"k" * 32
+
+    with pytest.raises(PermissionError, match="key_not_active"):
+        lifecycle.resolve_active_key("signing", RevokingBoundary())
+
+
+def test_external_key_resolution_rejects_retired_key_without_calling_boundary():
+    from core.key_lifecycle import ExternalKeyBoundary
+
+    class Boundary(ExternalKeyBoundary):
+        def __init__(self):
+            self.called = False
+        def get_key(self, key_id, version):
+            self.called = True
+            return b"k" * 32
+
+    lifecycle = KeyLifecycle()
+    lifecycle.register("signing")
+    lifecycle.retire("signing")
+    boundary = Boundary()
+    with pytest.raises(PermissionError, match="key_not_active"):
+        lifecycle.resolve_active_key("signing", boundary)
+    assert not boundary.called
