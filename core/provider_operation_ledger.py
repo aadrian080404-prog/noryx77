@@ -542,7 +542,6 @@ class ProviderOperationLedger:
                         raise RuntimeError("verifier_task_context_unavailable") from None
                     if type(task_digest) is not str:
                         raise RuntimeError("verifier_task_context_invalid")
-                    from .provider_proof_bundle import provider_effect_assessment_digest
                     bundle = ProviderEffectProofBundle(receipt, verifier_attestation)
                     if not verify_provider_effect_proof(
                         bundle,
@@ -666,6 +665,45 @@ class ProviderOperationLedger:
                 or terminal_event["receipt_digest"] != row[0]
             ):
                 raise RuntimeError("persisted_provider_receipt_event_mismatch")
+            return envelope
+
+    def get_provider_independent_attestation_envelope(
+        self, operation_id: str, *, attempt_count: int | None = None,
+    ) -> dict[str, Any] | None:
+        """Read and integrity-check the verifier envelope for one receipt attempt."""
+        operation_id = self._text(operation_id, "operation_id", 128)
+        if attempt_count is not None and (
+            type(attempt_count) is not int or attempt_count < 1
+        ):
+            raise ValueError("invalid_provider_attestation_attempt")
+        with self._lock:
+            self._ensure_open()
+            if attempt_count is None:
+                row = self._db.execute(
+                    "SELECT attestation_digest,envelope_json FROM provider_independent_attestations "
+                    "WHERE operation_id=? ORDER BY attempt_count DESC LIMIT 1",
+                    (operation_id,),
+                ).fetchone()
+            else:
+                row = self._db.execute(
+                    "SELECT attestation_digest,envelope_json FROM provider_independent_attestations "
+                    "WHERE operation_id=? AND attempt_count=?",
+                    (operation_id, attempt_count),
+                ).fetchone()
+            if row is None:
+                return None
+            if (
+                type(row) is not tuple or len(row) != 2
+                or type(row[0]) is not str or type(row[1]) is not str
+                or hashlib.sha256(row[1].encode("utf-8")).hexdigest() != row[0]
+            ):
+                raise RuntimeError("persisted_provider_attestation_integrity_failure")
+            try:
+                envelope = json.loads(row[1])
+            except (TypeError, ValueError):
+                raise RuntimeError("persisted_provider_attestation_integrity_failure") from None
+            if type(envelope) is not dict:
+                raise RuntimeError("persisted_provider_attestation_integrity_failure")
             return envelope
 
     def reconcile(
