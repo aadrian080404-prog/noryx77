@@ -179,6 +179,23 @@ def test_ledger_atomically_persists_provider_receipt_and_independent_attestation
         ledger.close()
 
 
+def test_verifier_envelope_read_rechecks_append_only_receipt_event(tmp_path):
+    ledger, receipt, attestation = _ledger_proof(tmp_path)
+    try:
+        ledger.finish_with_provider_receipt(
+            OPERATION, receipt, expected_result_sha256=RESULT,
+            verifier_attestation=attestation,
+        )
+        ledger._db.execute(
+            "UPDATE provider_operation_events SET event_digest=? WHERE operation_id=?",
+            ("0" * 64, OPERATION),
+        )
+        with pytest.raises(RuntimeError, match="persisted_provider_receipt_event_mismatch"):
+            ledger.get_provider_independent_attestation_envelope(OPERATION)
+    finally:
+        ledger.close()
+
+
 def test_invalid_independent_attestation_leaves_no_partial_receipt_commit(tmp_path):
     ledger, receipt, attestation = _ledger_proof(
         tmp_path, corrupt_verifier_signature=True,
