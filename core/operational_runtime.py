@@ -18,7 +18,8 @@ class OperationalNORYXRuntime(NORYXRuntime):
     def __init__(
         self, limits=None, *,
         state_journal_path=None, state_journal_cipher=None,
-        state_journal_key_id=None, state_journal_require_encryption: bool = True,
+        state_journal_key_id=None, state_journal_key_lifecycle=None,
+        state_journal_require_encryption: bool = True,
         memory_store_path=None, memory_store_cipher=None, memory_store_key_id=None,
         require_persistent_memory: bool = False,
         model_fabric=None, qualification_registry: SkillQualificationRegistry | None = None,
@@ -53,6 +54,7 @@ class OperationalNORYXRuntime(NORYXRuntime):
             state_journal_path=state_journal_path,
             state_journal_cipher=state_journal_cipher,
             state_journal_key_id=state_journal_key_id,
+            state_journal_key_lifecycle=state_journal_key_lifecycle,
             state_journal_require_encryption=state_journal_require_encryption,
             memory_store_path=memory_store_path,
             memory_store_cipher=memory_store_cipher,
