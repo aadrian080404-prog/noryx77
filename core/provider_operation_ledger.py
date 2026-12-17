@@ -15,6 +15,8 @@ from typing import Any, Callable
 
 from .canonical_digest import canonical_json_bytes
 from .provider_receipt import ProviderEffectReceipt, ProviderReceiptTrustStore
+from .verifier_attestation import VerifierAttestation, VerifierTrustStore
+from .provider_proof_bundle import ProviderEffectProofBundle, verify_provider_effect_proof
 
 from .sqlite_utils import enable_wal
 
@@ -51,11 +53,26 @@ class ProviderOperationLedger:
         provider_receipt_trust_store: ProviderReceiptTrustStore | None = None,
         provider_execution_context: Callable[[str], tuple[str, int]] | None = None,
         require_provider_receipts: bool = False,
+        verifier_attestation_trust_store: VerifierTrustStore | None = None,
+        verifier_task_digest: Callable[[str], str] | None = None,
+        require_independent_verifier_attestations: bool = False,
     ) -> None:
         if type(require_transactional_reconciliation) is not bool:
             raise ValueError("invalid_transactional_reconciliation_policy")
         if type(require_provider_receipts) is not bool:
             raise ValueError("invalid_provider_receipt_policy")
+        if type(require_independent_verifier_attestations) is not bool:
+            raise ValueError("invalid_independent_verifier_policy")
+        if require_independent_verifier_attestations and (
+            not require_provider_receipts
+            or type(verifier_attestation_trust_store) is not VerifierTrustStore
+            or not callable(verifier_task_digest)
+        ):
+            raise ValueError("independent_verifier_context_required")
+        if not require_independent_verifier_attestations and (
+            verifier_attestation_trust_store is not None or verifier_task_digest is not None
+        ):
+            raise ValueError("independent_verifier_configuration_requires_strict_policy")
         if require_provider_receipts and (
             type(provider_receipt_trust_store) is not ProviderReceiptTrustStore
             or not callable(provider_execution_context)
@@ -82,6 +99,9 @@ class ProviderOperationLedger:
         self._require_provider_receipts = require_provider_receipts
         self._provider_receipt_trust_store = provider_receipt_trust_store
         self._provider_execution_context = provider_execution_context
+        self._require_independent_verifier_attestations = require_independent_verifier_attestations
+        self._verifier_attestation_trust_store = verifier_attestation_trust_store
+        self._verifier_task_digest = verifier_task_digest
         self._authorize_reconciler = authorize_reconciler
         self._authorize_reconciler_transaction = authorize_reconciler_transaction
         self._lock = RLock()
@@ -124,6 +144,18 @@ class ProviderOperationLedger:
 
         self._db.execute(
             """
+            CREATE TABLE IF NOT EXISTS provider_independent_attestations (
+                operation_id TEXT NOT NULL,
+                attempt_count INTEGER NOT NULL,
+                attestation_digest TEXT NOT NULL,
+                envelope_json TEXT NOT NULL,
+                PRIMARY KEY(operation_id, attempt_count)
+            )
+            """
+        )
+
+        self._db.execute(
+            """
             CREATE TABLE IF NOT EXISTS provider_effect_receipts (
                 operation_id TEXT NOT NULL,
                 attempt_count INTEGER NOT NULL,
@@ -141,6 +173,10 @@ class ProviderOperationLedger:
     @property
     def requires_provider_receipts(self) -> bool:
         return self._require_provider_receipts
+
+    @property
+    def requires_independent_verifier_attestations(self) -> bool:
+        return self._require_independent_verifier_attestations
 
     @staticmethod
     def _text(value: str, field: str, limit: int = 256) -> str:
@@ -428,6 +464,7 @@ class ProviderOperationLedger:
         receipt: ProviderEffectReceipt,
         *,
         expected_result_sha256: str,
+        verifier_attestation: VerifierAttestation | None = None,
     ) -> ProviderOperation:
         """Atomically persist a signed provider envelope and finish its attempt.
 
@@ -494,6 +531,54 @@ class ProviderOperationLedger:
                     "expires_at": receipt.expires_at,
                     "signature_hex": receipt.signature.hex(),
                 }
+                attestation_envelope_json = None
+                attestation_digest = None
+                if self._require_independent_verifier_attestations:
+                    if type(verifier_attestation) is not VerifierAttestation:
+                        raise PermissionError("independent_verifier_attestation_required")
+                    try:
+                        task_digest = self._verifier_task_digest(operation_id)
+                    except Exception:
+                        raise RuntimeError("verifier_task_context_unavailable") from None
+                    if type(task_digest) is not str:
+                        raise RuntimeError("verifier_task_context_invalid")
+                    from .provider_proof_bundle import provider_effect_assessment_digest
+                    bundle = ProviderEffectProofBundle(receipt, verifier_attestation)
+                    if not verify_provider_effect_proof(
+                        bundle,
+                        provider_trust_store=self._provider_receipt_trust_store,
+                        verifier_trust_store=self._verifier_attestation_trust_store,
+                        provider_id=current.provider,
+                        operation_id=current.operation_id,
+                        request_sha256=current.request_digest,
+                        result_sha256=expected_result_sha256,
+                        execution_id=execution_id,
+                        recovery_epoch=recovery_epoch,
+                        task_sha256=task_digest,
+                    ):
+                        raise PermissionError("independent_provider_effect_verification_failed")
+                    attestation_envelope = {
+                        "verifier_id": verifier_attestation.verifier_id,
+                        "key_id": verifier_attestation.key_id,
+                        "key_version": verifier_attestation.key_version,
+                        "task_sha256": verifier_attestation.task_sha256,
+                        "assessments_sha256": verifier_attestation.assessments_sha256,
+                        "execution_id": verifier_attestation.execution_id,
+                        "recovery_epoch": verifier_attestation.recovery_epoch,
+                        "issued_at": verifier_attestation.issued_at,
+                        "expires_at": verifier_attestation.expires_at,
+                        "verdict": verifier_attestation.verdict,
+                        "signature_hex": verifier_attestation.signature.hex(),
+                    }
+                    attestation_envelope_json = canonical_json_bytes(
+                        attestation_envelope
+                    ).decode("utf-8")
+                    attestation_digest = hashlib.sha256(
+                        attestation_envelope_json.encode("utf-8")
+                    ).hexdigest()
+                elif verifier_attestation is not None:
+                    raise ValueError("unexpected_independent_verifier_attestation")
+
                 envelope_json = canonical_json_bytes(envelope).decode("utf-8")
                 receipt_digest = hashlib.sha256(envelope_json.encode("utf-8")).hexdigest()
                 self._db.execute(
@@ -502,6 +587,14 @@ class ProviderOperationLedger:
                     "VALUES (?,?,?,?)",
                     (operation_id, current.attempt_count, receipt_digest, envelope_json),
                 )
+                if attestation_envelope_json is not None:
+                    self._db.execute(
+                        "INSERT INTO provider_independent_attestations "
+                        "(operation_id,attempt_count,attestation_digest,envelope_json) "
+                        "VALUES (?,?,?,?)",
+                        (operation_id, current.attempt_count,
+                         attestation_digest, attestation_envelope_json),
+                    )
                 status = "succeeded" if receipt.outcome == "applied" else "not_applied"
                 updated = self._transition(
                     operation_id, {"dispatched"}, status,
