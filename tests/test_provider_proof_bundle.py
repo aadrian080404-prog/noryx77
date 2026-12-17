@@ -18,7 +18,7 @@ from core.verifier_attestation import (
 )
 
 
-from core.provider_resilience import ProviderOutcomeIndeterminate\n\nfrom core.provider_resilience import ProviderOutcomeIndeterminate
+from core.provider_resilience import ProviderOutcomeIndeterminate
 
 NOW = 1_800_000_000
 PROVIDER = "payments-east"
