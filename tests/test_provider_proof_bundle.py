@@ -144,17 +144,17 @@ def _ledger_proof(tmp_path, *, corrupt_verifier_signature=False):
     ledger.begin_attempt(OPERATION, PROVIDER)
     receipt = ProviderEffectReceipt(
         PROVIDER, "provider-key", 2, OPERATION, operation.request_digest,
-        RESULT, EXECUTION, EPOCH, "applied", NOW - 2, NOW + 60, b"\\x00" * 64,
+        RESULT, EXECUTION, EPOCH, "applied", NOW - 2, NOW + 60, b"\x00" * 64,
     )
     receipt = replace(receipt, signature=provider_private.sign(receipt.statement()))
     attestation = VerifierAttestation(
         VERIFIER, "verifier-key", 3, TASK,
         provider_effect_assessment_digest(receipt), EXECUTION, EPOCH,
-        NOW - 2, NOW + 60, True, b"\\x00" * 64,
+        NOW - 2, NOW + 60, True, b"\x00" * 64,
     )
     signature = verifier_private.sign(attestation.statement())
     if corrupt_verifier_signature:
-        signature = b"\\x01" * 64
+        signature = b"\x01" * 64
     attestation = replace(attestation, signature=signature)
     return ledger, receipt, attestation
 
