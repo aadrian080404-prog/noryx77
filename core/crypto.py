@@ -86,7 +86,7 @@ class InMemoryKeyProvider(KeyProvider):
             self.add(key_id, key)
 
     def add(self, key_id: str, key: bytes) -> None:
-        if not isinstance(key_id, str) or not key_id.strip():
+        if not _validate_key_id(key_id):
             raise ValueError("invalid_key_id")
         if not isinstance(key, bytes) or len(key) != KEY_SIZE:
             raise ValueError("aes256_key_required")
@@ -95,6 +95,8 @@ class InMemoryKeyProvider(KeyProvider):
         self._keys[key_id] = bytes(key)
 
     def get_key(self, key_id: str) -> bytes:
+        if not _validate_key_id(key_id):
+            raise ValueError("invalid_key_id")
         key = self._keys.get(key_id)
         if key is None:
             raise KeyError("unknown_key_id")
