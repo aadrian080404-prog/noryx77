@@ -474,3 +474,105 @@ def test_sqlite_skill_qualification_uses_shared_bounded_wal_initializer(tmp_path
         assert registry._db.execute("PRAGMA journal_mode").fetchone() == ("wal",)
     finally:
         registry.close()
+
+
+def test_signed_reviewer_attestation_binds_exact_skill_revision_and_survives_restart(tmp_path):
+    from core.identity import AgentIdentityAuthority, IdentityRegistry
+
+    reviewer, private_key = AgentIdentityAuthority.generate("reviewer-signed")
+    identities = IdentityRegistry()
+    identities.register(reviewer)
+    path = str(tmp_path / "signed-review.sqlite")
+    registry = SkillQualificationRegistry(sqlite_path=path, identity_registry=identities)
+    qualify(registry)
+    statement = registry.reviewer_statement(
+        "agent-1", "research", "1", DIGEST_A, 4,
+    )
+    attestation = AgentIdentityAuthority.sign(reviewer, private_key, statement)
+    approved = registry.transition(
+        "agent-1", "research", "1", expected_status="tested",
+        new_status="approved", actor_id="reviewer-signed",
+        evidence_digest=DIGEST_A, reviewer_attestation=attestation,
+    )
+    assert approved.status == "approved"
+    assert registry.is_eligible("agent-1", "research")
+    registry.close()
+
+    reopened = SkillQualificationRegistry(sqlite_path=path, identity_registry=identities)
+    assert reopened.is_eligible("agent-1", "research")
+    reopened.close()
+    identities.close()
+
+
+def test_signed_reviewer_attestation_rejects_digest_revision_and_untrusted_reviewer():
+    from core.identity import AgentIdentityAuthority, IdentityRegistry
+
+    reviewer, private_key = AgentIdentityAuthority.generate("reviewer-bound")
+    untrusted, untrusted_key = AgentIdentityAuthority.generate("reviewer-untrusted")
+    identities = IdentityRegistry()
+    identities.register(reviewer)
+    registry = SkillQualificationRegistry(identity_registry=identities)
+    qualify(registry)
+
+    wrong_digest = AgentIdentityAuthority.sign(
+        reviewer, private_key,
+        registry.reviewer_statement("agent-1", "research", "1", DIGEST_B, 4),
+    )
+    with pytest.raises(PermissionError, match="signed_skill_reviewer_attestation_required"):
+        registry.transition(
+            "agent-1", "research", "1", expected_status="tested",
+            new_status="approved", actor_id="reviewer-bound",
+            evidence_digest=DIGEST_A, reviewer_attestation=wrong_digest,
+        )
+
+    wrong_revision = AgentIdentityAuthority.sign(
+        reviewer, private_key,
+        registry.reviewer_statement("agent-1", "research", "1", DIGEST_A, 5),
+    )
+    with pytest.raises(PermissionError, match="signed_skill_reviewer_attestation_required"):
+        registry.transition(
+            "agent-1", "research", "1", expected_status="tested",
+            new_status="approved", actor_id="reviewer-bound",
+            evidence_digest=DIGEST_A, reviewer_attestation=wrong_revision,
+        )
+
+    untrusted_attestation = AgentIdentityAuthority.sign(
+        untrusted, untrusted_key,
+        registry.reviewer_statement("agent-1", "research", "1", DIGEST_A, 4),
+    )
+    with pytest.raises(PermissionError, match="signed_skill_reviewer_attestation_required"):
+        registry.transition(
+            "agent-1", "research", "1", expected_status="tested",
+            new_status="approved", actor_id="reviewer-untrusted",
+            evidence_digest=DIGEST_A, reviewer_attestation=untrusted_attestation,
+        )
+    identities.close()
+
+
+def test_signed_reviewer_attestation_tampering_is_detected_on_restart(tmp_path):
+    from core.identity import AgentIdentityAuthority, IdentityRegistry
+
+    reviewer, private_key = AgentIdentityAuthority.generate("reviewer-tamper")
+    identities = IdentityRegistry()
+    identities.register(reviewer)
+    path = str(tmp_path / "tampered-review.sqlite")
+    registry = SkillQualificationRegistry(sqlite_path=path, identity_registry=identities)
+    qualify(registry)
+    attestation = AgentIdentityAuthority.sign(
+        reviewer, private_key,
+        registry.reviewer_statement("agent-1", "research", "1", DIGEST_A, 4),
+    )
+    registry.transition(
+        "agent-1", "research", "1", expected_status="tested",
+        new_status="approved", actor_id="reviewer-tamper",
+        evidence_digest=DIGEST_A, reviewer_attestation=attestation,
+    )
+    registry.close()
+    with sqlite3.connect(path) as db:
+        db.execute(
+            "UPDATE skill_reviewer_attestations SET signature=?",
+            (b"x" * 64,),
+        )
+    with pytest.raises(RuntimeError, match="skill_reviewer_attestation_invalid"):
+        SkillQualificationRegistry(sqlite_path=path, identity_registry=identities)
+    identities.close()
