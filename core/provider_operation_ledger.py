@@ -682,7 +682,7 @@ class ProviderOperationLedger:
     def get_provider_independent_attestation_envelope(
         self, operation_id: str, *, attempt_count: int | None = None,
     ) -> dict[str, Any] | None:
-        """Read and integrity-check the verifier envelope for one receipt attempt."""
+        """Read and integrity-check verifier evidence bound to its receipt."""
         operation_id = self._text(operation_id, "operation_id", 128)
         if attempt_count is not None and (
             type(attempt_count) is not int or attempt_count < 1
@@ -692,27 +692,40 @@ class ProviderOperationLedger:
             self._ensure_open()
             if attempt_count is None:
                 row = self._db.execute(
-                    "SELECT attestation_digest,receipt_digest,envelope_json FROM provider_independent_attestations "
+                    "SELECT attempt_count,attestation_digest,receipt_digest,envelope_json "
+                    "FROM provider_independent_attestations "
                     "WHERE operation_id=? ORDER BY attempt_count DESC LIMIT 1",
                     (operation_id,),
                 ).fetchone()
             else:
                 row = self._db.execute(
-                    "SELECT attestation_digest,envelope_json FROM provider_independent_attestations "
+                    "SELECT attempt_count,attestation_digest,receipt_digest,envelope_json "
+                    "FROM provider_independent_attestations "
                     "WHERE operation_id=? AND attempt_count=?",
                     (operation_id, attempt_count),
                 ).fetchone()
             if row is None:
                 return None
             if (
-                type(row) is not tuple or len(row) != 3
-                or type(row[0]) is not str or type(row[1]) is not str
-                or type(row[2]) is not str
-                or hashlib.sha256(row[2].encode("utf-8")).hexdigest() != row[0]
+                type(row) is not tuple or len(row) != 4
+                or type(row[0]) is not int or row[0] < 1
+                or type(row[1]) is not str or type(row[2]) is not str
+                or type(row[3]) is not str
+                or hashlib.sha256(row[3].encode("utf-8")).hexdigest() != row[1]
             ):
                 raise RuntimeError("persisted_provider_attestation_integrity_failure")
+            receipt_row = self._db.execute(
+                "SELECT receipt_digest FROM provider_effect_receipts "
+                "WHERE operation_id=? AND attempt_count=?",
+                (operation_id, row[0]),
+            ).fetchone()
+            if (
+                receipt_row is None or type(receipt_row) is not tuple
+                or len(receipt_row) != 1 or receipt_row[0] != row[2]
+            ):
+                raise RuntimeError("persisted_provider_attestation_receipt_mismatch")
             try:
-                envelope = json.loads(row[1])
+                envelope = json.loads(row[3])
             except (TypeError, ValueError):
                 raise RuntimeError("persisted_provider_attestation_integrity_failure") from None
             if type(envelope) is not dict:
