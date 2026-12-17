@@ -204,6 +204,85 @@ def test_connected_socket_peer_must_match_dns_snapshot_before_send():
     assert not platform.executed
 
 
+
+def test_connected_socket_callback_exception_fails_closed_before_send():
+    class CallbackFailure(FakePlatform):
+        def execute_network(self, action, request, authorize_peer):
+            authorize_peer("203.0.113.10", ("203.0.113.10",))
+            raise RuntimeError("transport callback failure")
+
+    identity = DeviceIdentity("phone", "android", trust=DeviceTrust.VERIFIED)
+    gate = DeviceCapabilityGate(identity)
+    gate.grant(CapabilityGrant("network.request", "phone", 1000, 3))
+    boundary = AssistantIntegrationBoundary(device_boundary=DeviceRuntimeBoundary(gate))
+    platform = CallbackFailure()
+    policy = EgressPolicy(clock=lambda: 10)
+    policy.allow("agent-1", "api.example.com", 443, "tcp")
+    policy.open_network_lease("callback-exception", expires_at=100)
+    adapter = PlatformExecutionAdapter(
+        platform, boundary, agent_id="agent-1", epoch=3,
+        clock=lambda: 10, egress_policy=policy,
+    )
+    with pytest.raises(PermissionError, match="connected_socket_egress_denied"):
+        adapter.execute(envelope())
+    assert not platform.executed
+
+
+def test_connected_socket_transport_must_return_exact_true():
+    class NonBooleanSuccess(FakePlatform):
+        def execute_network(self, action, request, authorize_peer):
+            if authorize_peer("203.0.113.10", ("203.0.113.10",)) is not True:
+                return False
+            # The transport itself only sends after exact authorization.
+            self.executed.append(action)
+            return 1
+
+    identity = DeviceIdentity("phone", "android", trust=DeviceTrust.VERIFIED)
+    gate = DeviceCapabilityGate(identity)
+    gate.grant(CapabilityGrant("network.request", "phone", 1000, 3))
+    boundary = AssistantIntegrationBoundary(device_boundary=DeviceRuntimeBoundary(gate))
+    platform = NonBooleanSuccess()
+    policy = EgressPolicy(clock=lambda: 10)
+    policy.allow("agent-1", "api.example.com", 443, "tcp")
+    policy.open_network_lease("non-boolean-success", expires_at=100)
+    adapter = PlatformExecutionAdapter(
+        platform, boundary, agent_id="agent-1", epoch=3,
+        clock=lambda: 10, egress_policy=policy,
+    )
+    with pytest.raises(PermissionError, match="connected_socket_egress_denied"):
+        adapter.execute(envelope())
+    # Adapter rejects the malformed transport contract; it cannot undo a
+    # side effect performed by a transport that violated its own contract.
+    assert len(platform.executed) == 1
+
+
+def test_connected_socket_policy_exception_fails_closed():
+    class CallbackTransport(FakePlatform):
+        def execute_network(self, action, request, authorize_peer):
+            if authorize_peer("203.0.113.10", ("203.0.113.10",)) is True:
+                self.executed.append(action)
+                return True
+            return False
+
+    identity = DeviceIdentity("phone", "android", trust=DeviceTrust.VERIFIED)
+    gate = DeviceCapabilityGate(identity)
+    gate.grant(CapabilityGrant("network.request", "phone", 1000, 3))
+    boundary = AssistantIntegrationBoundary(device_boundary=DeviceRuntimeBoundary(gate))
+    platform = CallbackTransport()
+    policy = EgressPolicy(clock=lambda: 10)
+    policy.allow("agent-1", "api.example.com", 443, "tcp")
+    policy.open_network_lease("policy-exception", expires_at=100)
+    def broken_authorizer(*args, **kwargs):
+        raise RuntimeError("policy unavailable")
+    policy.authorize_connected_peer = broken_authorizer
+    adapter = PlatformExecutionAdapter(
+        platform, boundary, agent_id="agent-1", epoch=3,
+        clock=lambda: 10, egress_policy=policy,
+    )
+    with pytest.raises(PermissionError, match="connected_socket_egress_denied"):
+        adapter.execute(envelope())
+    assert not platform.executed
+
 def test_connected_socket_seam_must_authorize_exactly_once():
     class DoubleAuthorization(FakePlatform):
         def execute_network(self, action, request, authorize_peer):
