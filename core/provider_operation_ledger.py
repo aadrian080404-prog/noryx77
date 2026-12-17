@@ -713,6 +713,19 @@ class ProviderOperationLedger:
                 or len(receipt_row) != 1 or receipt_row[0] != row[2]
             ):
                 raise RuntimeError("persisted_provider_attestation_receipt_mismatch")
+            # The receipt row alone is not sufficient: independently verify
+            # that its envelope is still bound to the append-only terminal
+            # event for this exact dispatch attempt.
+            verified_receipt = self.get_provider_receipt_envelope(
+                operation_id, attempt_count=row[0],
+            )
+            if verified_receipt is None:
+                raise RuntimeError("persisted_provider_attestation_receipt_missing")
+            verified_receipt_json = canonical_json_bytes(
+                verified_receipt
+            ).decode("utf-8")
+            if hashlib.sha256(verified_receipt_json.encode("utf-8")).hexdigest() != row[2]:
+                raise RuntimeError("persisted_provider_attestation_receipt_mismatch")
             try:
                 envelope = json.loads(row[3])
             except (TypeError, ValueError):
