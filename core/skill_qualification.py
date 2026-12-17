@@ -279,7 +279,23 @@ class SkillQualificationRegistry:
         return b"noryx7/skill-review/v1\x00" + encoded
 
     def _validate_reviewer_attestations(self) -> None:
-        if self._db is None or self._identity_registry is None:
+        if self._identity_registry is None:
+            return
+        if self._db is None:
+            for key, record in self._records.items():
+                if record.status not in {"approved", "monitored"}:
+                    continue
+                candidates = [
+                    (revision, attestation)
+                    for (agent_id, skill_name, version, revision), attestation
+                    in self._reviewer_attestations.items()
+                    if (agent_id, skill_name, version) == key
+                ]
+                if not candidates:
+                    raise RuntimeError("skill_reviewer_attestation_missing")
+                _revision, attestation = max(candidates, key=lambda item: item[0])
+                if not AgentIdentityAuthority.verify(attestation, self._identity_registry):
+                    raise RuntimeError("skill_reviewer_attestation_invalid")
             return
         approvals = self._db.execute(
             "SELECT agent_id, skill_name, version, revision, evidence_digest, actor_id "
@@ -498,7 +514,13 @@ class SkillQualificationRegistry:
                     return None
                 self._records[key] = record
                 return record
-            return self._records.get(key)
+            record = self._records.get(key)
+            if (
+                record is not None and self._identity_registry is not None
+                and record.status in {"approved", "monitored"}
+            ):
+                self._validate_reviewer_attestations()
+            return record
 
     def run_if_unchanged(self, snapshots, callback):
         """Run a bounded commit callback while approved qualification revisions stay pinned.
