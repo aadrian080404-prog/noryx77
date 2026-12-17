@@ -4,6 +4,7 @@ import math
 from .crypto import AuthenticatedCipher, InMemoryKeyProvider
 from .memory import MemoryItem
 from .secure_memory import EncryptedMemoryStore
+from .key_lifecycle import KeyLifecycle
 
 
 class EncryptedMemoryStoreTests(unittest.TestCase):
@@ -196,6 +197,33 @@ class EncryptedMemoryStoreTests(unittest.TestCase):
         self.store.put(MemoryItem("m2", 2), key_id="memory-key")
         with self.assertRaises(MemoryError):
             self.store.put(MemoryItem("m3", 3), key_id="memory-key")
+
+
+    def test_key_lifecycle_blocks_all_memory_write_shapes_after_retirement(self):
+        lifecycle = KeyLifecycle()
+        lifecycle.register("managed-memory-key")
+        store = EncryptedMemoryStore(
+            AuthenticatedCipher(InMemoryKeyProvider({"managed-memory-key": b"z" * 32})),
+            key_id="managed-memory-key",
+            key_lifecycle=lifecycle,
+        )
+        try:
+            store.put(MemoryItem("before-retirement", {"value": 1}))
+            lifecycle.retire("managed-memory-key")
+            with self.assertRaisesRegex(PermissionError, "key_not_active"):
+                store.put(MemoryItem("single-after-retirement", {"value": 2}))
+            with self.assertRaisesRegex(PermissionError, "key_not_active"):
+                store.put_many([MemoryItem("batch-after-retirement", {"value": 3})])
+            with self.assertRaisesRegex(PermissionError, "key_not_active"):
+                store.put_many_if_absent([MemoryItem("batch-absent-after-retirement", {"value": 4})])
+            self.assertEqual(len(store), 1)
+            self.assertIsNotNone(store.get("before-retirement"))
+            self.assertIsNone(store.get("single-after-retirement"))
+            self.assertIsNone(store.get("batch-after-retirement"))
+            self.assertIsNone(store.get("batch-absent-after-retirement"))
+        finally:
+            store.close()
+            lifecycle.close()
 
 
 
