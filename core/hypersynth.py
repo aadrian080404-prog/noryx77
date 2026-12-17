@@ -22,6 +22,7 @@ from .subtask_verification import verify_subtasks
 from .universal_intelligence import DomainAssessment, Evidence, UniversalIntelligenceFabric
 from .worker_execution import CanonicalWorkerAdapter, WorkerExecutionEnvelope
 from .tools import provider_operation_id
+from .provider_operation_ledger import ProviderOperationLedger
 
 
 @dataclass(frozen=True)
@@ -80,6 +81,20 @@ class Hypersynth:
         self.subtask_uif_router = subtask_uif_router or SubtaskUIFRouter(self.universal_intelligence)
         if not isinstance(self.subtask_uif_router, SubtaskUIFRouter): raise TypeError("invalid_subtask_uif_router")
         if self.recovery is not None and not isinstance(self.recovery, RecoveryController): raise TypeError("invalid_recovery_controller")
+
+    @staticmethod
+    def _require_strict_worker_provider_evidence(tool_executor, effect_class: str) -> None:
+        """Require independently verifiable evidence before protected side effects."""
+        if effect_class == "pure":
+            return
+        provider_executor = getattr(tool_executor, "provider_executor", None)
+        ledger = getattr(provider_executor, "operation_ledger", None)
+        if type(ledger) is not ProviderOperationLedger:
+            raise ValueError("worker_provider_operation_ledger_required")
+        if ledger.requires_provider_receipts is not True:
+            raise ValueError("worker_provider_receipts_required")
+        if ledger.requires_independent_verifier_attestations is not True:
+            raise ValueError("worker_independent_verifier_attestations_required")
 
     def _state(self, phase, task, context, confidence=0.0): return CognitiveState(phase, task.task_id, context=context, confidence=confidence, execution_id=task.execution_id)
     def _reject(self, phase, task, check, **extra):
@@ -362,14 +377,9 @@ class Hypersynth:
                         raise ValueError("worker_capability_metadata_required")
                     if capability_metadata.effect_class == "unknown":
                         raise ValueError("worker_capability_effect_class_required")
-                    # Non-pure effects require a durable provider executor.
-                    # ToolExecutor owns the ledger transaction; this check makes
-                    # the same requirement explicit before strict-envelope dispatch.
-                    if capability_metadata.effect_class != "pure" and (
-                        self.tool_executor.provider_executor is None
-                        or self.tool_executor.provider_executor.operation_ledger is None
-                    ):
-                        raise ValueError("worker_provider_operation_ledger_required")
+                    self._require_strict_worker_provider_evidence(
+                        self.tool_executor, capability_metadata.effect_class,
+                    )
                     if type(route.route) is not SpecialistRoute:
                         raise ValueError("worker_uif_route_required")
                     worker_context_snapshot = ContextSnapshot(
