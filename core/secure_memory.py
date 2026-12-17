@@ -8,6 +8,7 @@ boundary and the backing store retains authenticated ciphertext only.
 from __future__ import annotations
 
 import json
+from contextlib import nullcontext
 from math import isfinite
 from typing import Any
 
@@ -179,9 +180,13 @@ class EncryptedMemoryStore:
         selected_key_id = self._default_key_id if key_id is None else key_id
         if type(selected_key_id) is not str or not selected_key_id.strip():
             raise ValueError("memory_key_id_required")
-        self._require_active_key(selected_key_id)
-        serialized = self._serialize(item)
-        self._store.put(item.memory_id, serialized, key_id=selected_key_id)
+        guard = (
+            self._key_lifecycle.active_key_guard(selected_key_id)
+            if self._key_lifecycle is not None else nullcontext()
+        )
+        with guard:
+            serialized = self._serialize(item)
+            self._store.put(item.memory_id, serialized, key_id=selected_key_id)
 
     def put_many(
         self, items: tuple[MemoryItem, ...] | list[MemoryItem],
@@ -193,17 +198,21 @@ class EncryptedMemoryStore:
             raise ValueError("memory_key_id_required")
         if type(items) not in (tuple, list) or not items:
             raise ValueError("memory_batch_required")
-        self._require_active_key(selected_key_id)
-        records = []
-        seen = set()
-        for item in items:
-            if type(item) is not MemoryItem:
-                raise ValueError("memory_item_required")
-            if item.memory_id in seen:
-                raise ValueError("duplicate_memory_batch_id")
-            seen.add(item.memory_id)
-            records.append((item.memory_id, self._serialize(item), selected_key_id))
-        self._store.put_many(tuple(records))
+        guard = (
+            self._key_lifecycle.active_key_guard(selected_key_id)
+            if self._key_lifecycle is not None else nullcontext()
+        )
+        with guard:
+            records = []
+            seen = set()
+            for item in items:
+                if type(item) is not MemoryItem:
+                    raise ValueError("memory_item_required")
+                if item.memory_id in seen:
+                    raise ValueError("duplicate_memory_batch_id")
+                seen.add(item.memory_id)
+                records.append((item.memory_id, self._serialize(item), selected_key_id))
+            self._store.put_many(tuple(records))
 
     def put_many_if_absent(
         self, items: tuple[MemoryItem, ...] | list[MemoryItem],
@@ -215,22 +224,26 @@ class EncryptedMemoryStore:
             raise ValueError("memory_key_id_required")
         if type(items) not in (tuple, list) or not items:
             raise ValueError("memory_batch_required")
-        self._require_active_key(selected_key_id)
-        records = []
-        seen = set()
-        for item in items:
-            if type(item) is not MemoryItem:
-                raise ValueError("memory_item_required")
-            if item.memory_id in seen:
-                raise ValueError("duplicate_memory_batch_id")
-            seen.add(item.memory_id)
-            records.append((item.memory_id, self._serialize(item), selected_key_id))
-        try:
-            return self._store.put_many_if_absent(tuple(records))
-        except ValueError as exc:
-            if str(exc) == "encrypted_record_conflict":
-                raise ValueError("committed_memory_record_conflict") from None
-            raise
+        guard = (
+            self._key_lifecycle.active_key_guard(selected_key_id)
+            if self._key_lifecycle is not None else nullcontext()
+        )
+        with guard:
+            records = []
+            seen = set()
+            for item in items:
+                if type(item) is not MemoryItem:
+                    raise ValueError("memory_item_required")
+                if item.memory_id in seen:
+                    raise ValueError("duplicate_memory_batch_id")
+                seen.add(item.memory_id)
+                records.append((item.memory_id, self._serialize(item), selected_key_id))
+            try:
+                return self._store.put_many_if_absent(tuple(records))
+            except ValueError as exc:
+                if str(exc) == "encrypted_record_conflict":
+                    raise ValueError("committed_memory_record_conflict") from None
+                raise
 
     def list(self, kind: str | None = None, *, execution_id: str | None = None) -> tuple[MemoryItem, ...]:
         """Return decrypted records using the MemoryStore read contract."""
