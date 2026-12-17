@@ -93,7 +93,7 @@ A stage cannot be skipped. Reusing evidence bytes never reuses authorization. A 
 ### Keys, state and memory
 - Ciphertext metadata binds algorithm, envelope version, key ID, key version, purpose/domain and record identity as authenticated data.
 - Encryption selects an explicitly active version. Decryption resolves the exact historical version recorded in the envelope; it never substitutes the latest active key.
-- Retiring, retired and revoked are different states. Revocation denies normal use; exceptional recovery requires separate authority, durable audit and a defined threat model.
+- Current `KeyLifecycle` states are `ACTIVE`, `RETIRING` and `REVOKED`; distinct terminal `RETIRED`/`DESTROYED` states are not implemented. Revocation denies normal use; any future terminal-destruction state requires separate authority, durable audit and a defined recovery threat model.
 - Migration writes and verifies the replacement before retiring/deleting old ciphertext. No key material is persisted beside ciphertext.
 - Strict protected mode rejects plaintext compatibility paths and ephemeral key custody.
 
@@ -188,7 +188,7 @@ Implemented primitives exist, but the following are not yet established as a com
 
 - Android backend proof challenge exists; the Android client still needs secure per-installation key generation, authorized enrollment and signed challenge/session flow.
 - Operational protected runtime checks for qualification, encrypted durable state, persistent encrypted memory and an independent-verifier callback; gateway principal-proof authority and deployment factory wiring are still separate integration work.
-- KeyLifecycle metadata/history and external versioned key boundary exist; AuthenticatedCipher envelopes are not yet version-bound to KeyLifecycle versions.
+- `KeyLifecycle.resolve_decryption_key()` and exact-version `revoke_version()` exist, including historical `RETIRING` resolution and revoked-version denial. Version-2 authenticated envelopes, an explicit `KeyLifecycleKeyProvider`, and durable `key_version` metadata in `EncryptedRecordStore` are now added on the PR branch. Legacy version-1 envelopes remain readable only while their lifecycle key version is unambiguous. KMS/HSM custody, attestation, backup/recovery and migration of ambiguous legacy ciphertext remain separate gaps.
 - Provider proof bundle primitives and strict evidence configuration exist; a complete proof-aware ledger reconciliation/settlement path is not yet integrated.
 - Recovery has local durable and bounded concurrency primitives; distributed fencing and universal adapter coverage are not established.
 - Egress adapter has a connected-peer authorization seam; every real platform transport has not been proven to enforce it.

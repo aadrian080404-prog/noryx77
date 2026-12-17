@@ -241,12 +241,12 @@ class KeyLifecycle:
 
     @contextmanager
     def active_key_guard(self, key_id: str):
-        """Serialize a protected storage write against key retirement/revocation.
+        """Serialize protected use against key retirement/revocation.
 
-        In SQLite mode BEGIN IMMEDIATE holds the lifecycle write lock until the
-        caller finishes its storage operation. Other lifecycle instances/processes
-        cannot retire or revoke this key between authorization and publication.
-        This is a cross-database serialization boundary, not a distributed KMS.
+        Nested guards on the same lifecycle instance reuse the outer transaction.
+        This lets a storage layer and its version-aware cipher share one fence
+        without opening a second SQLite transaction or releasing the cross-
+        process write lock before ciphertext publication.
         """
         self._validate_key_id(key_id)
         with self._lock:
@@ -259,7 +259,9 @@ class KeyLifecycle:
                     raise PermissionError("key_not_active")
                 yield record
                 return
-            self._db.execute("BEGIN IMMEDIATE")
+            owns_transaction = not self._db.in_transaction
+            if owns_transaction:
+                self._db.execute("BEGIN IMMEDIATE")
             try:
                 self._validate_audit_chain()
                 record = self._db_current(key_id)
@@ -268,11 +270,10 @@ class KeyLifecycle:
                 if record.state is not KeyState.ACTIVE:
                     raise PermissionError("key_not_active")
                 yield record
-                # The transaction is only a cross-process write lock. It must
-                # not publish lifecycle metadata, so release it with rollback.
-                self._db.execute("ROLLBACK")
+                if owns_transaction:
+                    self._db.execute("ROLLBACK")
             except BaseException:
-                if self._db.in_transaction:
+                if owns_transaction and self._db.in_transaction:
                     self._db.execute("ROLLBACK")
                 raise
 

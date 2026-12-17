@@ -74,10 +74,18 @@ class EncryptedRecordStore:
                     aad BLOB NOT NULL,
                     version INTEGER NOT NULL,
                     algorithm TEXT NOT NULL,
+                    key_version INTEGER,
                     PRIMARY KEY(namespace, record_id)
                 )
                 """
             )
+            columns = {
+                row[1] for row in self._db.execute("PRAGMA table_info(encrypted_records)")
+            }
+            if "key_version" not in columns:
+                self._db.execute(
+                    "ALTER TABLE encrypted_records ADD COLUMN key_version INTEGER"
+                )
 
     @property
     def persistent(self) -> bool:
@@ -103,9 +111,10 @@ class EncryptedRecordStore:
     @staticmethod
     def _envelope(row) -> EncryptedEnvelope:
         try:
-            if type(row) is not tuple or len(row) != 6:
+            if type(row) is not tuple or len(row) not in (6, 7):
                 raise ValueError
-            key_id, nonce, ciphertext, aad, version, algorithm = row
+            key_id, nonce, ciphertext, aad, version, algorithm = row[:6]
+            key_version = row[6] if len(row) == 7 else None
             if (
                 type(key_id) is not str
                 or not key_id.strip()
@@ -115,11 +124,13 @@ class EncryptedRecordStore:
                 or type(aad) is not bytes
                 or type(version) is not int
                 or type(algorithm) is not str
+                or (key_version is not None and type(key_version) is not int)
             ):
                 raise ValueError
             envelope = EncryptedEnvelope(
                 key_id=key_id, nonce=nonce, ciphertext=ciphertext,
                 aad=aad, version=version, algorithm=algorithm,
+                key_version=key_version,
             )
             if not envelope.is_well_formed():
                 raise ValueError
@@ -160,18 +171,19 @@ class EncryptedRecordStore:
                 self._db.execute(
                     """
                     INSERT INTO encrypted_records
-                    (namespace, record_id, key_id, nonce, ciphertext, aad, version, algorithm)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    (namespace, record_id, key_id, nonce, ciphertext, aad, version, algorithm, key_version)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(namespace, record_id) DO UPDATE SET
                         key_id=excluded.key_id,
                         nonce=excluded.nonce,
                         ciphertext=excluded.ciphertext,
                         aad=excluded.aad,
                         version=excluded.version,
-                        algorithm=excluded.algorithm
+                        algorithm=excluded.algorithm,
+                        key_version=excluded.key_version
                     """,
                     (self.namespace, record_id, envelope.key_id, envelope.nonce,
-                     envelope.ciphertext, envelope.aad, envelope.version, envelope.algorithm),
+                     envelope.ciphertext, envelope.aad, envelope.version, envelope.algorithm,\n                     envelope.key_version),
                 )
                 self._db.execute("COMMIT")
             except Exception:
@@ -233,18 +245,19 @@ class EncryptedRecordStore:
                     self._db.execute(
                         """
                         INSERT INTO encrypted_records
-                        (namespace, record_id, key_id, nonce, ciphertext, aad, version, algorithm)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        (namespace, record_id, key_id, nonce, ciphertext, aad, version, algorithm, key_version)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                         ON CONFLICT(namespace, record_id) DO UPDATE SET
                             key_id=excluded.key_id,
                             nonce=excluded.nonce,
                             ciphertext=excluded.ciphertext,
                             aad=excluded.aad,
                             version=excluded.version,
-                            algorithm=excluded.algorithm
+                            algorithm=excluded.algorithm,
+                        key_version=excluded.key_version
                         """,
                         (self.namespace, record_id, envelope.key_id, envelope.nonce,
-                         envelope.ciphertext, envelope.aad, envelope.version, envelope.algorithm),
+                         envelope.ciphertext, envelope.aad, envelope.version, envelope.algorithm,\n                     envelope.key_version),
                     )
                 self._db.execute("COMMIT")
             except BaseException:
@@ -311,7 +324,7 @@ class EncryptedRecordStore:
                 missing: dict[str, StoredCiphertext] = {}
                 for record_id, (plaintext, stored) in prepared.items():
                     row = self._db.execute(
-                        "SELECT key_id, nonce, ciphertext, aad, version, algorithm "
+                        "SELECT key_id, nonce, ciphertext, aad, version, algorithm, key_version "
                         "FROM encrypted_records WHERE namespace=? AND record_id=?",
                         (self.namespace, record_id),
                     ).fetchone()
@@ -335,11 +348,11 @@ class EncryptedRecordStore:
                     self._db.execute(
                         """
                         INSERT INTO encrypted_records
-                        (namespace, record_id, key_id, nonce, ciphertext, aad, version, algorithm)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        (namespace, record_id, key_id, nonce, ciphertext, aad, version, algorithm, key_version)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         (self.namespace, record_id, envelope.key_id, envelope.nonce,
-                         envelope.ciphertext, envelope.aad, envelope.version, envelope.algorithm),
+                         envelope.ciphertext, envelope.aad, envelope.version, envelope.algorithm,\n                     envelope.key_version),
                     )
                 self._db.execute("COMMIT")
                 return len(missing)
