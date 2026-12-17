@@ -209,6 +209,8 @@ class ResilientProviderExecutor:
             fabric.register(Adapter())
             if self.operation_ledger is not None:
                 self.operation_ledger.begin_attempt(operation_id, provider.name)
+            if self.recovery_controller is not None:
+                self.recovery_controller.require_normal(expected_epoch=recovery_epoch)
             # Recheck authority after the durable dispatch reservation and
             # immediately before crossing the provider boundary. If authority
             # was revoked in that interval, record a proven non-dispatch.
