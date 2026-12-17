@@ -76,6 +76,12 @@ class CryptoBoundaryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.cipher.encrypt(b"secret", key_id="k" * (MAX_KEY_ID_BYTES + 1))
 
+    def test_in_memory_provider_enforces_key_id_policy_directly(self):
+        with self.assertRaises(ValueError):
+            self.provider.add("\ud800", b"Z" * KEY_SIZE)
+        with self.assertRaises(ValueError):
+            self.provider.get_key("k" * (MAX_KEY_ID_BYTES + 1))
+
     def test_aad_size_is_bounded_before_encryption(self):
         with self.assertRaises(ValueError):
             self.cipher.encrypt(b"secret", key_id="k1", aad=b"a" * (MAX_AAD_SIZE + 1))
