@@ -279,6 +279,50 @@ class AgentIdentityTests(unittest.TestCase):
         self.assertFalse(registry.is_trusted(replacement))
 
 
+    def test_rotation_requires_explicit_authorization_and_keeps_revocation_history(self):
+        original, _ = AgentIdentityAuthority.generate("rotation-agent")
+        replacement, _ = AgentIdentityAuthority.generate("rotation-agent")
+        registry = IdentityRegistry()
+        registry.register(original)
+        with self.assertRaisesRegex(
+            PermissionError, "identity_rotation_requires_revoked_identity"
+        ):
+            registry.rotate(replacement, authorize_rotation=lambda _identity: True)
+        registry.revoke(original.agent_id)
+        with self.assertRaisesRegex(PermissionError, "identity_rotation_not_authorized"):
+            registry.rotate(replacement, authorize_rotation=lambda _identity: False)
+        registry.rotate(replacement, authorize_rotation=lambda _identity: True)
+        self.assertTrue(registry.is_trusted(replacement))
+        with self.assertRaisesRegex(
+            PermissionError, "agent_identity_id_permanently_revoked"
+        ):
+            registry.register(original)
+
+    def test_durable_rotation_requires_revocation_and_authorization(self):
+        import tempfile
+        from pathlib import Path
+
+        original, _ = AgentIdentityAuthority.generate("durable-rotation-agent")
+        replacement, _ = AgentIdentityAuthority.generate("durable-rotation-agent")
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "identity.sqlite")
+            registry = IdentityRegistry(sqlite_path=path)
+            registry.register(original)
+            registry.revoke(original.agent_id)
+            with self.assertRaisesRegex(PermissionError, "identity_rotation_not_authorized"):
+                registry.rotate(replacement, authorize_rotation=lambda _identity: False)
+            registry.rotate(replacement, authorize_rotation=lambda _identity: True)
+            self.assertTrue(registry.is_trusted(replacement))
+            registry.close()
+            reopened = IdentityRegistry(sqlite_path=path)
+            self.assertTrue(reopened.is_trusted(replacement))
+            with self.assertRaisesRegex(
+                PermissionError, "agent_identity_id_permanently_revoked"
+            ):
+                reopened.register(original)
+            reopened.close()
+
+
 if __name__ == "__main__":
     unittest.main()
 
