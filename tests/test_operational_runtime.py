@@ -396,6 +396,11 @@ def test_operational_runtime_security_posture_reports_configured_controls_withou
     assert posture["memory_encrypted"] is True
     assert posture["provider_executor_configured"] is True
     assert posture["provider_operation_ledger_configured"] is True
+    assert posture["provider_receipts_required"] is False
+    assert posture["independent_provider_verifier_attestations_required"] is False
+    assert posture["strict_provider_evidence_configured"] is False
+    assert posture["state_journal_key_lifecycle_configured"] is False
+    assert posture["memory_key_lifecycle_configured"] is False
     assert posture["independent_verifier_configured"] is True
     assert posture["external_kms_attested"] is False
     assert posture["os_egress_enforcement_attested"] is False
