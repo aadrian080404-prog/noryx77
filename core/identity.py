@@ -254,7 +254,7 @@ class IdentityRegistry:
         if type(identity) is not AgentIdentity or not identity.is_well_formed():
             raise ValueError("invalid_agent_identity")
         return (
-            b"noryx7/identity-rotation/v1\\x00"
+            b"noryx7/identity-rotation/v1\x00"
             + _identity_field(identity.agent_id)
             + hashlib.sha256(identity.public_key).digest()
         )
