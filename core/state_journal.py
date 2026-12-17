@@ -101,6 +101,11 @@ class StateJournal:
         """Whether persisted state payloads are protected by authenticated encryption."""
         return self._cipher is not None
 
+    @property
+    def key_lifecycle_configured(self) -> bool:
+        """Whether new journal writes are gated by the configured key lifecycle."""
+        return self._key_lifecycle is not None
+
     @staticmethod
     def _canonical(commit: StateCommit) -> str:
         payload: dict[str, Any] = {
