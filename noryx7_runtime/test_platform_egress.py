@@ -250,9 +250,7 @@ def test_connected_socket_transport_must_return_exact_true():
     )
     with pytest.raises(PermissionError, match="connected_socket_egress_denied"):
         adapter.execute(envelope())
-    # Adapter rejects the malformed transport contract; it cannot undo a
-    # side effect performed by a transport that violated its own contract.
-    assert len(platform.executed) == 1
+    assert not platform.executed
 
 
 def test_connected_socket_policy_exception_fails_closed():
