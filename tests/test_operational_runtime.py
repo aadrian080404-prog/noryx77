@@ -481,6 +481,8 @@ def test_operational_runtime_security_posture_does_not_infer_controls_from_impor
     assert posture["state_journal_persistent"] is False
     assert posture["state_journal_encrypted"] is False
     assert posture["memory_persistent"] is False
+    assert posture["memory_key_lifecycle_configured"] is False
+    assert posture["state_journal_key_lifecycle_configured"] is False
     assert posture["provider_executor_configured"] is False
     assert posture["provider_operation_ledger_configured"] is False
     assert posture["independent_verifier_configured"] is False
