@@ -70,7 +70,7 @@ class ProviderEffectProofBundleTests(unittest.TestCase):
             outcome="applied",
             issued_at=990,
             expires_at=1_010,
-            signature=b"\\x00" * 64,
+            signature=b"\x00" * 64,
         )
         self.receipt = replace(
             unsigned_receipt,
@@ -89,7 +89,7 @@ class ProviderEffectProofBundleTests(unittest.TestCase):
             issued_at=990,
             expires_at=1_010,
             verdict=True,
-            signature=b"\\x00" * 64,
+            signature=b"\x00" * 64,
         )
         self.attestation = replace(
             unsigned_attestation,
