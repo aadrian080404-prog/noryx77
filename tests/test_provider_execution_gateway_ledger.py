@@ -4,6 +4,7 @@ from core.provider_execution import ProviderExecutionGateway
 from core.provider_operation_ledger import ProviderOperationLedger
 from core.provider_resilience import ProviderOutcomeIndeterminate
 from core.provider_router import Provider
+from core.recovery import RecoveryController, RecoveryState
 
 
 def test_gateway_uses_durable_ledger_and_stable_operation_id(tmp_path):
@@ -579,3 +580,66 @@ def test_jarvis_tool_ledger_identity_is_stable_across_bridge_nonces(tmp_path):
     assert record.attempt_count == 1
     assert len(calls) == 1
     ledger.close()
+
+
+def test_gateway_recovery_transition_during_effectful_provider_call_is_indeterminate(tmp_path):
+    recovery = RecoveryController()
+    ledger = ProviderOperationLedger(str(tmp_path / "gateway-recovery-fence.sqlite"))
+    calls = []
+
+    def provider(payload):
+        calls.append(payload)
+        recovery.incident()
+        return {"charged": True}
+
+    gateway = ProviderExecutionGateway(
+        operation_ledger=ledger, recovery_controller=recovery,
+    )
+    gateway.register(Provider(
+        "primary", frozenset({"payment"}), provider,
+        effect_class="non_idempotent",
+    ))
+
+    with pytest.raises(ProviderOutcomeIndeterminate):
+        gateway.execute(
+            "payment", {"amount": 55}, principal_id="principal",
+            logical_target="merchant:recovery-fence",
+            authorize_capability="payment_execute", authorize=lambda *_: True,
+            operation_id="payment-recovery-fence-1",
+        )
+
+    record = ledger.get("payment-recovery-fence-1")
+    assert record.status == "indeterminate"
+    assert record.provider == "primary"
+    assert record.attempt_count == 1
+    assert len(calls) == 1
+    assert recovery.snapshot()[0] is RecoveryState.INCIDENT
+    ledger.close()
+    recovery.close()
+
+
+def test_gateway_pure_provider_is_denied_during_recovery_incident():
+    recovery = RecoveryController()
+    recovery.incident()
+    calls = []
+    gateway = ProviderExecutionGateway(recovery_controller=recovery)
+    gateway.register(Provider(
+        "reader", frozenset({"lookup"}),
+        lambda payload: calls.append(payload) or {"value": 1},
+        effect_class="pure",
+    ))
+
+    with pytest.raises(PermissionError, match="recovery_state_denies_execution"):
+        gateway.execute(
+            "lookup", {"key": "x"}, principal_id="principal",
+            logical_target="cache:x", authorize_capability="provider_read",
+            authorize=lambda *_: True,
+        )
+
+    assert calls == []
+    recovery.close()
+
+
+def test_gateway_rejects_invalid_recovery_controller():
+    with pytest.raises(TypeError, match="invalid_recovery_controller"):
+        ProviderExecutionGateway(recovery_controller=object())
