@@ -21,7 +21,7 @@ class OperationalNORYXRuntime(NORYXRuntime):
         state_journal_key_id=None, state_journal_key_lifecycle=None,
         state_journal_require_encryption: bool = True,
         memory_store_path=None, memory_store_cipher=None, memory_store_key_id=None,
-        require_persistent_memory: bool = False,
+        memory_store_key_lifecycle=None, require_persistent_memory: bool = False,
         model_fabric=None, qualification_registry: SkillQualificationRegistry | None = None,
         provider_executor=None, independent_verifier=None,
         independent_attestation_provider=None, verifier_trust_store: VerifierTrustStore | None = None,
@@ -59,6 +59,7 @@ class OperationalNORYXRuntime(NORYXRuntime):
             memory_store_path=memory_store_path,
             memory_store_cipher=memory_store_cipher,
             memory_store_key_id=memory_store_key_id,
+            memory_store_key_lifecycle=memory_store_key_lifecycle,
             require_persistent_memory=require_persistent_memory,
             model_fabric=model_fabric,
             qualification_registry=qualification_registry,
@@ -136,7 +137,9 @@ class OperationalNORYXRuntime(NORYXRuntime):
             "state_journal_key_lifecycle_configured": (
                 journal is not None and journal.key_lifecycle_configured is True
             ),
-            "memory_key_lifecycle_configured": False,
+            "memory_key_lifecycle_configured": (
+                memory_encrypted and self.memory.key_lifecycle_configured is True
+            ),
             "independent_verifier_configured": callable(independent_verifier),
             "signed_independent_verifier_configured": (
                 callable(self.hypersynth.kernel.universal_intelligence.independent_attestation_provider)
