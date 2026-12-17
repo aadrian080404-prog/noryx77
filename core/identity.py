@@ -275,16 +275,30 @@ class IdentityRegistry:
         """
         if type(identity) is not AgentIdentity or not identity.is_well_formed():
             raise ValueError("invalid_agent_identity")
-        if type(authority_registry) is not IdentityRegistry:
-            raise TypeError("identity_rotation_authority_registry_required")
+        if type(authority_registry) is not IdentityRegistry or authority_registry is self:
+            raise TypeError("distinct_identity_rotation_authority_registry_required")
         if (
             type(attestation) is not AgentAttestation
+            or not attestation.is_well_formed()
             or attestation.identity.agent_id == identity.agent_id
             or attestation.statement != self.rotation_statement(identity)
-            or not AgentIdentityAuthority.verify(attestation, authority_registry)
         ):
             raise PermissionError("identity_rotation_attestation_invalid")
-        self.rotate(identity, authorize_rotation=lambda _identity: True)
+
+        def verify_and_commit(trusted_identity: AgentIdentity) -> None:
+            # Keep the authority registry's trust lock/SQLite write transaction
+            # held through installation. A concurrent authority revocation
+            # cannot race between signature verification and key replacement.
+            if (
+                trusted_identity != attestation.identity
+                or not AgentIdentityAuthority.verify(attestation)
+            ):
+                raise PermissionError("identity_rotation_attestation_invalid")
+            self.rotate(identity, authorize_rotation=lambda _identity: True)
+
+        authority_registry.with_trusted_identity(
+            attestation.identity.agent_id, verify_and_commit,
+        )
 
     def revoke(self, agent_id: str) -> None:
         if type(agent_id) is not str or not agent_id.strip():
