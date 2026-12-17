@@ -233,8 +233,7 @@ def test_connected_socket_transport_must_return_exact_true():
         def execute_network(self, action, request, authorize_peer):
             if authorize_peer("203.0.113.10", ("203.0.113.10",)) is not True:
                 return False
-            # The transport itself only sends after exact authorization.
-            self.executed.append(action)
+            # A malformed success value must not be interpreted as permission.
             return 1
 
     identity = DeviceIdentity("phone", "android", trust=DeviceTrust.VERIFIED)
