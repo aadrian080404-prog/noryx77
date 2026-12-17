@@ -12,6 +12,7 @@ import hashlib
 import json
 import sqlite3
 from threading import RLock
+from contextlib import contextmanager
 
 from .sqlite_utils import enable_wal
 
@@ -237,6 +238,41 @@ class KeyLifecycle:
         if row is None:
             return None
         return self._record_from_row(row)
+
+    @contextmanager
+    def active_key_guard(self, key_id: str):
+        """Serialize a protected storage write against key retirement/revocation.
+
+        In SQLite mode BEGIN IMMEDIATE holds the lifecycle write lock until the
+        caller finishes its storage operation. Other lifecycle instances/processes
+        cannot retire or revoke this key between authorization and publication.
+        This is a cross-database serialization boundary, not a distributed KMS.
+        """
+        self._validate_key_id(key_id)
+        with self._lock:
+            self._ensure_open()
+            if self._db is None:
+                record = self._records.get(key_id)
+                if record is None:
+                    raise KeyError("unknown_key_id")
+                if record.state is not KeyState.ACTIVE:
+                    raise PermissionError("key_not_active")
+                yield record
+                return
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                self._validate_audit_chain()
+                record = self._db_current(key_id)
+                if record is None:
+                    raise KeyError("unknown_key_id")
+                if record.state is not KeyState.ACTIVE:
+                    raise PermissionError("key_not_active")
+                yield record
+                self._db.execute("COMMIT")
+            except BaseException:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
 
     def register(self, key_id: str, *, version: int = 1) -> KeyRecord:
         self._validate_key_id(key_id)
