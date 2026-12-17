@@ -493,7 +493,7 @@ class ProviderOperationLedger:
                 current = self.get(operation_id)
                 if current is None:
                     raise KeyError("provider_operation_not_found")
-                if current.status != "dispatched":
+                if current.status not in {"dispatched", "indeterminate"}:
                     raise RuntimeError("provider_operation_state_conflict")
                 try:
                     context = self._provider_execution_context(operation_id)
@@ -555,6 +555,7 @@ class ProviderOperationLedger:
                         execution_id=execution_id,
                         recovery_epoch=recovery_epoch,
                         task_sha256=task_digest,
+                        expected_outcome=receipt.outcome,
                     ):
                         raise PermissionError("independent_provider_effect_verification_failed")
                     attestation_envelope = {
@@ -595,9 +596,18 @@ class ProviderOperationLedger:
                         (operation_id, current.attempt_count,
                          attestation_digest, receipt_digest, attestation_envelope_json),
                     )
-                status = "succeeded" if receipt.outcome == "applied" else "not_applied"
+                if current.status == "indeterminate":
+                    status = (
+                        "reconciled_applied"
+                        if receipt.outcome == "applied"
+                        else "reconciled_not_applied"
+                    )
+                    expected_statuses = {"indeterminate"}
+                else:
+                    status = "succeeded" if receipt.outcome == "applied" else "not_applied"
+                    expected_statuses = {"dispatched"}
                 updated = self._transition(
-                    operation_id, {"dispatched"}, status,
+                    operation_id, expected_statuses, status,
                     expected_provider=current.provider,
                     receipt_digest=receipt_digest,
                 )
@@ -661,8 +671,19 @@ class ProviderOperationLedger:
             if dispatch_index + 1 >= len(events):
                 raise RuntimeError("persisted_provider_receipt_event_missing")
             terminal_event = events[dispatch_index + 1]
+            next_dispatch = next(
+                (index for index in dispatches if index > dispatch_index),
+                len(events),
+            )
+            attempt_events = events[dispatch_index + 1:next_dispatch]
+            if not attempt_events:
+                raise RuntimeError("persisted_provider_receipt_event_missing")
+            terminal_event = attempt_events[-1]
             if (
-                terminal_event["status"] not in {"succeeded", "not_applied"}
+                terminal_event["status"] not in {
+                    "succeeded", "not_applied",
+                    "reconciled_applied", "reconciled_not_applied",
+                }
                 or terminal_event["receipt_digest"] != row[0]
             ):
                 raise RuntimeError("persisted_provider_receipt_event_mismatch")

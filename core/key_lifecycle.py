@@ -277,6 +277,49 @@ class KeyLifecycle:
                     self._db.execute("ROLLBACK")
                 raise
 
+    @contextmanager
+    def decryption_key_guard(self, key_id: str, version: int):
+        """Hold revocation ordering across one exact historical-key use.
+
+        ACTIVE and RETIRING versions may decrypt; REVOKED versions may not.
+        SQLite mode uses BEGIN IMMEDIATE so a concurrent process cannot revoke
+        the version between authorization, external key retrieval and use.
+        """
+        self._validate_key_id(key_id)
+        if type(version) is not int or version < 1:
+            raise ValueError("invalid_key_version")
+        with self._lock:
+            self._ensure_open()
+            if self._db is None:
+                record = self._history.get((key_id, version))
+                if record is None:
+                    raise KeyError("unknown_key_version")
+                if record.state is KeyState.REVOKED:
+                    raise PermissionError("key_version_revoked")
+                yield record
+                return
+            owns_transaction = not self._db.in_transaction
+            if owns_transaction:
+                self._db.execute("BEGIN IMMEDIATE")
+            try:
+                self._validate_audit_chain()
+                row = self._db.execute(
+                    "SELECT key_id, version, state FROM key_lifecycle_records "
+                    "WHERE key_id=? AND version=?", (key_id, version),
+                ).fetchone()
+                record = self._record_from_row(row) if row is not None else None
+                if record is None:
+                    raise KeyError("unknown_key_version")
+                if record.state is KeyState.REVOKED:
+                    raise PermissionError("key_version_revoked")
+                yield record
+                if owns_transaction:
+                    self._db.execute("ROLLBACK")
+            except BaseException:
+                if owns_transaction and self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
+
     def register(self, key_id: str, *, version: int = 1) -> KeyRecord:
         self._validate_key_id(key_id)
         if type(version) is not int or version < 1:

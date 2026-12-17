@@ -11,6 +11,12 @@ from core.provider_receipt import (
     ProviderReceiptKey,
     ProviderReceiptTrustStore,
 )
+from core.provider_proof_bundle import provider_effect_assessment_digest
+from core.verifier_attestation import (
+    VerifierAttestation,
+    VerifierKey,
+    VerifierTrustStore,
+)
 
 from core.canonical_digest import canonical_json_bytes
 from core.provider_operation_ledger import ProviderOperationLedger
@@ -1177,3 +1183,116 @@ def test_signed_provider_no_effect_receipt_allows_new_attempt_without_replaying_
         "receipt-no-effect", attempt_count=2,
     ) is None
     ledger.close()
+
+
+
+@pytest.mark.parametrize(
+    ("outcome", "expected_status"),
+    [
+        ("applied", "reconciled_applied"),
+        ("not_applied", "reconciled_not_applied"),
+    ],
+)
+def test_indeterminate_strict_attempt_accepts_late_independent_provider_proof(
+    tmp_path, outcome, expected_status,
+):
+    now = 1_800_000_000
+    provider_private = Ed25519PrivateKey.generate()
+    verifier_private = Ed25519PrivateKey.generate()
+
+    def public_bytes(private):
+        return private.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+
+    provider_store = ProviderReceiptTrustStore(
+        (ProviderReceiptKey("provider-a", "provider-key", 1, public_bytes(provider_private)),),
+        clock=lambda: now,
+    )
+    verifier_store = VerifierTrustStore(
+        (VerifierKey("verifier-a", "verifier-key", 1, public_bytes(verifier_private)),),
+        clock=lambda: now,
+    )
+    task_digest = hashlib.sha256(b"immutable-task").hexdigest()
+    result_digest = hashlib.sha256(b"observed-provider-result").hexdigest()
+    execution_context = ("execution-late", 9)
+
+    ledger = ProviderOperationLedger(
+        str(tmp_path / f"late-proof-{outcome}.sqlite"),
+        provider_receipt_trust_store=provider_store,
+        provider_execution_context=lambda _operation: execution_context,
+        require_provider_receipts=True,
+        verifier_attestation_trust_store=verifier_store,
+        verifier_task_digest=lambda _operation: task_digest,
+        require_independent_verifier_attestations=True,
+    )
+    try:
+        ledger.prepare(
+            "late-proof-operation",
+            principal_id="principal-1",
+            capability="external_effect",
+            logical_target="provider-a:resource",
+            payload={"amount": 17},
+        )
+        ledger.begin_attempt("late-proof-operation", "provider-a")
+        ledger.finish(
+            "late-proof-operation", "indeterminate", provider="provider-a",
+        )
+        current = ledger.get("late-proof-operation")
+
+        unsigned_receipt = ProviderEffectReceipt(
+            provider_id="provider-a",
+            key_id="provider-key",
+            key_version=1,
+            operation_id=current.operation_id,
+            request_sha256=current.request_digest,
+            result_sha256=result_digest,
+            execution_id=execution_context[0],
+            recovery_epoch=execution_context[1],
+            outcome=outcome,
+            issued_at=now - 5,
+            expires_at=now + 60,
+            signature=b"\\x00" * 64,
+        )
+        receipt = replace(
+            unsigned_receipt,
+            signature=provider_private.sign(unsigned_receipt.statement()),
+        )
+        assessment_digest = provider_effect_assessment_digest(receipt)
+        unsigned_attestation = VerifierAttestation(
+            verifier_id="verifier-a",
+            key_id="verifier-key",
+            key_version=1,
+            task_sha256=task_digest,
+            assessments_sha256=assessment_digest,
+            execution_id=execution_context[0],
+            recovery_epoch=execution_context[1],
+            issued_at=now - 5,
+            expires_at=now + 60,
+            verdict=True,
+            signature=b"\\x00" * 64,
+        )
+        attestation = replace(
+            unsigned_attestation,
+            signature=verifier_private.sign(unsigned_attestation.statement()),
+        )
+
+        reconciled = ledger.finish_with_provider_receipt(
+            "late-proof-operation",
+            receipt,
+            expected_result_sha256=result_digest,
+            verifier_attestation=attestation,
+        )
+        assert reconciled.status == expected_status
+        assert ledger.get("late-proof-operation").status == expected_status
+        assert ledger.get_provider_receipt_envelope(
+            "late-proof-operation", attempt_count=1,
+        )["outcome"] == outcome
+        stored_attestation = ledger.get_provider_independent_attestation_envelope(
+            "late-proof-operation", attempt_count=1,
+        )
+        assert stored_attestation["verifier_id"] == "verifier-a"
+        assert ledger.history("late-proof-operation")[-1]["status"] == expected_status
+    finally:
+        ledger.close()

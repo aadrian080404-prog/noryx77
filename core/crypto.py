@@ -97,6 +97,12 @@ class VersionedKeyProvider(KeyProvider):
     def get_versioned_key(self, key_id: str, key_version: int) -> bytes:
         raise NotImplementedError
 
+    def decrypt_with_versioned_key(self, key_id: str, key_version: int, operation):
+        raise NotImplementedError
+
+    def decrypt_with_legacy_key(self, key_id: str, operation):
+        raise NotImplementedError
+
 
 class KeyLifecycleKeyProvider(VersionedKeyProvider):
     """Bridge lifecycle policy to an external versioned key-custody boundary.
@@ -137,6 +143,29 @@ class KeyLifecycleKeyProvider(VersionedKeyProvider):
             min_bytes=KEY_SIZE, max_bytes=KEY_SIZE,
         )
         return self._validate_material(material)
+
+    def decrypt_with_versioned_key(self, key_id: str, key_version: int, operation):
+        if not callable(operation):
+            raise TypeError("key_operation_required")
+        with self.lifecycle.decryption_key_guard(key_id, key_version) as record:
+            try:
+                material = self.boundary.get_key(record.key_id, record.version)
+            except Exception:
+                raise PermissionError("external_key_resolution_failed") from None
+            return operation(self._validate_material(material))
+
+    def decrypt_with_legacy_key(self, key_id: str, operation):
+        if not callable(operation):
+            raise TypeError("key_operation_required")
+        versions = tuple(
+            record.version for record in self.lifecycle.history()
+            if record.key_id == key_id
+        )
+        if not versions:
+            raise KeyError("unknown_key_id")
+        if len(versions) != 1:
+            raise PermissionError("legacy_ciphertext_key_version_ambiguous")
+        return self.decrypt_with_versioned_key(key_id, versions[0], operation)
 
     def get_key(self, key_id: str) -> bytes:
         versions = tuple(
@@ -250,19 +279,30 @@ class AuthenticatedCipher:
     def decrypt(self, envelope: EncryptedEnvelope) -> bytes:
         if type(envelope) is not EncryptedEnvelope or not envelope.is_well_formed():
             raise ValueError("invalid_encrypted_envelope")
-        if envelope.version == KEY_VERSIONED_CRYPTO_VERSION:
-            if not isinstance(self.provider, VersionedKeyProvider):
-                raise PermissionError("versioned_key_provider_required")
-            key = self.provider.get_versioned_key(envelope.key_id, envelope.key_version)
-        else:
-            key = self.provider.get_key(envelope.key_id)
-        if type(key) is not bytes or len(key) != KEY_SIZE:
-            raise ValueError("aes256_key_required")
+
         effective_aad = self._effective_aad(
             envelope.key_id, envelope.aad,
             version=envelope.version, key_version=envelope.key_version,
         )
-        try:
-            return AESGCM(key).decrypt(envelope.nonce, envelope.ciphertext, effective_aad)
-        except InvalidTag as exc:
-            raise ValueError("ciphertext_authentication_failed") from exc
+
+        def open_with_key(key: bytes) -> bytes:
+            if type(key) is not bytes or len(key) != KEY_SIZE:
+                raise ValueError("aes256_key_required")
+            try:
+                return AESGCM(key).decrypt(
+                    envelope.nonce, envelope.ciphertext, effective_aad,
+                )
+            except InvalidTag as exc:
+                raise ValueError("ciphertext_authentication_failed") from exc
+
+        if envelope.version == KEY_VERSIONED_CRYPTO_VERSION:
+            if not isinstance(self.provider, VersionedKeyProvider):
+                raise PermissionError("versioned_key_provider_required")
+            return self.provider.decrypt_with_versioned_key(
+                envelope.key_id, envelope.key_version, open_with_key,
+            )
+        if isinstance(self.provider, VersionedKeyProvider):
+            return self.provider.decrypt_with_legacy_key(
+                envelope.key_id, open_with_key,
+            )
+        return open_with_key(self.provider.get_key(envelope.key_id))

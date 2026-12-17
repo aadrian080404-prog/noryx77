@@ -57,8 +57,9 @@ def verify_provider_effect_proof(
     execution_id: str,
     recovery_epoch: int,
     task_sha256: str,
+    expected_outcome: str = "applied",
 ) -> bool:
-    """Require both trusted signatures over one exact applied provider effect.
+    """Require both trusted signatures over one exact provider outcome.
 
     The verifier's assessments digest is recomputed from the provider receipt,
     including its signature, so a valid verifier attestation cannot be replayed
@@ -77,6 +78,8 @@ def verify_provider_effect_proof(
         or type(execution_id) is not str or not execution_id.strip()
         or type(recovery_epoch) is not int or recovery_epoch < 0
         or type(task_sha256) is not str
+        or type(expected_outcome) is not str
+        or expected_outcome not in {"applied", "not_applied"}
     ):
         return False
     receipt = bundle.provider_receipt
@@ -86,7 +89,7 @@ def verify_provider_effect_proof(
         or type(attestation) is not VerifierAttestation
         or not receipt.is_well_formed()
         or not attestation.is_well_formed()
-        or receipt.outcome != "applied"
+        or receipt.outcome != expected_outcome
         or receipt.provider_id != provider_id
         or attestation.verifier_id == provider_id
     ):
@@ -117,7 +120,7 @@ def verify_provider_effect_proof(
             result_sha256=result_sha256,
             execution_id=execution_id,
             recovery_epoch=recovery_epoch,
-            outcome="applied",
+            outcome=expected_outcome,
         )
         and verifier_trust_store.verify(
             attestation,

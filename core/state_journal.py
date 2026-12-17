@@ -163,6 +163,7 @@ class StateJournal:
             "aad": base64.b64encode(envelope.aad).decode("ascii"),
             "version": envelope.version,
             "algorithm": envelope.algorithm,
+            "key_version": envelope.key_version,
         }, sort_keys=True, separators=(",", ":"))
 
     def _deserialize_state(
@@ -190,6 +191,7 @@ class StateJournal:
                     aad=base64.b64decode(payload["aad"], validate=True),
                     version=payload["version"],
                     algorithm=payload["algorithm"],
+                    key_version=payload.get("key_version"),
                 )
                 if envelope.key_id != self._key_id:
                     raise RuntimeError("state_journal_key_id_mismatch")

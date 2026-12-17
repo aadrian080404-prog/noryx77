@@ -1,3 +1,8 @@
+import hashlib
+import json
+from concurrent.futures import ThreadPoolExecutor, TimeoutError
+from threading import Event
+
 import pytest
 
 from core.crypto import (
@@ -10,16 +15,24 @@ from core.crypto import (
 )
 from core.key_lifecycle import ExternalKeyBoundary, KeyLifecycle
 from core.secure_storage import EncryptedRecordStore
+from core.state import NORYXState, StateCommit
+from core.state_journal import StateJournal
 
 
 class _TestExternalBoundary(ExternalKeyBoundary):
     def __init__(self):
         self.keys = {}
+        self.entered = None
+        self.release = None
 
     def add(self, key_id, version, material):
         self.keys[(key_id, version)] = material
 
     def get_key(self, key_id, version):
+        if self.entered is not None:
+            self.entered.set()
+            if not self.release.wait(timeout=5):
+                raise TimeoutError("test_external_key_boundary_timeout")
         try:
             return self.keys[(key_id, version)]
         except KeyError:
@@ -117,3 +130,83 @@ def test_nested_active_key_guards_reuse_sqlite_transaction(tmp_path):
             assert lifecycle._db.in_transaction
     assert not lifecycle._db.in_transaction
     lifecycle.close()
+
+
+
+def test_state_journal_persists_exact_key_version_across_rotation_and_revocation(tmp_path):
+    lifecycle = KeyLifecycle()
+    lifecycle.register("state-root")
+    boundary = _TestExternalBoundary()
+    boundary.add("state-root", 1, b"S" * KEY_SIZE)
+    cipher = _versioned_cipher(lifecycle, boundary)
+    journal = StateJournal(
+        str(tmp_path / "versioned-state.sqlite"),
+        cipher=cipher,
+        key_id="state-root",
+        require_encryption=True,
+        key_lifecycle=lifecycle,
+    )
+    state = NORYXState(
+        input_digest=hashlib.sha256(b"verified-input").hexdigest(),
+        goal="version-bound recovery",
+        confidence=1.0,
+    )
+    commit = StateCommit(
+        execution_id="versioned-execution",
+        task_id="versioned-task",
+        state=state,
+        verification_stage="runtime_result",
+        sequence=1,
+        principal_id="principal-1",
+        principal_key_fingerprint="a" * 64,
+    )
+    journal.append(commit)
+
+    stored_json = journal._db.execute(
+        "SELECT state_json FROM state_commits WHERE execution_id=?",
+        ("versioned-execution",),
+    ).fetchone()[0]
+    envelope = json.loads(stored_json)
+    assert envelope["version"] == KEY_VERSIONED_CRYPTO_VERSION
+    assert envelope["key_version"] == 1
+
+    lifecycle.rotate("state-root")
+    boundary.add("state-root", 2, b"T" * KEY_SIZE)
+    recovered = journal.recover()
+    assert recovered["versioned-execution"] == commit
+
+    lifecycle.revoke_version("state-root", 1)
+    with pytest.raises(RuntimeError, match="state_journal_decryption_failed"):
+        journal.recover()
+    journal.close()
+    lifecycle.close()
+
+
+def test_versioned_decryption_holds_revocation_fence_until_key_use_finishes(tmp_path):
+    lifecycle_path = str(tmp_path / "decrypt-revocation.sqlite")
+    writer = KeyLifecycle(sqlite_path=lifecycle_path)
+    writer.register("race-root")
+    revoker = KeyLifecycle(sqlite_path=lifecycle_path)
+    boundary = _TestExternalBoundary()
+    boundary.add("race-root", 1, b"Q" * KEY_SIZE)
+    cipher = _versioned_cipher(writer, boundary)
+    envelope = cipher.encrypt(b"decrypt under fence", key_id="race-root")
+
+    entered = Event()
+    release = Event()
+    boundary.entered = entered
+    boundary.release = release
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            decrypt_future = pool.submit(cipher.decrypt, envelope)
+            assert entered.wait(timeout=3)
+            revoke_future = pool.submit(revoker.revoke_version, "race-root", 1)
+            with pytest.raises(TimeoutError):
+                revoke_future.result(timeout=0.1)
+            release.set()
+            assert decrypt_future.result(timeout=3) == b"decrypt under fence"
+            assert revoke_future.result(timeout=3).state.value == "revoked"
+    finally:
+        release.set()
+        writer.close()
+        revoker.close()
