@@ -1253,7 +1253,7 @@ def test_indeterminate_strict_attempt_accepts_late_independent_provider_proof(
             outcome=outcome,
             issued_at=now - 5,
             expires_at=now + 60,
-            signature=b"\\x00" * 64,
+            signature=b"\x00" * 64,
         )
         receipt = replace(
             unsigned_receipt,
@@ -1271,7 +1271,7 @@ def test_indeterminate_strict_attempt_accepts_late_independent_provider_proof(
             issued_at=now - 5,
             expires_at=now + 60,
             verdict=True,
-            signature=b"\\x00" * 64,
+            signature=b"\x00" * 64,
         )
         attestation = replace(
             unsigned_attestation,
