@@ -640,18 +640,7 @@ class ProviderOperationLedger:
             ):
                 raise RuntimeError("persisted_provider_receipt_integrity_failure")
             try:
-                receipt_row = self._db.execute(
-                    "SELECT receipt_digest FROM provider_effect_receipts "
-                    "WHERE operation_id=? AND attempt_count=?",
-                    (operation_id, attempt_count if attempt_count is not None else self._db.execute(
-                        "SELECT attempt_count FROM provider_independent_attestations "
-                        "WHERE operation_id=? ORDER BY attempt_count DESC LIMIT 1",
-                        (operation_id,),
-                    ).fetchone()[0]),
-                ).fetchone()
-                if receipt_row is None or receipt_row[0] != row[1]:
-                    raise RuntimeError("persisted_provider_attestation_receipt_mismatch")
-                envelope = json.loads(row[2])
+                envelope = json.loads(row[1])
             except (TypeError, ValueError):
                 raise RuntimeError("persisted_provider_receipt_integrity_failure") from None
             if type(envelope) is not dict:
