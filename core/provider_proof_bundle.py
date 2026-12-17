@@ -91,6 +91,19 @@ def verify_provider_effect_proof(
         or attestation.verifier_id == provider_id
     ):
         return False
+    provider_fingerprint = provider_trust_store.key_fingerprint(
+        receipt.provider_id, receipt.key_id, receipt.key_version,
+    )
+    verifier_fingerprint = verifier_trust_store.key_fingerprint(
+        attestation.verifier_id, attestation.key_id, attestation.key_version,
+    )
+    # Distinct labels and trust-store objects are insufficient if the same
+    # Ed25519 public key is provisioned for both supposedly independent roles.
+    if (
+        provider_fingerprint is None or verifier_fingerprint is None
+        or provider_fingerprint == verifier_fingerprint
+    ):
+        return False
     try:
         assessment_digest = provider_effect_assessment_digest(receipt)
     except (TypeError, ValueError):

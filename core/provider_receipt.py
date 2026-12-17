@@ -7,6 +7,7 @@ prove settlement, semantic correctness, or external financial finality.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 import re
 import time
 from types import MappingProxyType
@@ -153,10 +154,24 @@ class ProviderReceiptTrustStore:
             checked_revocations.add(item)
 
         self._keys = MappingProxyType(index)
+        self._key_fingerprints = MappingProxyType({
+            (item.provider_id, item.key_id, item.key_version): hashlib.sha256(item.public_key).hexdigest()
+            for item in keys
+        })
         self._revoked = frozenset(checked_revocations)
         self._clock = clock
         self._max_ttl = max_ttl_seconds
         self._clock_skew = clock_skew_seconds
+
+    def key_fingerprint(self, provider_id: str, key_id: str, key_version: int) -> str | None:
+        """Return a non-secret fingerprint for one pinned provider key."""
+        if (
+            type(provider_id) is not str or not provider_id.strip()
+            or type(key_id) is not str or not key_id.strip()
+            or type(key_version) is not int or key_version < 1
+        ):
+            return None
+        return self._key_fingerprints.get((provider_id, key_id, key_version))
 
     def verify(
         self,

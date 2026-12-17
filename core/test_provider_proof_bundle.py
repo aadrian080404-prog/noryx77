@@ -132,6 +132,36 @@ class ProviderEffectProofBundleTests(unittest.TestCase):
         same_identity = replace(self.attestation, verifier_id=self.provider_id)
         self.assertFalse(self._verify(ProviderEffectProofBundle(self.receipt, same_identity)))
 
+    def test_rejects_same_public_key_under_distinct_provider_and_verifier_ids(self) -> None:
+        shared_key = Ed25519PrivateKey.generate()
+        shared_public = _public_bytes(shared_key)
+        provider_store = ProviderReceiptTrustStore(
+            (ProviderReceiptKey(self.provider_id, "provider-key", 1, shared_public),),
+            clock=lambda: self.now,
+        )
+        verifier_store = VerifierTrustStore(
+            (VerifierKey(self.verifier_id, "verifier-key", 1, shared_public),),
+            clock=lambda: self.now,
+        )
+        receipt = replace(
+            self.receipt,
+            signature=shared_key.sign(self.receipt.statement()),
+        )
+        unsigned_attestation = replace(
+            self.attestation,
+            assessments_sha256=provider_effect_assessment_digest(receipt),
+            signature=b"\\x00" * 64,
+        )
+        attestation = replace(
+            unsigned_attestation,
+            signature=shared_key.sign(unsigned_attestation.statement()),
+        )
+        self.assertFalse(self._verify(
+            ProviderEffectProofBundle(receipt, attestation),
+            provider_trust_store=provider_store,
+            verifier_trust_store=verifier_store,
+        ))
+
 
 if __name__ == "__main__":
     unittest.main()

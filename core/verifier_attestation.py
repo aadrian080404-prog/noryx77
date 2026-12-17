@@ -7,6 +7,7 @@ semantically correct; verifier governance and calibration remain separate.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 import re
 import time
 from typing import Callable
@@ -146,10 +147,24 @@ class VerifierTrustStore:
                 raise ValueError("invalid_verifier_revocation")
             checked_revocations.add(item)
         self._keys = MappingProxyType(index)
+        self._key_fingerprints = MappingProxyType({
+            (item.verifier_id, item.key_id, item.key_version): hashlib.sha256(item.public_key).hexdigest()
+            for item in keys
+        })
         self._revoked = frozenset(checked_revocations)
         self._clock = clock
         self._max_ttl = max_ttl_seconds
         self._clock_skew = clock_skew_seconds
+
+    def key_fingerprint(self, verifier_id: str, key_id: str, key_version: int) -> str | None:
+        """Return a non-secret fingerprint for one pinned verifier key."""
+        if (
+            type(verifier_id) is not str or not verifier_id.strip()
+            or type(key_id) is not str or not key_id.strip()
+            or type(key_version) is not int or key_version < 1
+        ):
+            return None
+        return self._key_fingerprints.get((verifier_id, key_id, key_version))
 
     def verify(
         self,
