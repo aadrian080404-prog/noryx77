@@ -294,7 +294,7 @@ class SkillQualificationRegistry:
                 if not candidates:
                     raise RuntimeError("skill_reviewer_attestation_missing")
                 _revision, attestation = max(candidates, key=lambda item: item[0])
-                if not AgentIdentityAuthority.verify(attestation, self._identity_registry):
+                if not AgentIdentityAuthority.verify(attestation):
                     raise RuntimeError("skill_reviewer_attestation_invalid")
             return
         approvals = self._db.execute(
@@ -332,9 +332,50 @@ class SkillQualificationRegistry:
                 stored[1] != self.reviewer_statement(
                     agent_id, skill_name, version, digest, revision,
                 )
-                or not AgentIdentityAuthority.verify(attestation, self._identity_registry)
+                or not AgentIdentityAuthority.verify(attestation)
             ):
                 raise RuntimeError("skill_reviewer_attestation_invalid")
+
+    def _reviewer_is_currently_trusted(self, record: SkillQualification) -> bool:
+        if self._identity_registry is None:
+            return True
+        key = (record.agent_id, record.skill_name, record.version)
+        if self._db is None:
+            candidates = [
+                (revision, attestation)
+                for (agent_id, skill_name, version, revision), attestation
+                in self._reviewer_attestations.items()
+                if (agent_id, skill_name, version) == key
+            ]
+            if not candidates:
+                return False
+            _revision, attestation = max(candidates, key=lambda item: item[0])
+            return AgentIdentityAuthority.verify(attestation, self._identity_registry)
+        row = self._db.execute(
+            "SELECT revision, actor_id FROM skill_qualification_events "
+            "WHERE agent_id=? AND skill_name=? AND version=? AND status='approved' "
+            "ORDER BY revision DESC LIMIT 1",
+            key,
+        ).fetchone()
+        if row is None or type(row) is not tuple or len(row) != 2:
+            return False
+        revision, reviewer_id = row
+        stored = self._db.execute(
+            "SELECT public_key, statement, signature FROM skill_reviewer_attestations "
+            "WHERE agent_id=? AND skill_name=? AND version=? AND revision=?",
+            (*key, revision),
+        ).fetchone()
+        if (
+            stored is None or type(stored) is not tuple or len(stored) != 3
+            or type(stored[0]) is not bytes or len(stored[0]) != 32
+            or type(stored[1]) is not bytes or type(stored[2]) is not bytes
+        ):
+            return False
+        attestation = AgentAttestation(
+            AgentIdentity(reviewer_id, bytes(stored[0])),
+            bytes(stored[1]), bytes(stored[2]),
+        )
+        return AgentIdentityAuthority.verify(attestation, self._identity_registry)
 
     def propose(self, agent_id: str, skill_name: str, version: str, *, proposer_id: str) -> SkillQualification:
         if not all(self._valid_text(v) for v in (agent_id, skill_name, version, proposer_id)):
@@ -589,7 +630,11 @@ class SkillQualificationRegistry:
         if not all(self._valid_text(value) for value in (agent_id, skill_name, version)):
             return False
         record = self.get(agent_id, skill_name, version)
-        return record is not None and record.status in {"approved", "monitored"}
+        return (
+            record is not None
+            and record.status in {"approved", "monitored"}
+            and self._reviewer_is_currently_trusted(record)
+        )
 
 
     def close(self) -> None:
