@@ -436,6 +436,55 @@ class KeyLifecycle:
             self._history[(key_id, current.version)] = record
             return record
 
+    def revoke_version(self, key_id: str, version: int) -> KeyRecord:
+        """Revoke one exact version without silently revoking other versions."""
+        self._validate_key_id(key_id)
+        if type(version) is not int or version < 1:
+            raise ValueError("invalid_key_version")
+        with self._lock:
+            self._ensure_open()
+            if self._db is None:
+                current = self._history.get((key_id, version))
+                if current is None:
+                    raise KeyError("unknown_key_version")
+                if current.state is KeyState.REVOKED:
+                    return current
+                revoked = KeyRecord(key_id, version, KeyState.REVOKED)
+                self._history[(key_id, version)] = revoked
+                latest = self._records.get(key_id)
+                if latest is not None and latest.version == version:
+                    self._records[key_id] = revoked
+                return revoked
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                self._validate_audit_chain()
+                row = self._db.execute(
+                    "SELECT key_id, version, state FROM key_lifecycle_records "
+                    "WHERE key_id=? AND version=?", (key_id, version),
+                ).fetchone()
+                if row is None:
+                    raise KeyError("unknown_key_version")
+                current = self._record_from_row(row)
+                if current.state is KeyState.REVOKED:
+                    self._db.execute("COMMIT")
+                    return current
+                revoked = KeyRecord(key_id, version, KeyState.REVOKED)
+                self._db.execute(
+                    "UPDATE key_lifecycle_records SET state=? WHERE key_id=? AND version=?",
+                    (revoked.state.value, key_id, version),
+                )
+                self._append_audit_event(revoked, "revoke_version")
+                self._db.execute("COMMIT")
+            except BaseException:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
+            self._history[(key_id, version)] = revoked
+            latest = self._db_current(key_id)
+            if latest is not None:
+                self._records[key_id] = latest
+            return revoked
+
     def resolve_active_key(
         self,
         key_id: str,
@@ -469,6 +518,43 @@ class KeyLifecycle:
         current = self.require_active(key_id)
         if current != record:
             raise PermissionError("external_key_lifecycle_changed_during_resolution")
+        return record, material
+
+    def resolve_decryption_key(
+        self,
+        key_id: str,
+        version: int,
+        boundary: ExternalKeyBoundary,
+        *,
+        min_bytes: int = 16,
+        max_bytes: int = 4096,
+    ) -> tuple[KeyRecord, bytes]:
+        """Resolve one exact historical version for decryption.
+
+        ACTIVE and RETIRING versions may be read for migration/backward
+        compatibility. REVOKED versions are never resolved. The lifecycle
+        record is rechecked after the external call to close revoke races.
+        """
+        if not isinstance(boundary, ExternalKeyBoundary):
+            raise TypeError("external_key_boundary_required")
+        if type(version) is not int or version < 1:
+            raise ValueError("invalid_key_version")
+        if type(min_bytes) is not int or type(max_bytes) is not int:
+            raise ValueError("invalid_external_key_size_policy")
+        if not 1 <= min_bytes <= max_bytes <= 65536:
+            raise ValueError("invalid_external_key_size_policy")
+        record = self.get_version(key_id, version)
+        if record.state is KeyState.REVOKED:
+            raise PermissionError("key_version_revoked")
+        try:
+            material = boundary.get_key(record.key_id, record.version)
+        except Exception:
+            raise PermissionError("external_key_resolution_failed") from None
+        if type(material) is not bytes or not min_bytes <= len(material) <= max_bytes:
+            raise PermissionError("external_key_material_invalid")
+        current = self.get_version(key_id, version)
+        if current != record:
+            raise PermissionError("key_lifecycle_changed_during_resolution")
         return record, material
 
     def require_active(self, key_id: str) -> KeyRecord:

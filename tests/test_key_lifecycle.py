@@ -574,3 +574,80 @@ def test_external_key_resolution_rejects_retired_key_without_calling_boundary():
     with pytest.raises(PermissionError, match="key_not_active"):
         lifecycle.resolve_active_key("signing", boundary)
     assert not boundary.called
+
+
+def test_exact_historical_decryption_resolution_allows_retiring_version():
+    from core.key_lifecycle import ExternalKeyBoundary
+
+    lifecycle = KeyLifecycle()
+    lifecycle.register("storage")
+    lifecycle.rotate("storage")
+
+    class Boundary(ExternalKeyBoundary):
+        def __init__(self):
+            self.calls = []
+        def get_key(self, key_id, version):
+            self.calls.append((key_id, version))
+            return b"h" * 32
+
+    boundary = Boundary()
+    record, material = lifecycle.resolve_decryption_key("storage", 1, boundary)
+    assert record.state is KeyState.RETIRING
+    assert record.version == 1
+    assert material == b"h" * 32
+    assert boundary.calls == [("storage", 1)]
+
+
+def test_exact_version_revocation_blocks_historical_decryption_without_external_call():
+    from core.key_lifecycle import ExternalKeyBoundary
+
+    lifecycle = KeyLifecycle()
+    lifecycle.register("storage")
+    lifecycle.rotate("storage")
+    revoked = lifecycle.revoke_version("storage", 1)
+    assert revoked.state is KeyState.REVOKED
+    assert lifecycle.require_active("storage").version == 2
+
+    class Boundary(ExternalKeyBoundary):
+        def __init__(self):
+            self.called = False
+        def get_key(self, key_id, version):
+            self.called = True
+            return b"h" * 32
+
+    boundary = Boundary()
+    with pytest.raises(PermissionError, match="key_version_revoked"):
+        lifecycle.resolve_decryption_key("storage", 1, boundary)
+    assert not boundary.called
+
+
+def test_version_specific_revocation_persists_without_revoking_current_version(tmp_path):
+    path = str(tmp_path / "key-version-revoke.sqlite3")
+    lifecycle = KeyLifecycle(sqlite_path=path)
+    lifecycle.register("storage")
+    lifecycle.rotate("storage")
+    lifecycle.revoke_version("storage", 1)
+    lifecycle.close()
+
+    reopened = KeyLifecycle(sqlite_path=path)
+    try:
+        assert reopened.get_version("storage", 1).state is KeyState.REVOKED
+        assert reopened.require_active("storage").version == 2
+    finally:
+        reopened.close()
+
+
+def test_historical_key_resolution_discards_material_if_version_is_revoked_mid_call():
+    from core.key_lifecycle import ExternalKeyBoundary
+
+    lifecycle = KeyLifecycle()
+    lifecycle.register("storage")
+    lifecycle.rotate("storage")
+
+    class RevokingBoundary(ExternalKeyBoundary):
+        def get_key(self, key_id, version):
+            lifecycle.revoke_version(key_id, version)
+            return b"h" * 32
+
+    with pytest.raises(PermissionError, match="key_lifecycle_changed_during_resolution"):
+        lifecycle.resolve_decryption_key("storage", 1, RevokingBoundary())
