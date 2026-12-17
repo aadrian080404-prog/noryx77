@@ -15,6 +15,7 @@ from core.execution_fabric import ExecutionFabric, ProposedAction
 from core.provider_router import ProviderRouter, Provider
 from core.provider_operation_ledger import ProviderOperationLedger
 from core.provider_receipt import ProviderEffectReceipt
+from core.verifier_attestation import VerifierAttestation
 from core.canonical_digest import canonical_json_bytes
 from core.recovery import RecoveryController, RecoveryState
 
@@ -25,6 +26,7 @@ class ProviderReceiptExecutionResult:
 
     output: Any
     receipt: ProviderEffectReceipt
+    verifier_attestation: VerifierAttestation | None = None
 
 
 @dataclass(frozen=True)
@@ -283,6 +285,7 @@ class ResilientProviderExecutor:
                     completed = self.operation_ledger.finish_with_provider_receipt(
                         operation_id, output.receipt,
                         expected_result_sha256=result_digest,
+                        verifier_attestation=output.verifier_attestation,
                     )
                 except Exception as exc:
                     # A returned result without an accepted receipt may already
