@@ -1,0 +1,229 @@
+# External Research and Muse Acceleration Map
+
+Date: 2026-12-17  
+Scope: evidence-based candidates for accelerating NORYX7 implementation, integration, verification, operation and resilience.  
+Status: research and experiment proposals only. No candidate below is considered implemented or approved for production until its acceptance tests pass.
+
+## 1. Muse Code as a parallel engineering instrument
+
+Official documentation:
+- https://dev.meta.ai/docs/muse-code
+- https://dev.meta.ai/docs/muse-code/extending
+- https://dev.meta.ai/docs/muse-code/workflows
+- https://dev.meta.ai/docs/cookbook/subagent-fanout
+- https://dev.meta.ai/docs/pricing-rate-limits
+
+Capabilities relevant to this repository:
+- Muse Code runs as a terminal/CI coding agent, can inspect and edit a repository, execute commands, and operate with an OS sandbox and approval gates.
+- Multi-agent workflows can split independent audits, implementation tasks and verification stages.
+- Write-capable child agents can be assigned isolated Git worktrees. Isolation must be explicitly requested; the runtime documents that it does not silently fall back to a shared checkout when isolation is rejected.
+- Background observers can track project memory, skill recall, declared goals and whether claimed work was actually run.
+- Project skills, lifecycle hooks and MCP servers can make recurring repository procedures reusable.
+- Headless `muse exec` supports CI/script execution. Its process exit code indicates whether the agent run ended, not whether the code is correct; repository tests and independent CI remain authoritative.
+- Workflow/agent capacity is configurable and subject to runtime rollout, host scheduling, usage and token cost. Parallel fan-out is not unlimited compute.
+
+Recommended NORYX7 operating pattern:
+1. One lead agent is the integration owner and does not delegate final acceptance.
+2. Start with read-only agents for architecture map, security review, tests/coverage, runtime integration and external research.
+3. Give every write-capable worker a separate worktree and a bounded file/workstream scope.
+4. Require each worker to return: exact changed files, design rationale, invariants preserved, tests added, exact commands run, raw results, remaining risks and commit SHA.
+5. A separate reviewer tries to falsify the result. The lead then cherry-picks/rebases only accepted changes onto the integration branch.
+6. Run the full repository CI on the exact resulting HEAD. A model's assertion or exit code is not verification.
+
+Do not give an agent credentials, production secrets, unrestricted network access or permission to merge/force-push. Do not expose the frozen architecture baseline to write agents. Keep `main` unchanged. In Muse Code subscriptions, Contributor mode may permit submitted code/context to be used for training; disable it in `/settings` before using private repository content. Meta documents Standard API mode as not used for model training. Never send secrets in prompts or repository files.
+
+## 2. New external technical findings and candidate mappings
+
+### 2.1 SCITT — signed statements plus independently verifiable transparency receipts
+
+Primary standard: IETF RFC 9943 (June 2026), https://www.ietf.org/rfc/rfc9943.html
+
+SCITT defines interoperable signed statements and transparency receipts backed by verifiable data structures. Its security properties include append-only history, non-equivocation and replayability. Receipts can be verified without being online to the transparency service. Multiple independent transparency services can register the same statement.
+
+Potential NORYX7 application:
+- W05/W12: publish a digest/statement for provider effect receipts, operation reconciliation and settlement evidence.
+- W01/W09/W10: publish key lifecycle, reviewer qualification and authority-policy changes.
+- W06: publish verifier identity, verifier policy/version and evidence digest.
+- Release/build pipeline: publish signed claims about source commit, build, test suite and artifact digest.
+
+Critical limitation: SCITT proves that an identified issuer signed a statement and that a transparency service registered it. It does NOT prove that the issuer's statement is true, that an external effect actually happened, or that funds settled. Keep provider signature, independent status query, settlement evidence and ledger transaction as separate evidence classes. Avoid a single mandatory transparency server; support multiple trust domains/services and local evidence verification.
+
+### 2.2 SPIFFE/SPIRE — workload identity and short-lived credentials
+
+Primary documentation:
+- https://spiffe.io/docs/latest/spire-about/spire-concepts/
+- https://spiffe.io/docs/latest/deploying/svids/
+
+SPIRE performs node and workload attestation and issues SPIFFE Verifiable Identity Documents (SVIDs). Workloads can use short-lived X.509-SVIDs for mutual TLS and message provenance; the Workload API can obtain identities, keys and trust bundles. SPIRE workload attestation can inspect OS/kernel process metadata and compare it with registered selectors.
+
+Potential NORYX7 application:
+- W01/W09: prototype an adapter from node/workload attestation to NORYX7's existing identity/key lifecycle, rather than inventing another credential format.
+- Distinguish device identity, process/workload identity, agent identity and user principal.
+- Use short-lived credentials and explicit trust-bundle rotation for node-to-node service channels.
+
+Limitations: SPIRE is not automatically suitable for every Android, embedded, LoRa or fully disconnected node. Its server/agent and trust bootstrap must be evaluated per platform. Offline revocation cannot be instantaneous; define bounded credential lifetimes, monotonic epochs and revalidation rules. Do not replace NORYX7 authorization or ActionGate with possession of an SVID.
+
+### 2.3 WASI Component Model — capability-secured extension boundary
+
+Primary sources:
+- https://github.com/WebAssembly/WASI/blob/main/docs/DesignPrinciples.md
+- https://github.com/WebAssembly/component-model
+- https://github.com/WebAssembly/WASI/blob/main/docs/ComponentModelFeatures.md
+
+WASI's design uses capability-based access: resource handles are unforgeable, explicitly passed and avoid ambient authority. The Component Model defines typed component interfaces (WIT), linking and resource handles. WASI 0.3 adds async functions, futures and streams; 0.3.3 adopted cooperative-threading built-ins on 2026-12-03.
+
+Potential NORYX7 application:
+- W02/W08: evaluate a WASM/WASI component sandbox for third-party skills, agent tools and provider adapters.
+- Compile the authorized capability set into explicit host-provided handles. A component receives only the files, network endpoints, clock, storage and compute budgets explicitly granted to it.
+- Run the same component contract across desktop/server/edge runtimes where compatible.
+
+Limitations: WASM sandboxing does not itself solve host-kernel compromise, malicious host capabilities, side channels, resource exhaustion or correctness. Keep ActionGate, Recovery, identity and provider ledger outside the untrusted component. Test runtime support and Android/embedded footprint before adoption; do not rewrite the core to WASI prematurely.
+
+### 2.4 Delay-Tolerant Networking — store/carry/forward during partitions
+
+Primary standards:
+- RFC 9171 BPv7: https://www.ietf.org/rfc/rfc9171.html
+- RFC 9172 BPSec: https://www.rfc-editor.org/rfc/rfc9172.html
+- Active IETF draft (10 December 2026): https://datatracker.ietf.org/doc/draft-ietf-dtn-bpsec-cose/22/
+
+BPv7 is designed for stressed networks with intermittent connectivity, long/variable delay and high bit-error rates. It provides a store-carry-forward overlay, bundle expiry, fragmentation/reassembly and transport-independent forwarding. BPSec provides block integrity and confidentiality. The December 2026 BPSec-COSE draft proposes COSE contexts for BPSec interoperability; it is an Internet-Draft, not a final RFC.
+
+Potential NORYX7 application:
+- Device Fabric / resilience: queue signed, encrypted bundles while disconnected and forward them opportunistically when a permitted link appears.
+- LoRa or narrow links should carry compact control messages, receipts, hashes and content references; move large payloads over higher-capacity links.
+- Define per-bundle expiry, priority, hop/replication budget, custody/acknowledgment semantics and duplicate suppression.
+- Preserve authorization and revocation semantics when a node reconnects.
+
+Limitations: DTN is not a radio, mesh-routing algorithm or guarantee of delivery. BP/BPSec framing may be too heavy for tiny LoRa payloads without a compact convergence layer. Do not let store-and-forward bypass egress policy, node trust, operation idempotency or Recovery fencing.
+
+### 2.5 libp2p — peer discovery, relay and NAT traversal
+
+Primary documentation:
+- https://libp2p.io/docs/hole-punching/
+- https://libp2p.io/docs/circuit-relay/
+
+libp2p documents AutoNAT, AutoRelay, Circuit Relay v2 and DCUtR hole punching. A relay can help two nodes establish a direct connection; resource limits can bound relay reservations, connections, bytes and time.
+
+Potential NORYX7 application:
+- Device Fabric connectivity experiments across NATs and heterogeneous networks.
+- Prefer direct peer connections when possible; use quota-limited relays when necessary.
+- Keep discovery, reachability, authentication and authorization separate.
+- Use the existing W08 connected-socket peer evidence as a mandatory enforcement boundary before application bytes are sent.
+
+Limitations: hole punching and relay discovery need some reachable peers and do not create connectivity from nothing. Relays add trust, privacy, bandwidth and availability risks. This is not a replacement for DTN in fully disconnected environments.
+
+### 2.6 Merkle-CRDTs — eventual convergence over unreliable messaging
+
+Research: https://arxiv.org/abs/2004.00107  
+Implementation example: https://github.com/ipfs/go-ds-crdt
+
+Merkle-CRDTs combine content-addressed Merkle DAGs with CRDT state. Causal history can be encoded in immutable DAG links; hashes support integrity checks and deduplication. The cited work discusses large replica populations and weak messaging guarantees.
+
+Potential NORYX7 application:
+- W03/W11/Device Fabric: replicate low-risk metadata, indexes, membership observations and non-authoritative caches across intermittently connected nodes.
+- Use content-addressed immutable updates, causal ancestry and anti-entropy synchronization.
+- Keep sensitive payloads encrypted and replicate references/metadata separately from bulk data.
+
+Limitations: convergence is not consensus, authorization, deletion enforcement, confidentiality or financial finality. CRDT merge semantics must be defined per data type. Never use an eventually consistent CRDT to decide whether a non-idempotent external effect is authorized or whether a provider operation settled.
+
+### 2.7 OpenTelemetry GenAI conventions — observable agent execution
+
+Primary source: https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/execute-tool.md
+
+The GenAI semantic conventions define spans for tool execution, agent-as-tool transfers, skill loading and command execution. The conventions are still marked Development.
+
+Potential NORYX7 application:
+- W02/W04/W05/W06: trace one task across intent, plan, worker selection, ActionGate decision, tool/provider call, Recovery epoch, verification, state commit and memory publication.
+- Use trace IDs and operation IDs to correlate components without using them as authorization credentials.
+- Capture latency, retries, indeterminate outcomes, policy denials, queue delay, token/compute cost and verification failures.
+- Build a bottleneck dashboard from measured spans instead of guessing where execution is slow.
+
+Limitations: traces are observability evidence, not cryptographic proof. Avoid recording prompts, secrets, raw payloads or personal data by default. Redact and sample safely; protect telemetry against tampering.
+
+### 2.8 Durable Execution — crash recovery from event history
+
+Primary documentation: https://docs.temporal.io/durable-execution
+
+Durable Execution records workflow progress and activity results in an event history, allowing a different worker to replay state after a crash. It distinguishes transient failures, permanent failures and valid negative outcomes. This is a useful reference model for NORYX7's recovery and reconciliation semantics.
+
+Potential NORYX7 application:
+- W03/W04/W05/W12: model operations as durable state machines with explicit checkpoints, deadlines, retry classes, idempotency keys, cancellation and reconciliation.
+- Keep side effects in activities/adapters that require operation IDs and independently verifiable outcomes.
+- Build crash-point tests around every boundary: before dispatch, after dispatch/before response, after response/before ledger commit, after ledger commit/before memory publication.
+
+Limitation: do not automatically introduce a centralized Temporal service as NORYX7's system of record. First reproduce the event-history and deterministic replay properties within the existing local/federated architecture; evaluate external workflow engines only as optional deployments.
+
+## 3. Cross-cutting candidate: Operation Evidence Capsule (OEC)
+
+This is a proposed synthesis, not an implemented subsystem. It may close several current integration gaps without adding another authorization path.
+
+Define one canonical, versioned, content-addressed evidence object for each logical operation. It should link (not collapse) the following typed records:
+1. authenticated user principal and session proof reference;
+2. task and action digests, plan step and execution identity;
+3. selected agent identity, exact skill version and qualification revision;
+4. capability ID/version, effect class and Recovery epoch;
+5. stable provider operation ID and canonical request digest;
+6. dispatch attempt records and provider-signed receipt envelope, when available;
+7. independent verifier statement and evidence digest;
+8. durable StateJournal commit reference and post-commit memory publication status;
+9. optional SCITT transparency receipt for the signed statement.
+
+Use canonical CBOR plus COSE only if the existing contracts and test vectors justify it. Each record must identify its issuer, key/version, time validity, schema version and exact subject digest. Preserve the difference between:
+- authorization (may this operation be attempted?);
+- execution evidence (what was dispatched?);
+- provider assertion (what does the provider claim happened?);
+- independent verification (what was checked?);
+- commit/finality (what was durably recorded?);
+- transparency (can an auditor detect later alteration/equivocation?).
+
+Acceptance tests:
+- field substitution, wrong issuer, wrong key version, stale Recovery epoch, wrong operation ID, request-digest mismatch and replay all fail closed;
+- duplicate delivery is idempotent and conflicting delivery is rejected;
+- crash injection at every lifecycle boundary recovers without blind replay;
+- a valid signature never upgrades an unverified assertion into truth;
+- local verification works without contacting a transparency service;
+- privacy tests confirm no plaintext payload, credential or personal data leaks into public transparency metadata.
+
+## 4. Prioritized experiments
+
+| Priority | Workstream | Experiment | Exit evidence |
+|---|---|---|---|
+| P0 | Muse engineering throughput | Parallel read-only audit of W01-W12; separate isolated worktree per bounded code task | Reproducible findings, no shared-tree collisions, exact test output |
+| P0 | W05/W12 | Integrate signed provider receipt into ledger transaction | Raw signed envelope retained; atomic acceptance; replay and crash tests |
+| P0 | W02/W04 | End-to-end canonical HYPERSYNTH worker path with Recovery fencing | Concurrent independent compute tests plus transition/drain/cancel tests; no bypass of ActionGate/ToolExecutor |
+| P1 | W01/W09 | SPIFFE/SPIRE adapter prototype for Linux nodes | Short-lived workload identity, mTLS, revocation/epoch tests; platform scope documented |
+| P1 | W02/W08 | WASI capability sandbox proof of concept for one non-critical skill | Denied ambient filesystem/network access; CPU/memory/fuel limits; host capability tests |
+| P1 | Device Fabric | BPv7/BPSec store-and-forward prototype with compact LoRa control profile | Partition/reconnect, expiry, duplication, fragmentation, signature and confidentiality tests |
+| P1 | W03/W11 | Merkle-CRDT metadata replication prototype | Convergence under drop/reorder/duplication; conflict semantics; no authority decisions based on convergence |
+| P1 | W02/W04/W06 | OpenTelemetry trace across one canonical operation | End-to-end trace completeness, redaction, measurable latency and retry breakdown |
+| P2 | W01/W06/W10/W12 | SCITT transparency prototype for one signed release/effect statement | Offline receipt verification, append-only/non-equivocation audit, issuer accuracy limitations documented |
+
+## 5. Muse Code workflow prompt for NORYX7
+
+Use this in Muse Code after opening a clean clone of the integration branch. Start read-only; do not let the first workflow modify code.
+
+"Use a multi-agent workflow. Treat the current checked-out branch and its exact HEAD as the only source of truth. Do not merge, force-push, modify main, modify architecture-freeze-2026-09-06, or touch deployment secrets.
+
+Phase A — parallel read-only audits:
+- Agent 1: W01 identity, authenticated principal, key lifecycle and qualification.
+- Agent 2: W02/W04 HYPERSYNTH, canonical worker adapter, Recovery, sequencing and concurrency.
+- Agent 3: W03 state journal, encrypted memory, crash recovery and commit ordering.
+- Agent 4: W05/W12 provider execution, operation ledger, signed receipts and reconciliation.
+- Agent 5: W06/W07 verifier, attestations, FINCH calibration and holdout provenance.
+- Agent 6: W08/W11 egress, transport, federation, membership and partition behavior.
+- Agent 7: Android/browser and cross-platform integration.
+- Agent 8: independent adversarial reviewer; attempt to falsify all findings and inspect whether tests are actually collected.
+
+Every finding must cite exact file, symbol and line; distinguish code present, runtime-wired, tested, CI-verified and production-external. Do not infer behavior from comments or docs. Identify duplicate implementations, bypass paths, missing authorities, race windows and untested crash boundaries.
+
+Phase B — synthesis:
+Create one dependency graph and rank the smallest changes that close the largest verified end-to-end gaps. Separate sequential prerequisites from genuinely independent work. Do not recommend parallel execution where a shared lock or side-effect ambiguity makes it unsafe.
+
+Phase C — implementation:
+Only after the audit, propose bounded changes. For each accepted change, use an isolated Git worktree, add adversarial tests first, implement one workstream, run targeted tests, then full tests. The lead agent reviews and integrates. No agent may merge or push to main. Stop if a change requires an untrusted external authority, secret, production system or a contract decision not already settled.
+
+Final output: exact HEAD, files changed, tests run and raw results, CI links, remaining risks, and a list of claims that could not be verified. Never report success based only on model reasoning or process exit code."
+
+## 6. Decision rule
+
+Adopt only experiments that improve a measurable property (correctness, recovery, latency, throughput, resource use, privacy, security or interoperability) without weakening the canonical intent → authorization → execution → independent evidence → durable commit → memory publication sequence. Keep speculative research outside the trusted runtime until independently verified.
