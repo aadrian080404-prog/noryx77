@@ -36,6 +36,7 @@ class NodeVote:
     proposal_digest: str
     approved: bool
     signature: bytes
+    membership_digest: str = ""
 
     def __post_init__(self) -> None:
         _identity(self.node_id, "node_id")
@@ -47,11 +48,16 @@ class NodeVote:
             raise ValueError("invalid_vote_decision")
         if type(self.signature) is not bytes or not 1 <= len(self.signature) <= MAX_SIGNATURE_BYTES:
             raise ValueError("invalid_vote_signature")
+        if self.membership_digest and (
+            type(self.membership_digest) is not str or not _DIGEST.fullmatch(self.membership_digest)
+        ):
+            raise ValueError("invalid_vote_membership_digest")
 
 
 @dataclass(frozen=True)
 class QuorumResult:
     proposal_digest: str
+    membership_digest: str
     epoch: int
     status: str
     approved: bool | None
@@ -69,6 +75,7 @@ class FederationQuorum:
         *,
         epoch: int,
         verify_signature: Callable[[NodeVote], bool],
+        require_membership_binding: bool = True,
     ) -> None:
         if type(members) not in (tuple, list) or not 3 <= len(members) <= MAX_MEMBERS:
             raise ValueError("federation_requires_three_or_more_members")
@@ -79,10 +86,13 @@ class FederationQuorum:
             raise ValueError("invalid_membership_epoch")
         if not callable(verify_signature):
             raise TypeError("vote_signature_verifier_required")
+        if type(require_membership_binding) is not bool:
+            raise ValueError("invalid_membership_binding_policy")
         self._members = frozenset(normalized)
         self.epoch = epoch
         self.quorum_size = len(normalized) // 2 + 1
         self._verify_signature = verify_signature
+        self.require_membership_binding = require_membership_binding
 
     @property
     def members(self) -> tuple[str, ...]:
@@ -127,6 +137,8 @@ class FederationQuorum:
                 raise PermissionError("vote_epoch_mismatch")
             if vote.proposal_digest != proposal_digest:
                 raise PermissionError("vote_proposal_mismatch")
+            if self.require_membership_binding and vote.membership_digest != self.membership_digest:
+                raise PermissionError("vote_membership_mismatch")
             try:
                 valid = self._verify_signature(vote)
             except Exception:
@@ -145,6 +157,7 @@ class FederationQuorum:
             status, approved = "no_quorum", None
         return QuorumResult(
             proposal_digest=proposal_digest,
+            membership_digest=self.membership_digest,
             epoch=self.epoch,
             status=status,
             approved=approved,
