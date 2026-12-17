@@ -171,10 +171,6 @@ class RecoveryConcurrencyTests(unittest.TestCase):
             errors.append(exc)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class RecoveryConfigurationBoundaryTests(unittest.TestCase):
     def test_concurrency_bound_rejects_bool_float_and_integer_subclass(self):
         class ExtendedInt(int):
@@ -341,3 +337,7 @@ class RecoveryTransactionOwnershipTests(unittest.TestCase):
                 self.assertEqual(reopened.snapshot(), (RecoveryState.NORMAL, 0))
             finally:
                 reopened.close()
+
+
+if __name__ == "__main__":
+    unittest.main()
