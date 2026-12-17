@@ -18,7 +18,7 @@ from core.verifier_attestation import (
 )
 
 
-NOW = 1_800_000_000
+from core.provider_resilience import ProviderOutcomeIndeterminate\n\nNOW = 1_800_000_000
 PROVIDER = "payments-east"
 VERIFIER = "independent-audit-west"
 OPERATION = "operation-991"
