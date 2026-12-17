@@ -7,6 +7,7 @@ from .runtime import NORYXRuntime
 from .skill_qualification import SkillQualificationRegistry
 from .secure_memory import EncryptedMemoryStore
 from .verifier_attestation import VerifierTrustStore
+from .provider_operation_ledger import ProviderOperationLedger
 
 
 class OperationalNORYXRuntime(NORYXRuntime):
@@ -106,6 +107,14 @@ class OperationalNORYXRuntime(NORYXRuntime):
         memory_persistent = memory_encrypted and self.memory.persistent
         provider_executor = self.hypersynth.tool_executor.provider_executor
         ledger = getattr(provider_executor, "operation_ledger", None)
+        canonical_ledger = type(ledger) is ProviderOperationLedger
+        provider_receipts_required = (
+            canonical_ledger and ledger.requires_provider_receipts is True
+        )
+        independent_provider_verifier_required = (
+            canonical_ledger
+            and ledger.requires_independent_verifier_attestations is True
+        )
         independent_verifier = self.hypersynth.kernel.universal_intelligence.independent_verifier
         return {
             "worker_envelope_required": self.hypersynth.require_worker_envelope is True,
@@ -117,6 +126,15 @@ class OperationalNORYXRuntime(NORYXRuntime):
             "memory_encrypted": memory_encrypted,
             "provider_executor_configured": provider_executor is not None,
             "provider_operation_ledger_configured": ledger is not None,
+            "provider_receipts_required": provider_receipts_required,
+            "independent_provider_verifier_attestations_required": independent_provider_verifier_required,
+            "strict_provider_evidence_configured": (
+                provider_receipts_required and independent_provider_verifier_required
+            ),
+            "state_journal_key_lifecycle_configured": (
+                journal is not None and journal.key_lifecycle_configured is True
+            ),
+            "memory_key_lifecycle_configured": False,
             "independent_verifier_configured": callable(independent_verifier),
             "signed_independent_verifier_configured": (
                 callable(self.hypersynth.kernel.universal_intelligence.independent_attestation_provider)
