@@ -6,6 +6,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from core.provider_router import Provider
+from core.recovery import RecoveryController
 from core.provider_operation_ledger import ProviderOperationLedger
 from core.provider_receipt import (
     ProviderEffectReceipt,
@@ -376,3 +377,50 @@ def test_strict_provider_executor_fences_unreceipted_success_as_indeterminate(tm
     assert ledger.get("strict-missing-receipt-op").status == "indeterminate"
     assert secondary_calls == []
     ledger.close()
+
+
+def test_provider_dispatch_is_denied_when_recovery_is_already_active():
+    recovery = RecoveryController()
+    recovery.incident()
+    calls = []
+    executor = ResilientProviderExecutor(recovery_controller=recovery)
+    executor.register(Provider("primary", frozenset({"chat"}), lambda payload: calls.append(payload)))
+    with pytest.raises(PermissionError, match="recovery_state_denies_execution"):
+        executor.execute(
+            "chat", {"message": "blocked"}, principal_id="principal",
+            logical_target="provider:chat", authorize=lambda *_: True,
+            operation_id="recovery-blocked-op",
+        )
+    assert calls == []
+    recovery.close()
+
+
+def test_recovery_transition_during_provider_call_marks_effect_indeterminate(tmp_path):
+    recovery = RecoveryController()
+    ledger = ProviderOperationLedger(str(tmp_path / "recovery-provider-fence.sqlite"))
+
+    def provider_handler(_payload):
+        recovery.incident()
+        return {"result": "provider may have applied"}
+
+    executor = ResilientProviderExecutor(
+        operation_ledger=ledger, recovery_controller=recovery,
+    )
+    executor.register(Provider("primary", frozenset({"payment"}), provider_handler))
+    executor.register(Provider(
+        "secondary", frozenset({"payment"}),
+        lambda _payload: pytest.fail("recovery_transition_must_block_failover"),
+    ))
+
+    with pytest.raises(ProviderOutcomeIndeterminate) as raised:
+        executor.execute(
+            "payment", {"amount": 25}, principal_id="principal",
+            logical_target="merchant:25", authorize=lambda *_: True,
+            operation_id="recovery-provider-race",
+        )
+
+    assert raised.value.effect_status == "unknown"
+    assert ledger.get("recovery-provider-race").status == "indeterminate"
+    assert ledger.get("recovery-provider-race").attempt_count == 1
+    ledger.close()
+    recovery.close()
