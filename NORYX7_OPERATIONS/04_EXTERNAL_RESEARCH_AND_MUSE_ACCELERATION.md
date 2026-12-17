@@ -249,3 +249,89 @@ This section supersedes any experiment row above that is already present in the 
 4. **W06/W07/W10:** establish independent semantic-verifier governance and trusted FINCH holdout provenance; signatures and structural checks alone do not prove correctness or calibration.
 
 The latest exact-head CI evidence must always be read from GitHub Actions for the current PR head. A successful test workflow does not imply Foundation/Android or all other workflows have passed.
+
+
+## 8. Verified repository state refresh — 2026-12-17
+
+PR #213 exact head at this refresh: `12d29a505dade0230de18e4c75f5dab09d94fad8`. PR remains open, draft and unmerged. The integration branch remains separate from main and the frozen architecture baseline.
+
+Exact-head GitHub Actions results:
+- NORYX7 Tests: 1,705 passed; 34 subtests passed.
+- NORYX7 Core Verification: 1,705 passed; 34 subtests passed.
+- Foundation Verification: succeeded, including NORYX Browser verification.
+- JARVIS Polyglot Verification: Python, Rust and Go jobs succeeded.
+- Source Secrecy: succeeded.
+- Runner Smoke: succeeded.
+All six workflows on this exact head concluded success. This is CI evidence, not production-readiness evidence.
+
+### 8.1 New protected-profile cross-boundary gap found by source inspection
+
+The protected HYPERSYNTH worker-envelope path checks that a non-pure capability has a provider executor and a durable operation ledger. However, that check currently establishes only ledger presence. It does not require the ledger's strict `requires_provider_receipts` and `requires_independent_verifier_attestations` policies to be true.
+
+The ledger itself supports both policies and verifies signed provider receipts plus a distinct verifier attestation when configured. Therefore a protected worker-envelope deployment can currently satisfy the visible ledger-presence gate while using a ledger that does not enforce those stronger evidence policies.
+
+This is a concrete W02/W05/W06/W12 integration gap:
+- W02 envelope binds effect class and stable operation ID.
+- W05 ledger persists effect state and can validate provider receipts.
+- W06/W12 can bind an independent verifier attestation.
+- But the protected dispatch gate currently checks only that a ledger object exists, not that the required evidence policy is enabled.
+
+Proposed correction (not yet implemented):
+1. For non-pure protected capabilities, require exact `ProviderOperationLedger` configuration with provider receipts enabled.
+2. Require independent verifier attestations enabled and the verifier trust store/task digest binding configured.
+3. Expose separate security-posture facts for ledger present, provider receipt enforcement enabled, independent provider-effect attestation enabled, and provider execution context configured.
+4. Add negative tests proving that a plain durable ledger is rejected by protected dispatch; provider-receipt-only mode is rejected when independent attestation is mandatory; strict provider + distinct verifier configuration is accepted; stale/revoked trust is rejected.
+5. Keep pure/read-only operations outside the side-effect ledger; do not force provider receipts onto pure operations.
+
+This must be implemented carefully at the canonical boundary, not by inspecting arbitrary duck-typed fields on untrusted objects. If the protected profile is intended to allow some effect classes without external providers, define that policy explicitly rather than weakening the evidence gate.
+
+### 8.2 W03/W09 key custody boundary
+
+The current runtime enforces file-backed encrypted memory when `require_persistent_memory=True`, and protected worker profile also requires an encrypted durable StateJournal. But the runtime accepts a supplied `AuthenticatedCipher` plus key ID; it does not prove that the cipher's key material is durably held, externally governed, recoverable, revocable or hardware-backed.
+
+The `KeyLifecycle.resolve_active_key()` primitive already supports a bounded external key boundary and re-checks active key state after key retrieval. The next integration experiment should be a concrete adapter from the runtime cipher/key provider to this lifecycle, with:
+- active key version pinned into each envelope/AAD;
+- no key bytes persisted in SQLite;
+- rotation with explicit migration/re-encryption policy;
+- revoked/retired keys denied before and after retrieval;
+- restart tests with a real external test key boundary;
+- no claim of KMS/HSM attestation unless the external provider supplies independently verifiable evidence.
+
+Do not create a home-grown local master-key file and label it KMS. A file-backed key can improve restart continuity but is not a secure custody authority.
+
+### 8.3 New Muse Code constraints useful to NORYX7
+
+Current Meta documentation states:
+- a default agent tree supports eight agents at once including the root, subject to build/rollout;
+- child agents share the lead checkout unless worktree isolation is explicitly requested;
+- if isolation cannot be provided, Muse Code does not silently fall back to a shared checkout;
+- hooks can run at tool, permission, subagent, session and completion lifecycle events;
+- skills can be committed project-locally under `.agents/skills/<skill-id>/SKILL.md`;
+- workflows support parallel groups and dependent stages when the workflow engine is available.
+
+NORYX7 should therefore use a two-wave workflow: first parallel read-only audits; then one write agent per isolated worktree and bounded file ownership. A repository hook should block writes to protected paths and block commits unless targeted tests are recorded. The lead must independently inspect and integrate every diff. The number of agents is not the number of available CPU cores and does not guarantee faster execution.
+
+### 8.4 Updated standards interpretation
+
+- **SCITT RFC 9943** is an IETF Standards Track architecture for signed statement transparency. A receipt proves registration/inclusion of an issuer's signed statement in a transparency service's verifiable data structure; it does not prove the issuer's statement is accurate. Multiple transparency services can be used, avoiding dependence on one log.
+- **WASI 0.3.3** is scheduled/released on 2026-12-08 according to the WASI release train; cooperative-threading built-ins were adopted for the 0.3.3 feature set on 2026-12-03. Async functions, futures and streams arrived with WASI 0.3.0 in June 2026. Runtime and language-toolchain support still needs a compatibility matrix before NORYX7 adopts it.
+- **Muse Code** supports multi-agent orchestration, but actual availability depends on installed build and rollout. Isolated worktrees are per-child requests, not a blanket guarantee.
+
+## 9. Current cross-segment execution queue
+
+| Segment | Current verified state | Next concrete closure |
+|---|---|---|
+| W01 Identity | Persistent identity registry and revocation/rotation primitives | Governed trust distribution, workload identity adapter, offline revocation policy |
+| W02 Kernel / Worker | Canonical worker envelope and ActionGate path | Durable admission/fencing; strict effect evidence at protected dispatch |
+| W03 State / Memory | SQLite durability, encrypted memory, post-commit repair | External key custody and complete crash/replay tests across journal + memory |
+| W04 Recovery / Coordination | Durable SQLite Recovery fencing; local bounded concurrency primitive | Cross-process leases, cancellation/drain and expired-worker fencing |
+| W05 Provider Effects | Durable ledger, idempotency IDs, optional signed receipts | Make strict evidence policy effective at protected runtime boundary; status-query reconciliation |
+| W06 Verification | Digest-bound envelopes and signed verifier attestations | Independent semantic verifier with trusted datasets and explicit commit policy |
+| W07 FINCH | Calibrator and holdout-separation logic | Independently sourced real holdout data and drift monitoring |
+| W08 Egress | Application adapter peer-evidence contract and leases | Real socket/OS enforcement on each platform; DNS rebinding/redirect/radio tests |
+| W09 Key Lifecycle | Durable metadata and bounded external key retrieval primitive | Runtime cipher integration with external authority, rotation, revocation and recovery |
+| W10 Qualification | Durable qualification registry and signed reviewer support | Governed reviewer authority lifecycle and evidence publication |
+| W11 Federation | Durable vote journal and fixed-membership digest-bound quorum | Membership reconfiguration, Byzantine fault model and replicated transport |
+| W12 Evidence / Audit | Provider proof bundle and operation event history | Canonical operation evidence capsule and independent reconciliation/settlement evidence |
+
+No row should be considered closed by the presence of a class or a green CI badge alone. Each needs a demonstrated end-to-end path under crash, replay, revocation, partition and adversarial input tests.
