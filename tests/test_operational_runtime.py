@@ -424,13 +424,24 @@ def test_operational_runtime_wires_state_journal_key_lifecycle_into_real_journal
         ),
         state_journal_key_id="runtime-journal-key",
         state_journal_key_lifecycle=lifecycle,
+        memory_store_path=str(tmp_path / "runtime-key-lifecycle-memory.sqlite"),
+        memory_store_cipher=AuthenticatedCipher(
+            InMemoryKeyProvider({"runtime-journal-key": b"k" * 32})
+        ),
+        memory_store_key_id="runtime-journal-key",
+        memory_store_key_lifecycle=lifecycle,
+        require_persistent_memory=True,
     )
     try:
         import hashlib
         from core.state import NORYXState
 
         assert runtime.state_journal.key_lifecycle_configured is True
+        assert runtime.memory.key_lifecycle_configured is True
         assert runtime.security_posture()["state_journal_key_lifecycle_configured"] is True
+        assert runtime.security_posture()["memory_key_lifecycle_configured"] is True
+        from core.memory import MemoryItem
+        runtime.memory.put(MemoryItem("lifecycle-memory-active", {"safe": True}))
         state = NORYXState(
             input_digest=hashlib.sha256(b"runtime-key-lifecycle").hexdigest(),
             goal="verified lifecycle gate",
@@ -449,6 +460,10 @@ def test_operational_runtime_wires_state_journal_key_lifecycle_into_real_journal
                 verification_valid=True, verification_stage="runtime_result",
                 principal_id="lifecycle-principal", principal_key_fingerprint="a" * 64,
             )
+        with pytest.raises(PermissionError, match="key_not_active"):
+            runtime.memory.put(MemoryItem("lifecycle-memory-retired", {"safe": False}))
+        assert runtime.memory.get("lifecycle-memory-active") is not None
+        assert runtime.memory.get("lifecycle-memory-retired") is None
         assert runtime.state.get("lifecycle-active-commit") is not None
         assert runtime.state.get("lifecycle-retired-commit") is None
     finally:
