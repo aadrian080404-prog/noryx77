@@ -409,6 +409,32 @@ def test_operational_runtime_security_posture_reports_configured_controls_withou
     ledger.close()
 
 
+def test_operational_runtime_wires_state_journal_key_lifecycle_into_real_journal(tmp_path):
+    from core.crypto import AuthenticatedCipher, InMemoryKeyProvider
+    from core.key_lifecycle import KeyLifecycle
+
+    lifecycle = KeyLifecycle(sqlite_path=str(tmp_path / "runtime-key-lifecycle.sqlite"))
+    lifecycle.register("runtime-journal-key")
+    runtime = OperationalNORYXRuntime(
+        model_fabric=ModelFabric([FakeOperationalModel()], runtime_id="runtime-key-lifecycle-wiring"),
+        state_journal_path=str(tmp_path / "runtime-key-lifecycle-state.sqlite"),
+        state_journal_cipher=AuthenticatedCipher(
+            InMemoryKeyProvider({"runtime-journal-key": b"k" * 32})
+        ),
+        state_journal_key_id="runtime-journal-key",
+        state_journal_key_lifecycle=lifecycle,
+    )
+    try:
+        assert runtime.state_journal.key_lifecycle_configured is True
+        assert runtime.security_posture()["state_journal_key_lifecycle_configured"] is True
+        lifecycle.retire("runtime-journal-key")
+        with pytest.raises(PermissionError, match="key_not_active"):
+            runtime.state_journal._require_active_key()
+    finally:
+        runtime.close()
+        lifecycle.close()
+
+
 def test_operational_runtime_security_posture_does_not_infer_controls_from_imported_modules():
     runtime = OperationalNORYXRuntime(
         model_fabric=ModelFabric([FakeOperationalModel()], runtime_id="posture-minimal"),
