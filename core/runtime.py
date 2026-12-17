@@ -49,6 +49,7 @@ class NORYXRuntime:
         memory_store_path: str | None = None,
         memory_store_cipher: AuthenticatedCipher | None = None,
         memory_store_key_id: str | None = None,
+        memory_store_key_lifecycle: KeyLifecycle | None = None,
         require_persistent_memory: bool = False,
         model_fabric=None,
         user_understanding: UserUnderstandingEngine | None = None,
@@ -75,6 +76,8 @@ class NORYXRuntime:
         self.require_persistent_memory = require_persistent_memory
         if state_journal_key_lifecycle is not None and type(state_journal_key_lifecycle) is not KeyLifecycle:
             raise TypeError("invalid_state_journal_key_lifecycle")
+        if memory_store_key_lifecycle is not None and type(memory_store_key_lifecycle) is not KeyLifecycle:
+            raise TypeError("invalid_memory_key_lifecycle")
         if type(state_journal_require_encryption) is not bool:
             raise ValueError("invalid_state_journal_encryption_policy")
         if qualification_registry is not None and not isinstance(qualification_registry, SkillQualificationRegistry):
@@ -110,6 +113,8 @@ class NORYXRuntime:
         self.recovery = RecoveryController()
         self.security = SecurityBoundary(self.policy, self.verifier, recovery=self.recovery)
         self.action_gate = ActionGate(self.policy, self.security, self.limits)
+        if memory_store_path is None and memory_store_key_lifecycle is not None:
+            raise ValueError("memory_store_path_required_for_key_lifecycle")
         if memory_store_path is None and (memory_store_cipher is not None or memory_store_key_id is not None):
             raise ValueError("memory_store_path_required_for_encryption")
         if memory_store_path is not None:
@@ -124,6 +129,7 @@ class NORYXRuntime:
                 sqlite_path=memory_store_path,
                 key_id=memory_store_key_id,
                 require_persistent=require_persistent_memory,
+                key_lifecycle=memory_store_key_lifecycle,
             )
         else:
             self.memory = MemoryStore(max_items=self.limits.max_memory_items)
