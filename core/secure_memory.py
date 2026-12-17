@@ -14,6 +14,7 @@ from typing import Any
 from .crypto import AuthenticatedCipher, EncryptedEnvelope
 from .memory import MemoryItem
 from .secure_storage import EncryptedRecordStore, StoredCiphertext
+from .key_lifecycle import KeyLifecycle
 
 
 SCHEMA_VERSION = 1
@@ -53,7 +54,12 @@ class EncryptedMemoryStore:
         sqlite_path: str | None = None,
         key_id: str | None = None,
         require_persistent: bool = False,
+        key_lifecycle: KeyLifecycle | None = None,
     ):
+        if key_lifecycle is not None and type(key_lifecycle) is not KeyLifecycle:
+            raise TypeError("invalid_memory_key_lifecycle")
+        if key_lifecycle is not None and key_id is None:
+            raise ValueError("memory_key_lifecycle_requires_default_key_id")
         if key_id is not None and (type(key_id) is not str or not key_id.strip()):
             raise ValueError("invalid_default_memory_key_id")
         if type(require_persistent) is not bool:
@@ -61,12 +67,22 @@ class EncryptedMemoryStore:
         if require_persistent and (sqlite_path is None or key_id is None):
             raise ValueError("persistent_encrypted_memory_configuration_required")
         self._default_key_id = key_id
+        self._key_lifecycle = key_lifecycle
         self._store = EncryptedRecordStore(
             cipher,
             namespace=namespace,
             max_records=max_items,
             sqlite_path=sqlite_path,
         )
+
+    @property
+    def key_lifecycle_configured(self) -> bool:
+        """Whether writes are gated by the configured key lifecycle."""
+        return self._key_lifecycle is not None
+
+    def _require_active_key(self, key_id: str) -> None:
+        if self._key_lifecycle is not None:
+            self._key_lifecycle.require_active(key_id)
 
     @property
     def persistent(self) -> bool:
@@ -163,6 +179,7 @@ class EncryptedMemoryStore:
         selected_key_id = self._default_key_id if key_id is None else key_id
         if type(selected_key_id) is not str or not selected_key_id.strip():
             raise ValueError("memory_key_id_required")
+        self._require_active_key(selected_key_id)
         serialized = self._serialize(item)
         self._store.put(item.memory_id, serialized, key_id=selected_key_id)
 
@@ -176,6 +193,7 @@ class EncryptedMemoryStore:
             raise ValueError("memory_key_id_required")
         if type(items) not in (tuple, list) or not items:
             raise ValueError("memory_batch_required")
+        self._require_active_key(selected_key_id)
         records = []
         seen = set()
         for item in items:
@@ -197,6 +215,7 @@ class EncryptedMemoryStore:
             raise ValueError("memory_key_id_required")
         if type(items) not in (tuple, list) or not items:
             raise ValueError("memory_batch_required")
+        self._require_active_key(selected_key_id)
         records = []
         seen = set()
         for item in items:
