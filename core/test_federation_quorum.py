@@ -7,7 +7,7 @@ DIGEST = "a" * 64
 
 
 def vote(node, approved=True, *, epoch=7, digest=DIGEST, signature=b"valid"):
-    return NodeVote(node, epoch, digest, approved, signature)
+    return NodeVote(node, epoch, digest, approved, signature, quorum().membership_digest)
 
 
 def quorum():
@@ -193,3 +193,32 @@ def test_federation_rejects_invalid_or_oversized_utf8_node_identity(node_id):
             epoch=7,
             verify_signature=lambda item: True,
         )
+
+
+def test_vote_is_bound_to_exact_membership_not_only_epoch_and_proposal():
+    original = quorum()
+    changed = FederationQuorum(
+        ("node-a", "node-b", "node-d"),
+        epoch=7,
+        verify_signature=lambda item: item.signature == b"valid",
+    )
+    signed_for_original = vote("node-a")
+    with pytest.raises(PermissionError, match="vote_membership_mismatch"):
+        changed.evaluate(
+            (signed_for_original,),
+            proposal_digest=DIGEST,
+            epoch=7,
+        )
+
+
+def test_membership_binding_can_only_be_disabled_explicitly_for_legacy_votes():
+    legacy = FederationQuorum(
+        ("node-a", "node-b", "node-c"),
+        epoch=7,
+        verify_signature=lambda item: item.signature == b"valid",
+        require_membership_binding=False,
+    )
+    unbound = NodeVote("node-a", 7, DIGEST, True, b"valid")
+    result = legacy.evaluate((unbound,), proposal_digest=DIGEST, epoch=7)
+    assert result.status == "no_quorum"
+    assert result.membership_digest == legacy.membership_digest
