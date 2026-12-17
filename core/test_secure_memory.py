@@ -199,6 +199,23 @@ class EncryptedMemoryStoreTests(unittest.TestCase):
             self.store.put(MemoryItem("m3", 3), key_id="memory-key")
 
 
+    def test_memory_store_rejects_noncanonical_key_lifecycle(self):
+        class LifecycleSubclass(KeyLifecycle):
+            pass
+
+        with self.assertRaisesRegex(TypeError, "invalid_memory_key_lifecycle"):
+            EncryptedMemoryStore(
+                AuthenticatedCipher(InMemoryKeyProvider({"memory-key": b"m" * 32})),
+                key_id="memory-key",
+                key_lifecycle=object.__new__(LifecycleSubclass),
+            )
+
+        with self.assertRaisesRegex(ValueError, "memory_key_lifecycle_requires_default_key_id"):
+            EncryptedMemoryStore(
+                AuthenticatedCipher(InMemoryKeyProvider({"memory-key": b"m" * 32})),
+                key_lifecycle=KeyLifecycle(),
+            )
+
     def test_key_lifecycle_blocks_all_memory_write_shapes_after_retirement(self):
         lifecycle = KeyLifecycle()
         lifecycle.register("managed-memory-key")
