@@ -18,7 +18,9 @@ from core.verifier_attestation import (
 )
 
 
-from core.provider_resilience import ProviderOutcomeIndeterminate\n\nNOW = 1_800_000_000
+from core.provider_resilience import ProviderOutcomeIndeterminate\n\nfrom core.provider_resilience import ProviderOutcomeIndeterminate
+
+NOW = 1_800_000_000
 PROVIDER = "payments-east"
 VERIFIER = "independent-audit-west"
 OPERATION = "operation-991"
@@ -239,7 +241,7 @@ def _strict_executor(tmp_path, *, invalid_verifier=False):
         unsigned_receipt = ProviderEffectReceipt(
             PROVIDER, "provider-key", 4, operation_id, request_digest,
             result_digest, execution_id, recovery_epoch, "applied",
-            NOW - 1, NOW + 60, b"\\x00" * 64,
+            NOW - 1, NOW + 60, b"\x00" * 64,
         )
         receipt = replace(
             unsigned_receipt,
@@ -248,11 +250,11 @@ def _strict_executor(tmp_path, *, invalid_verifier=False):
         unsigned_attestation = VerifierAttestation(
             VERIFIER, "verifier-key", 5, task_digest,
             provider_effect_assessment_digest(receipt), execution_id,
-            recovery_epoch, NOW - 1, NOW + 60, True, b"\\x00" * 64,
+            recovery_epoch, NOW - 1, NOW + 60, True, b"\x00" * 64,
         )
         signature = verifier_private.sign(unsigned_attestation.statement())
         if invalid_verifier:
-            signature = b"\\x01" * 64
+            signature = b"\x01" * 64
         attestation = replace(unsigned_attestation, signature=signature)
         return ProviderReceiptExecutionResult(output, receipt, attestation)
 
