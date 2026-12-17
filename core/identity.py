@@ -296,9 +296,14 @@ class IdentityRegistry:
                 raise PermissionError("identity_rotation_attestation_invalid")
             self.rotate(identity, authorize_rotation=lambda _identity: True)
 
-        authority_registry.with_trusted_identity(
-            attestation.identity.agent_id, verify_and_commit,
-        )
+        try:
+            authority_registry.with_trusted_identity(
+                attestation.identity.agent_id, verify_and_commit,
+            )
+        except PermissionError as exc:
+            if str(exc) == "agent_identity_not_trusted":
+                raise PermissionError("identity_rotation_attestation_invalid") from None
+            raise
 
     def revoke(self, agent_id: str) -> None:
         if type(agent_id) is not str or not agent_id.strip():
