@@ -15,6 +15,7 @@ from typing import Callable
 import re
 
 from .sqlite_utils import enable_wal
+from .identity import AgentAttestation, AgentIdentity, AgentIdentityAuthority, IdentityRegistry
 
 _VALID_STATES = frozenset({
     "proposed", "sandboxed", "tested", "approved", "monitored",
@@ -42,6 +43,7 @@ class SkillQualificationRegistry:
         self,
         *,
         authorize_approver: Callable[[str, str, str, str], bool] | None = None,
+        identity_registry: IdentityRegistry | None = None,
         sqlite_path: str | None = None,
     ) -> None:
         if sqlite_path is not None:
@@ -53,7 +55,11 @@ class SkillQualificationRegistry:
                 raise ValueError("durable_skill_qualification_path_invalid_unicode") from None
             if path_length > 4096:
                 raise ValueError("durable_skill_qualification_path_invalid")
+        if identity_registry is not None and type(identity_registry) is not IdentityRegistry:
+            raise TypeError("invalid_skill_reviewer_identity_registry")
         self._authorize_approver = authorize_approver
+        self._identity_registry = identity_registry
+        self._reviewer_attestations: dict[tuple[str, str, str, int], AgentAttestation] = {}
         self._records: dict[tuple[str, str, str], SkillQualification] = {}
         self._lock = RLock()
         self._closed = False
@@ -74,6 +80,13 @@ class SkillQualificationRegistry:
                 "skill_name TEXT NOT NULL, version TEXT NOT NULL, revision INTEGER NOT NULL, "
                 "transition TEXT NOT NULL, status TEXT NOT NULL, evidence_digest TEXT NOT NULL, "
                 "actor_id TEXT NOT NULL, previous_digest TEXT NOT NULL, event_digest TEXT NOT NULL)"
+            )
+            self._db.execute(
+                "CREATE TABLE IF NOT EXISTS skill_reviewer_attestations ("
+                "agent_id TEXT NOT NULL, skill_name TEXT NOT NULL, version TEXT NOT NULL, "
+                "revision INTEGER NOT NULL, reviewer_id TEXT NOT NULL, public_key BLOB NOT NULL, "
+                "statement BLOB NOT NULL, signature BLOB NOT NULL, "
+                "PRIMARY KEY(agent_id, skill_name, version, revision))"
             )
             for row in self._db.execute(
                 "SELECT agent_id, skill_name, version, status, evidence_digest, actor_id, revision "
@@ -200,6 +213,7 @@ class SkillQualificationRegistry:
         }
         if latest != expected:
             raise RuntimeError("skill_qualification_audit_state_mismatch")
+        self._validate_reviewer_attestations()
         self._records = persisted
 
     @classmethod
@@ -243,6 +257,60 @@ class SkillQualificationRegistry:
     @staticmethod
     def _valid_digest(value: str) -> bool:
         return type(value) is str and bool(_HEX_DIGEST.fullmatch(value))
+
+    @staticmethod
+    def reviewer_statement(
+        agent_id: str, skill_name: str, version: str,
+        evidence_digest: str, revision: int,
+    ) -> bytes:
+        if (
+            not all(SkillQualificationRegistry._valid_text(value) for value in (agent_id, skill_name, version))
+            or not SkillQualificationRegistry._valid_digest(evidence_digest)
+            or type(revision) is not int or revision < 1
+        ):
+            raise ValueError("invalid_skill_reviewer_statement")
+        payload = {
+            "agent_id": agent_id, "skill_name": skill_name, "version": version,
+            "evidence_digest": evidence_digest, "revision": revision,
+        }
+        encoded = json.dumps(
+            payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+        ).encode("utf-8", errors="strict")
+        return b"noryx7/skill-review/v1\\x00" + encoded
+
+    def _validate_reviewer_attestations(self) -> None:
+        if self._db is None or self._identity_registry is None:
+            return
+        approvals = self._db.execute(
+            "SELECT agent_id, skill_name, version, revision, evidence_digest, actor_id "
+            "FROM skill_qualification_events WHERE status='approved'"
+        ).fetchall()
+        for row in approvals:
+            if type(row) is not tuple or len(row) != 6:
+                raise RuntimeError("skill_reviewer_attestation_malformed")
+            agent_id, skill_name, version, revision, digest, reviewer_id = row
+            stored = self._db.execute(
+                "SELECT public_key, statement, signature FROM skill_reviewer_attestations "
+                "WHERE agent_id=? AND skill_name=? AND version=? AND revision=?",
+                (agent_id, skill_name, version, revision),
+            ).fetchone()
+            if (
+                stored is None or type(stored) is not tuple or len(stored) != 3
+                or type(stored[0]) is not bytes or len(stored[0]) != 32
+                or type(stored[1]) is not bytes or type(stored[2]) is not bytes
+            ):
+                raise RuntimeError("skill_reviewer_attestation_missing")
+            attestation = AgentAttestation(
+                AgentIdentity(reviewer_id, bytes(stored[0])),
+                bytes(stored[1]), bytes(stored[2]),
+            )
+            if (
+                stored[1] != self.reviewer_statement(
+                    agent_id, skill_name, version, digest, revision,
+                )
+                or not AgentIdentityAuthority.verify(attestation, self._identity_registry)
+            ):
+                raise RuntimeError("skill_reviewer_attestation_invalid")
 
     def propose(self, agent_id: str, skill_name: str, version: str, *, proposer_id: str) -> SkillQualification:
         if not all(self._valid_text(v) for v in (agent_id, skill_name, version, proposer_id)):
@@ -291,6 +359,7 @@ class SkillQualificationRegistry:
         actor_id: str,
         evidence_digest: str,
         tests_passed: bool | None = None,
+        reviewer_attestation: AgentAttestation | None = None,
     ) -> SkillQualification:
         if not all(self._valid_text(v) for v in (agent_id, skill_name, version, actor_id)):
             raise ValueError("invalid_skill_qualification_identity")
@@ -328,16 +397,32 @@ class SkillQualificationRegistry:
             # Do not consult the approver for a stale or nonexistent transition.
             # Approval remains an additional gate, never a dispatch capability.
             if new_status == "approved":
-                if actor_id == agent_id or self._authorize_approver is None:
+                if actor_id == agent_id:
                     raise PermissionError("independent_approver_required")
-                try:
-                    authorized = self._authorize_approver(
-                        actor_id, agent_id, skill_name, evidence_digest
+                if self._identity_registry is not None:
+                    expected_statement = self.reviewer_statement(
+                        agent_id, skill_name, version, evidence_digest, current.revision + 1,
                     )
-                except Exception:
-                    authorized = False
-                if authorized is not True:
-                    raise PermissionError("skill_approval_not_authorized")
+                    if (
+                        type(reviewer_attestation) is not AgentAttestation
+                        or reviewer_attestation.identity.agent_id != actor_id
+                        or reviewer_attestation.statement != expected_statement
+                        or not AgentIdentityAuthority.verify(
+                            reviewer_attestation, self._identity_registry,
+                        )
+                    ):
+                        raise PermissionError("signed_skill_reviewer_attestation_required")
+                else:
+                    if self._authorize_approver is None:
+                        raise PermissionError("independent_approver_required")
+                    try:
+                        authorized = self._authorize_approver(
+                            actor_id, agent_id, skill_name, evidence_digest
+                        )
+                    except Exception:
+                        authorized = False
+                    if authorized is not True:
+                        raise PermissionError("skill_approval_not_authorized")
             updated = SkillQualification(
                 agent_id, skill_name, version, new_status,
                 evidence_digest, actor_id, current.revision + 1,
@@ -355,12 +440,23 @@ class SkillQualificationRegistry:
                     if cursor.rowcount != 1:
                         raise RuntimeError("skill_qualification_persistent_state_conflict")
                     self._append_audit_event(updated, "transition")
+                    if new_status == "approved" and self._identity_registry is not None:
+                        self._db.execute(
+                            "INSERT INTO skill_reviewer_attestations "
+                            "(agent_id, skill_name, version, revision, reviewer_id, public_key, statement, signature) "
+                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                            (agent_id, skill_name, version, updated.revision, actor_id,
+                             reviewer_attestation.identity.public_key,
+                             reviewer_attestation.statement, reviewer_attestation.signature),
+                        )
                     self._db.execute("COMMIT")
                 except BaseException:
                     if self._db.in_transaction:
                         self._db.execute("ROLLBACK")
                     raise
             self._records[key] = updated
+            if new_status == "approved" and self._identity_registry is not None:
+                self._reviewer_attestations[(agent_id, skill_name, version, updated.revision)] = reviewer_attestation
             return updated
 
     def get(self, agent_id: str, skill_name: str, version: str) -> SkillQualification | None:
