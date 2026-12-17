@@ -745,6 +745,14 @@ class ProviderOperationLedger:
             or any(ch not in "0123456789abcdef" for ch in receipt_digest)
         ):
             raise ValueError("reconciliation_receipt_digest_required")
+        # A caller-supplied digest plus an authorized human reconciler is not
+        # equivalent to the provider receipt and independent-verifier proof
+        # required by a protected runtime. Keep the operation indeterminate
+        # until a proof-aware reconciliation path is implemented.
+        if self._require_provider_receipts:
+            raise PermissionError(
+                "strict_provider_effect_reconciliation_requires_verified_proof"
+            )
         with self._lock:
             self._ensure_open()
             transactional_authority = self._authorize_reconciler_transaction
