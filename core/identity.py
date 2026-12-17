@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 import sqlite3
 import threading
 from typing import Callable, Final, TypeVar
@@ -246,6 +247,44 @@ class IdentityRegistry:
                     self._db.execute("ROLLBACK")
                 raise
             self._keys[identity.agent_id] = bytes(identity.public_key)
+
+    @staticmethod
+    def rotation_statement(identity: AgentIdentity) -> bytes:
+        """Canonical statement that an independent authority must sign."""
+        if type(identity) is not AgentIdentity or not identity.is_well_formed():
+            raise ValueError("invalid_agent_identity")
+        return (
+            b"noryx7/identity-rotation/v1\\x00"
+            + _identity_field(identity.agent_id)
+            + hashlib.sha256(identity.public_key).digest()
+        )
+
+    def rotate_with_attestation(
+        self,
+        identity: AgentIdentity,
+        *,
+        attestation: AgentAttestation,
+        authority_registry: "IdentityRegistry",
+    ) -> None:
+        """Rotate a revoked identifier only with a trusted authority signature.
+
+        The authority must be trusted in a separate registry. Its Ed25519
+        attestation is bound to the exact agent identifier and replacement
+        public-key digest. The target registry still enforces the revoked-ID
+        tombstone and serializes the final installation.
+        """
+        if type(identity) is not AgentIdentity or not identity.is_well_formed():
+            raise ValueError("invalid_agent_identity")
+        if type(authority_registry) is not IdentityRegistry:
+            raise TypeError("identity_rotation_authority_registry_required")
+        if (
+            type(attestation) is not AgentAttestation
+            or attestation.identity.agent_id == identity.agent_id
+            or attestation.statement != self.rotation_statement(identity)
+            or not AgentIdentityAuthority.verify(attestation, authority_registry)
+        ):
+            raise PermissionError("identity_rotation_attestation_invalid")
+        self.rotate(identity, authorize_rotation=lambda _identity: True)
 
     def revoke(self, agent_id: str) -> None:
         if type(agent_id) is not str or not agent_id.strip():
