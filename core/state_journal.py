@@ -12,6 +12,7 @@ from dataclasses import asdict
 import base64
 import hashlib
 import json
+from contextlib import nullcontext
 import sqlite3
 from threading import RLock
 from typing import Any
@@ -261,7 +262,11 @@ class StateJournal:
     def append(self, commit: StateCommit) -> None:
         if type(commit) is not StateCommit:
             raise TypeError("state_commit_required")
-        with self._lock:
+        key_guard = (
+            self._key_lifecycle.active_key_guard(self._key_id)
+            if self._key_lifecycle is not None else nullcontext()
+        )
+        with self._lock, key_guard:
             self._ensure_open()
             # Lock before reading constraints to prevent cross-process check/insert races.
             # When a caller already owns a transaction, append participates in
