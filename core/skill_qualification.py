@@ -276,7 +276,7 @@ class SkillQualificationRegistry:
         encoded = json.dumps(
             payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
         ).encode("utf-8", errors="strict")
-        return b"noryx7/skill-review/v1\\x00" + encoded
+        return b"noryx7/skill-review/v1\x00" + encoded
 
     def _validate_reviewer_attestations(self) -> None:
         if self._db is None or self._identity_registry is None:
@@ -285,6 +285,14 @@ class SkillQualificationRegistry:
             "SELECT agent_id, skill_name, version, revision, evidence_digest, actor_id "
             "FROM skill_qualification_events WHERE status='approved'"
         ).fetchall()
+        stored_count = self._db.execute(
+            "SELECT COUNT(*) FROM skill_reviewer_attestations"
+        ).fetchone()
+        if (
+            type(stored_count) is not tuple or len(stored_count) != 1
+            or type(stored_count[0]) is not int or stored_count[0] != len(approvals)
+        ):
+            raise RuntimeError("skill_reviewer_attestation_orphaned")
         for row in approvals:
             if type(row) is not tuple or len(row) != 6:
                 raise RuntimeError("skill_reviewer_attestation_malformed")
