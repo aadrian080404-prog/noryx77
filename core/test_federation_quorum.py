@@ -222,3 +222,9 @@ def test_membership_binding_can_only_be_disabled_explicitly_for_legacy_votes():
     result = legacy.evaluate((unbound,), proposal_digest=DIGEST, epoch=7)
     assert result.status == "no_quorum"
     assert result.membership_digest == legacy.membership_digest
+
+
+@pytest.mark.parametrize("membership_digest", [None, 0, False, 1.0])
+def test_vote_rejects_non_string_membership_digest(membership_digest):
+    with pytest.raises(ValueError, match="invalid_vote_membership_digest"):
+        NodeVote("node-a", 7, DIGEST, True, b"valid", membership_digest)
