@@ -190,7 +190,7 @@ def test_verifier_envelope_read_rechecks_append_only_receipt_event(tmp_path):
             "UPDATE provider_operation_events SET event_digest=? WHERE operation_id=?",
             ("0" * 64, OPERATION),
         )
-        with pytest.raises(RuntimeError, match="persisted_provider_receipt_event_mismatch"):
+        with pytest.raises(RuntimeError, match="provider_operation_event_chain_integrity_failure"):
             ledger.get_provider_independent_attestation_envelope(OPERATION)
     finally:
         ledger.close()
