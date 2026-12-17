@@ -117,6 +117,12 @@ class IdentityRegistry:
                 "CREATE TABLE IF NOT EXISTS trusted_agent_identities ("
                 "agent_id TEXT PRIMARY KEY, public_key BLOB NOT NULL)"
             )
+            # Revocation tombstones prevent an identifier from being silently
+            # rebound to a different key after its original trust anchor is removed.
+            self._db.execute(
+                "CREATE TABLE IF NOT EXISTS revoked_agent_identity_ids ("
+                "agent_id TEXT PRIMARY KEY, revoked_at INTEGER NOT NULL DEFAULT (unixepoch()))"
+            )
             for row in self._db.execute(
                 "SELECT agent_id, public_key FROM trusted_agent_identities"
             ):
@@ -149,6 +155,12 @@ class IdentityRegistry:
                 return
             self._db.execute("BEGIN IMMEDIATE")
             try:
+                tombstone = self._db.execute(
+                    "SELECT 1 FROM revoked_agent_identity_ids WHERE agent_id=?",
+                    (identity.agent_id,),
+                ).fetchone()
+                if tombstone is not None:
+                    raise PermissionError("agent_identity_id_permanently_revoked")
                 row = self._db.execute(
                     "SELECT public_key FROM trusted_agent_identities WHERE agent_id=?",
                     (identity.agent_id,),
@@ -181,6 +193,10 @@ class IdentityRegistry:
                 return
             self._db.execute("BEGIN IMMEDIATE")
             try:
+                self._db.execute(
+                    "INSERT OR IGNORE INTO revoked_agent_identity_ids(agent_id) VALUES (?)",
+                    (agent_id,),
+                )
                 self._db.execute(
                     "DELETE FROM trusted_agent_identities WHERE agent_id=?", (agent_id,),
                 )
