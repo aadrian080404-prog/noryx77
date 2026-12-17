@@ -266,6 +266,19 @@ class AgentIdentityTests(unittest.TestCase):
             second.close()
 
 
+    def test_in_memory_revoked_identifier_cannot_be_rebound(self):
+        original, _ = AgentIdentityAuthority.generate("memory-revoked-id")
+        replacement, _ = AgentIdentityAuthority.generate("memory-revoked-id")
+        registry = IdentityRegistry()
+        registry.register(original)
+        registry.revoke(original.agent_id)
+        with self.assertRaisesRegex(
+            PermissionError, "agent_identity_id_permanently_revoked"
+        ):
+            registry.register(replacement)
+        self.assertFalse(registry.is_trusted(replacement))
+
+
 if __name__ == "__main__":
     unittest.main()
 
