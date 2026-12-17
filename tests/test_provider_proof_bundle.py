@@ -114,3 +114,79 @@ def test_composite_proof_rejects_wrong_result_digest():
         bundle, provider_store, verifier_store,
         result_sha256=hashlib.sha256(b"substituted").hexdigest(),
     )
+
+
+def _ledger_proof(tmp_path, *, corrupt_verifier_signature=False):
+    provider_private = Ed25519PrivateKey.generate()
+    verifier_private = Ed25519PrivateKey.generate()
+    provider_store = ProviderReceiptTrustStore(
+        (ProviderReceiptKey(PROVIDER, "provider-key", 2, _public(provider_private)),),
+        clock=lambda: NOW,
+    )
+    verifier_store = VerifierTrustStore(
+        (VerifierKey(VERIFIER, "verifier-key", 3, _public(verifier_private)),),
+        clock=lambda: NOW,
+    )
+    ledger = ProviderOperationLedger(
+        str(tmp_path / "provider-ledger.sqlite"),
+        provider_receipt_trust_store=provider_store,
+        provider_execution_context=lambda _operation_id: (EXECUTION, EPOCH),
+        require_provider_receipts=True,
+        verifier_attestation_trust_store=verifier_store,
+        verifier_task_digest=lambda _operation_id: TASK,
+        require_independent_verifier_attestations=True,
+    )
+    operation = ledger.prepare(
+        OPERATION, principal_id="principal-1", capability="payment",
+        logical_target="merchant-1", payload={"amount": 42},
+    )
+    ledger.begin_attempt(OPERATION, PROVIDER)
+    receipt = ProviderEffectReceipt(
+        PROVIDER, "provider-key", 2, OPERATION, operation.request_digest,
+        RESULT, EXECUTION, EPOCH, "applied", NOW - 2, NOW + 60, b"\\x00" * 64,
+    )
+    receipt = replace(receipt, signature=provider_private.sign(receipt.statement()))
+    attestation = VerifierAttestation(
+        VERIFIER, "verifier-key", 3, TASK,
+        provider_effect_assessment_digest(receipt), EXECUTION, EPOCH,
+        NOW - 2, NOW + 60, True, b"\\x00" * 64,
+    )
+    signature = verifier_private.sign(attestation.statement())
+    if corrupt_verifier_signature:
+        signature = b"\\x01" * 64
+    attestation = replace(attestation, signature=signature)
+    return ledger, receipt, attestation
+
+
+def test_ledger_atomically_persists_provider_receipt_and_independent_attestation(tmp_path):
+    ledger, receipt, attestation = _ledger_proof(tmp_path)
+    try:
+        completed = ledger.finish_with_provider_receipt(
+            OPERATION, receipt, expected_result_sha256=RESULT,
+            verifier_attestation=attestation,
+        )
+        assert completed.status == "succeeded"
+        provider_envelope = ledger.get_provider_receipt_envelope(OPERATION)
+        verifier_envelope = ledger.get_provider_independent_attestation_envelope(OPERATION)
+        assert provider_envelope["signature_hex"] == receipt.signature.hex()
+        assert verifier_envelope["signature_hex"] == attestation.signature.hex()
+        assert ledger.history(OPERATION)[-1]["status"] == "succeeded"
+    finally:
+        ledger.close()
+
+
+def test_invalid_independent_attestation_leaves_no_partial_receipt_commit(tmp_path):
+    ledger, receipt, attestation = _ledger_proof(
+        tmp_path, corrupt_verifier_signature=True,
+    )
+    try:
+        with pytest.raises(PermissionError, match="independent_provider_effect_verification_failed"):
+            ledger.finish_with_provider_receipt(
+                OPERATION, receipt, expected_result_sha256=RESULT,
+                verifier_attestation=attestation,
+            )
+        assert ledger.get(OPERATION).status == "dispatched"
+        assert ledger.get_provider_receipt_envelope(OPERATION) is None
+        assert ledger.get_provider_independent_attestation_envelope(OPERATION) is None
+    finally:
+        ledger.close()
