@@ -341,5 +341,76 @@ class HypersynthTests(unittest.TestCase):
         self.assertEqual(result["status"], "completed")
 
 
+    def test_protected_worker_effect_requires_provider_receipt_and_independent_verifier(self):
+        from types import SimpleNamespace
+        from tempfile import TemporaryDirectory
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from .provider_operation_ledger import ProviderOperationLedger
+        from .provider_receipt import ProviderReceiptKey, ProviderReceiptTrustStore
+        from .verifier_attestation import VerifierKey, VerifierTrustStore
+
+        key = Ed25519PrivateKey.generate()
+        public_key = key.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+        receipt_store = ProviderReceiptTrustStore((
+            ProviderReceiptKey("provider-a", "provider-key", 1, public_key),
+        ))
+        verifier_store = VerifierTrustStore((
+            VerifierKey("verifier-a", "verifier-key", 1, public_key),
+        ))
+
+        with TemporaryDirectory() as directory:
+            plain = ProviderOperationLedger(directory + "/plain.sqlite")
+            plain_executor = SimpleNamespace(provider_executor=SimpleNamespace(operation_ledger=plain))
+            with self.assertRaisesRegex(ValueError, "worker_provider_receipts_required"):
+                Hypersynth._require_strict_worker_provider_evidence(plain_executor, "idempotent")
+            plain.close()
+
+            receipt_only = ProviderOperationLedger(
+                directory + "/receipt-only.sqlite",
+                provider_receipt_trust_store=receipt_store,
+                provider_execution_context=lambda _operation_id: ("execution-1", 0),
+                require_provider_receipts=True,
+            )
+            receipt_executor = SimpleNamespace(
+                provider_executor=SimpleNamespace(operation_ledger=receipt_only),
+            )
+            with self.assertRaisesRegex(ValueError, "worker_independent_verifier_attestations_required"):
+                Hypersynth._require_strict_worker_provider_evidence(receipt_executor, "non_idempotent")
+            receipt_only.close()
+
+            strict = ProviderOperationLedger(
+                directory + "/strict.sqlite",
+                provider_receipt_trust_store=receipt_store,
+                provider_execution_context=lambda _operation_id: ("execution-1", 0),
+                require_provider_receipts=True,
+                verifier_attestation_trust_store=verifier_store,
+                verifier_task_digest=lambda _task_id: "0" * 64,
+                require_independent_verifier_attestations=True,
+            )
+            strict_executor = SimpleNamespace(
+                provider_executor=SimpleNamespace(operation_ledger=strict),
+            )
+            Hypersynth._require_strict_worker_provider_evidence(strict_executor, "idempotent")
+            strict.close()
+
+        Hypersynth._require_strict_worker_provider_evidence(None, "pure")
+
+    def test_protected_worker_effect_rejects_noncanonical_ledger_type(self):
+        from types import SimpleNamespace
+        from .provider_operation_ledger import ProviderOperationLedger
+
+        class LedgerSubclass(ProviderOperationLedger):
+            pass
+
+        executor = SimpleNamespace(
+            provider_executor=SimpleNamespace(operation_ledger=object.__new__(LedgerSubclass)),
+        )
+        with self.assertRaisesRegex(ValueError, "worker_provider_operation_ledger_required"):
+            Hypersynth._require_strict_worker_provider_evidence(executor, "idempotent")
+
 if __name__ == "__main__": unittest.main()
 
