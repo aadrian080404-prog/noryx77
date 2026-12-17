@@ -39,7 +39,7 @@ def _bundle(*, provider_outcome="applied"):
     verifier_private = Ed25519PrivateKey.generate()
     unsigned_receipt = ProviderEffectReceipt(
         PROVIDER, "provider-key", 2, OPERATION, REQUEST, RESULT,
-        EXECUTION, EPOCH, provider_outcome, NOW - 2, NOW + 60, b"\\x00" * 64,
+        EXECUTION, EPOCH, provider_outcome, NOW - 2, NOW + 60, b"\x00" * 64,
     )
     receipt = replace(
         unsigned_receipt,
@@ -48,7 +48,7 @@ def _bundle(*, provider_outcome="applied"):
     unsigned_attestation = VerifierAttestation(
         VERIFIER, "verifier-key", 3, TASK,
         provider_effect_assessment_digest(receipt), EXECUTION, EPOCH,
-        NOW - 2, NOW + 60, True, b"\\x00" * 64,
+        NOW - 2, NOW + 60, True, b"\x00" * 64,
     )
     attestation = replace(
         unsigned_attestation,
@@ -89,7 +89,7 @@ def test_composite_proof_requires_both_independent_signatures():
 
 def test_verifier_attestation_is_bound_to_exact_provider_receipt_signature():
     bundle, provider_store, verifier_store = _bundle()
-    substituted = replace(bundle.provider_receipt, signature=b"\\x01" * 64)
+    substituted = replace(bundle.provider_receipt, signature=b"\x01" * 64)
     assert not _verify(
         replace(bundle, provider_receipt=substituted),
         provider_store, verifier_store,
