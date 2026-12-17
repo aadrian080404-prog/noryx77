@@ -177,7 +177,7 @@ class KeyLifecycle:
             if (
                 recorded_previous != previous_digest
                 or recorded_digest != self._audit_digest(payload)
-                or action not in {"legacy_snapshot", "register", "rotate_retire", "rotate_activate", "retire", "revoke"}
+                or action not in {"legacy_snapshot", "register", "rotate_retire", "rotate_activate", "retire", "revoke", "revoke_version"}
             ):
                 raise RuntimeError("persisted_key_lifecycle_audit_invalid")
             expected_sequence += 1
