@@ -189,7 +189,7 @@ Acceptance tests:
 | Priority | Workstream | Experiment | Exit evidence |
 |---|---|---|---|
 | P0 | Muse engineering throughput | Parallel read-only audit of W01-W12; separate isolated worktree per bounded code task | Reproducible findings, no shared-tree collisions, exact test output |
-| P0 | W05/W12 | Integrate signed provider receipt into ledger transaction | Raw signed envelope retained; atomic acceptance; replay and crash tests |
+| P0 | W05/W12/W09 | Enforce strict provider-receipt and independent-verifier profiles on the canonical effectful runtime; connect pinned receipt/verifier trust to governed key lifecycle and crash reconciliation | Strict policy is actually configured at the runtime boundary; provider/verifier keys rotate and revoke through a trusted authority; crash/replay tests preserve indeterminate fencing |
 | P0 | W02/W04 | End-to-end canonical HYPERSYNTH worker path with Recovery fencing | Concurrent independent compute tests plus transition/drain/cancel tests; no bypass of ActionGate/ToolExecutor |
 | P1 | W01/W09 | SPIFFE/SPIRE adapter prototype for Linux nodes | Short-lived workload identity, mTLS, revocation/epoch tests; platform scope documented |
 | P1 | W02/W08 | WASI capability sandbox proof of concept for one non-critical skill | Denied ambient filesystem/network access; CPU/memory/fuel limits; host capability tests |
@@ -227,3 +227,25 @@ Final output: exact HEAD, files changed, tests run and raw results, CI links, re
 ## 6. Decision rule
 
 Adopt only experiments that improve a measurable property (correctness, recovery, latency, throughput, resource use, privacy, security or interoperability) without weakening the canonical intent → authorization → execution → independent evidence → durable commit → memory publication sequence. Keep speculative research outside the trusted runtime until independently verified.
+
+
+## 7. Repository source-audit delta — current integration branch
+
+This section supersedes any experiment row above that is already present in the current source tree. Source inspection is against the integration branch after the RecoveryController provider-gateway wiring.
+
+### Already implemented and wired in source (not necessarily enabled by every deployment)
+
+- **W05/W12 provider receipts:** `ProviderExecutionGateway` sends effect-classified providers through `ResilientProviderExecutor` and requires a durable operation ledger. When that ledger is configured with `require_provider_receipts=True`, the provider must return a typed receipt-bearing result. The executor calls `ProviderOperationLedger.finish_with_provider_receipt()`; the ledger verifies the receipt against provider identity, operation ID, request digest, result digest, authoritative execution ID and Recovery epoch, then stores the signed envelope and terminal event in one SQLite transaction.
+- **Independent verifier binding:** strict receipt mode can additionally require a separately trusted verifier attestation. `ProviderEffectProofBundle` binds the verifier's assessment digest to the exact provider statement and signature. The verifier identity must differ from the provider identity.
+- **Current limitation:** both strict receipt enforcement and independent verifier attestation are opt-in ledger policies. Trust stores are immutable pinned-key snapshots. The runtime still needs deployment-level enforcement, governed key rotation/revocation, provider-specific independent status reconciliation, and settlement evidence. A valid provider signature authenticates a statement; it does not prove the statement is true.
+- **W02/W04 Recovery:** `RecoveryController.run_concurrent_if_normal()` supports bounded in-process admission but explicitly rejects SQLite-backed controllers because the admission counter is not durable across processes. The canonical worker adapter still uses `run_if_normal()` for both ToolExecutor and ActionGate execution. HYPERSYNTH's canonical plan loop remains sequential. Do not enable parallel dispatch by simply replacing the loop or swapping the guard.
+- **W08 egress:** `PlatformExecutionAdapter` requires a connected-socket transport seam to supply the actual peer address and the DNS snapshot before application bytes are sent. Current tests validate the adapter seam with fake transports. They do not prove every Android, desktop, embedded or radio transport enforces it at the real socket/OS layer.
+
+### Next code gates
+
+1. **W02/W04:** design durable admission/fencing for the actual deployment topology. Admission must be atomic with Recovery epoch/state; transitions must fence new work and drain or invalidate active work; expired leases must not allow still-running workers to continue external effects. If an effect cannot be fenced at the provider, classify it indeterminate and reconcile rather than replay.
+2. **W05/W09/W12:** make strict receipt and independent-verifier policies explicit for protected effectful capabilities; bind key rotation/revocation to an external authority; test crash after external effect and before ledger commit, lost response, duplicate receipt, stale key and revoked verifier.
+3. **W08:** implement and test the connected-socket seam in each real supported platform transport, including DNS rebinding, redirects, peer mismatch, IPv4/IPv6 normalization and radio/network disable semantics.
+4. **W06/W07/W10:** establish independent semantic-verifier governance and trusted FINCH holdout provenance; signatures and structural checks alone do not prove correctness or calibration.
+
+The latest exact-head CI evidence must always be read from GitHub Actions for the current PR head. A successful test workflow does not imply Foundation/Android or all other workflows have passed.
