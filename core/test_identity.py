@@ -512,3 +512,50 @@ class DurableIdentityRegistryTests(unittest.TestCase):
             registry.close()
             with self.assertRaisesRegex(RuntimeError, "identity_registry_closed"):
                 registry.is_trusted(AgentIdentityAuthority.generate("closed-agent")[0])
+
+
+    def test_signed_rotation_holds_authority_trust_fence_through_key_installation(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        from unittest.mock import patch
+
+        original, _ = AgentIdentityAuthority.generate("rotation-fenced-agent")
+        replacement, _ = AgentIdentityAuthority.generate("rotation-fenced-agent")
+        authority, authority_key = AgentIdentityAuthority.generate("rotation-fenced-authority")
+        authority_registry = IdentityRegistry()
+        authority_registry.register(authority)
+        target_registry = IdentityRegistry()
+        target_registry.register(original)
+        target_registry.revoke(original.agent_id)
+        attestation = AgentIdentityAuthority.sign(
+            authority, authority_key, IdentityRegistry.rotation_statement(replacement),
+        )
+
+        entered = Event()
+        release = Event()
+        original_rotate = target_registry.rotate
+
+        def delayed_rotate(identity, *, authorize_rotation):
+            entered.set()
+            if not release.wait(5):
+                raise TimeoutError("rotation_test_release_timeout")
+            return original_rotate(identity, authorize_rotation=authorize_rotation)
+
+        with patch.object(target_registry, "rotate", side_effect=delayed_rotate):
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                commit = pool.submit(
+                    target_registry.rotate_with_attestation,
+                    replacement,
+                    attestation=attestation,
+                    authority_registry=authority_registry,
+                )
+                self.assertTrue(entered.wait(5))
+                revoke = pool.submit(authority_registry.revoke, authority.agent_id)
+                self.assertFalse(revoke.done())
+                release.set()
+                commit.result(timeout=5)
+                revoke.result(timeout=5)
+
+        self.assertTrue(target_registry.is_trusted(replacement))
+        target_registry.close()
+        authority_registry.close()
