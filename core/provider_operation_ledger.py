@@ -603,13 +603,22 @@ class ProviderOperationLedger:
                         else "reconciled_not_applied"
                     )
                     expected_statuses = {"indeterminate"}
+                    proof_reconciler_id = (
+                        verifier_attestation.verifier_id
+                        if verifier_attestation is not None
+                        else receipt.provider_id
+                    )
+                    if proof_reconciler_id == current.principal_id:
+                        raise PermissionError("independent_reconciler_required")
                 else:
                     status = "succeeded" if receipt.outcome == "applied" else "not_applied"
                     expected_statuses = {"dispatched"}
+                    proof_reconciler_id = None
                 updated = self._transition(
                     operation_id, expected_statuses, status,
                     expected_provider=current.provider,
                     receipt_digest=receipt_digest,
+                    reconciler_id=proof_reconciler_id,
                 )
                 self._db.execute("COMMIT")
                 return updated
