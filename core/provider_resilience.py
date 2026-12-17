@@ -16,6 +16,7 @@ from core.provider_router import ProviderRouter, Provider
 from core.provider_operation_ledger import ProviderOperationLedger
 from core.provider_receipt import ProviderEffectReceipt
 from core.canonical_digest import canonical_json_bytes
+from core.recovery import RecoveryController, RecoveryState
 
 
 @dataclass(frozen=True)
@@ -75,14 +76,18 @@ class ResilientProviderExecutor:
     def __init__(
         self, router: ProviderRouter | None = None, *, max_attempts: int = 3,
         operation_ledger: ProviderOperationLedger | None = None,
+        recovery_controller: RecoveryController | None = None,
     ) -> None:
         if type(max_attempts) is not int or max_attempts < 1:
             raise ValueError("invalid_max_attempts")
         if operation_ledger is not None and type(operation_ledger) is not ProviderOperationLedger:
             raise TypeError("invalid_provider_operation_ledger")
+        if recovery_controller is not None and type(recovery_controller) is not RecoveryController:
+            raise TypeError("invalid_recovery_controller")
         self.router = router or ProviderRouter()
         self.max_attempts = max_attempts
         self.operation_ledger = operation_ledger
+        self.recovery_controller = recovery_controller
 
     def register(self, provider: Provider) -> None:
         self.router.register(provider)
@@ -137,6 +142,15 @@ class ResilientProviderExecutor:
         if operation_id_length > 128:
             raise ValueError("invalid_provider_operation_id")
 
+        # Capture one Recovery epoch for the logical operation. This is an
+        # observation fence, not a distributed lease: a transition during the
+        # provider call makes the result indeterminate and forbids failover.
+        recovery_epoch = None
+        if self.recovery_controller is not None:
+            state, recovery_epoch = self.recovery_controller.snapshot()
+            if state is not RecoveryState.NORMAL:
+                raise PermissionError("recovery_state_denies_execution")
+
         # Reject an initially unauthorized request before creating a durable
         # PREPARED ledger record. Authorization is checked again for each
         # dispatch attempt and immediately before crossing the provider boundary.
@@ -153,6 +167,8 @@ class ResilientProviderExecutor:
         attempts: list[ProviderAttempt] = []
 
         for attempt in range(1, self.max_attempts + 1):
+            if self.recovery_controller is not None:
+                self.recovery_controller.require_normal(expected_epoch=recovery_epoch)
             provider = self.router.resolve(capability, excluded=frozenset(excluded))
             if expected_effect_class is not None and (
                 provider.effect_class != expected_effect_class
@@ -206,6 +222,11 @@ class ResilientProviderExecutor:
                 raise PermissionError("execution_not_authorized")
             try:
                 output = fabric.execute(action)
+                if self.recovery_controller is not None:
+                    # If incident/lockdown began while the external provider
+                    # was running, its effect cannot safely be retried or
+                    # declared committed by this execution path.
+                    self.recovery_controller.require_normal(expected_epoch=recovery_epoch)
             except ProviderExecutionFailure as exc:
                 attempts.append(
                     ProviderAttempt(provider.name, attempt, False, type(exc).__name__)
