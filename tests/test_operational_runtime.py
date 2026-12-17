@@ -410,6 +410,7 @@ def test_operational_runtime_security_posture_reports_configured_controls_withou
 
 
 def test_operational_runtime_wires_state_journal_key_lifecycle_into_real_journal(tmp_path):
+    import pytest
     from core.crypto import AuthenticatedCipher, InMemoryKeyProvider
     from core.key_lifecycle import KeyLifecycle
 
