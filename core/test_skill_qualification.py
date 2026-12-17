@@ -597,6 +597,5 @@ def test_in_memory_signed_approval_stops_qualifying_after_reviewer_revocation():
     )
     assert registry.is_eligible("agent-1", "research")
     identities.revoke("reviewer-revocable")
-    with pytest.raises(RuntimeError, match="skill_reviewer_attestation_invalid"):
-        registry.is_eligible("agent-1", "research")
+    assert not registry.is_eligible("agent-1", "research")
     identities.close()
