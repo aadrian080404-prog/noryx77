@@ -5,6 +5,7 @@ import hashlib
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from core.provider_operation_ledger import ProviderOperationLedger
 from core.provider_receipt import (
     ProviderEffectReceipt, ProviderReceiptKey, ProviderReceiptTrustStore,
 )
