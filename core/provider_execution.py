@@ -13,6 +13,7 @@ from core.execution_fabric import ExecutionFabric, Observation, ProposedAction
 from core.provider_router import Provider, ProviderRouter
 from core.provider_operation_ledger import ProviderOperationLedger
 from core.provider_resilience import ResilientProviderExecutor, ProviderAttempt
+from core.recovery import RecoveryController, RecoveryState
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,7 @@ class ProviderExecutionGateway:
         self, router: ProviderRouter | None = None, *,
         operation_ledger: ProviderOperationLedger | None = None,
         require_explicit_effect_class: bool = False,
+        recovery_controller: RecoveryController | None = None,
     ) -> None:
         if type(require_explicit_effect_class) is not bool:
             raise TypeError("invalid_explicit_provider_effect_policy")
@@ -56,11 +58,15 @@ class ProviderExecutionGateway:
         self.router = router or ProviderRouter()
         if operation_ledger is not None and type(operation_ledger) is not ProviderOperationLedger:
             raise TypeError("invalid_provider_operation_ledger")
+        if recovery_controller is not None and type(recovery_controller) is not RecoveryController:
+            raise TypeError("invalid_recovery_controller")
         self.operation_ledger = operation_ledger
+        self.recovery_controller = recovery_controller
         # The same executor handles legacy unknown-effect providers only in
         # compatibility mode, and effectful providers when a durable ledger exists.
         self._resilient = ResilientProviderExecutor(
-            self.router, operation_ledger=operation_ledger
+            self.router, operation_ledger=operation_ledger,
+            recovery_controller=recovery_controller,
         )
         self._providers: dict[str, Provider] = {}
 
@@ -152,6 +158,12 @@ class ProviderExecutionGateway:
         # crosses the normal per-call ExecutionFabric authorization boundary.
 
 
+        recovery_epoch = None
+        if self.recovery_controller is not None:
+            state, recovery_epoch = self.recovery_controller.snapshot()
+            if state is not RecoveryState.NORMAL:
+                raise PermissionError("recovery_state_denies_execution")
+
         adapter = _ProviderAdapter(provider)
         fabric = ExecutionFabric(
             authorize=lambda action: authorize(
@@ -169,7 +181,13 @@ class ProviderExecutionGateway:
             target=logical_target,
             parameters={"payload": payload},
         )
+        if self.recovery_controller is not None:
+            self.recovery_controller.require_normal(expected_epoch=recovery_epoch)
         output = fabric.execute(action)
+        if self.recovery_controller is not None:
+            # Pure calls have no side-effect ledger, but their output must not
+            # be admitted if Recovery changed while the provider was running.
+            self.recovery_controller.require_normal(expected_epoch=recovery_epoch)
         return ProviderExecutionResult(
             provider=provider.name,
             capability=capability,
