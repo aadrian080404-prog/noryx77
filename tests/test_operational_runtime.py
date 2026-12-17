@@ -425,11 +425,31 @@ def test_operational_runtime_wires_state_journal_key_lifecycle_into_real_journal
         state_journal_key_lifecycle=lifecycle,
     )
     try:
+        import hashlib
+        from core.state import NORYXState
+
         assert runtime.state_journal.key_lifecycle_configured is True
         assert runtime.security_posture()["state_journal_key_lifecycle_configured"] is True
+        state = NORYXState(
+            input_digest=hashlib.sha256(b"runtime-key-lifecycle").hexdigest(),
+            goal="verified lifecycle gate",
+            confidence=0.9,
+            verification_results=[{"stage": "runtime_result", "valid": True}],
+        )
+        runtime.state.commit(
+            state, execution_id="lifecycle-active-commit", task_id="lifecycle-task",
+            verification_valid=True, verification_stage="runtime_result",
+            principal_id="lifecycle-principal", principal_key_fingerprint="a" * 64,
+        )
         lifecycle.retire("runtime-journal-key")
         with pytest.raises(PermissionError, match="key_not_active"):
-            runtime.state_journal._require_active_key()
+            runtime.state.commit(
+                state, execution_id="lifecycle-retired-commit", task_id="lifecycle-task-2",
+                verification_valid=True, verification_stage="runtime_result",
+                principal_id="lifecycle-principal", principal_key_fingerprint="a" * 64,
+            )
+        assert runtime.state.get("lifecycle-active-commit") is not None
+        assert runtime.state.get("lifecycle-retired-commit") is None
     finally:
         runtime.close()
         lifecycle.close()
