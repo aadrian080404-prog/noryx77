@@ -389,11 +389,6 @@ class AgentIdentityTests(unittest.TestCase):
         authority_registry.close()
 
 
-
-if __name__ == "__main__":
-    unittest.main()
-
-
     def test_revocation_waits_for_trusted_identity_critical_section(self):
         from concurrent.futures import ThreadPoolExecutor
         from threading import Event
@@ -559,3 +554,7 @@ class DurableIdentityRegistryTests(unittest.TestCase):
         self.assertTrue(target_registry.is_trusted(replacement))
         target_registry.close()
         authority_registry.close()
+
+
+if __name__ == "__main__":
+    unittest.main()
