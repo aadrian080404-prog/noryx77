@@ -264,26 +264,21 @@ Exact-head GitHub Actions results:
 - Runner Smoke: succeeded.
 All six workflows on this exact head concluded success. This is CI evidence, not production-readiness evidence.
 
-### 8.1 New protected-profile cross-boundary gap found by source inspection
+### 8.1 Protected provider-evidence gate — implemented in the current source snapshot
 
-The protected HYPERSYNTH worker-envelope path checks that a non-pure capability has a provider executor and a durable operation ledger. However, that check currently establishes only ledger presence. It does not require the ledger's strict `requires_provider_receipts` and `requires_independent_verifier_attestations` policies to be true.
+The earlier audit identified that protected HYPERSYNTH dispatch could accept a durable provider ledger without requiring strict evidence policies. The current branch has closed that specific configuration gap at the canonical worker boundary.
 
-The ledger itself supports both policies and verifies signed provider receipts plus a distinct verifier attestation when configured. Therefore a protected worker-envelope deployment can currently satisfy the visible ledger-presence gate while using a ledger that does not enforce those stronger evidence policies.
+Current implementation:
+- `core/hypersynth.py` invokes `_require_strict_worker_provider_evidence()` before admitting a protected non-pure capability.
+- The gate requires an exact `ProviderOperationLedger` instance, `requires_provider_receipts is True`, and `requires_independent_verifier_attestations is True`.
+- Pure capabilities are explicitly exempt from provider-effect receipts.
+- `ProviderOperationLedger` constructor requires the provider receipt trust store and execution-context callback when receipt enforcement is enabled; independent verifier enforcement additionally requires a verifier trust store and task-digest callback.
+- `core/operational_runtime.py` reports ledger presence, provider receipt enforcement, independent provider-verifier attestation enforcement and combined strict-evidence configuration separately in `security_posture()`.
+- `core/test_hypersynth.py` contains focused tests for plain-ledger rejection, receipt-only rejection, strict configuration acceptance, pure-capability exemption and noncanonical ledger rejection.
 
-This is a concrete W02/W05/W06/W12 integration gap:
-- W02 envelope binds effect class and stable operation ID.
-- W05 ledger persists effect state and can validate provider receipts.
-- W06/W12 can bind an independent verifier attestation.
-- But the protected dispatch gate currently checks only that a ledger object exists, not that the required evidence policy is enabled.
+This closes the earlier W02/W05/W06/W12 *configuration-presence* gap in source. It does not establish that production deployments actually supply independently governed provider/verifier trust roots, that provider statements are truthful, or that external settlement has occurred. Trust-store rotation/revocation governance, provider-specific independent status queries, crash-after-effect reconciliation and financial settlement remain separate gates.
 
-Proposed correction (not yet implemented):
-1. For non-pure protected capabilities, require exact `ProviderOperationLedger` configuration with provider receipts enabled.
-2. Require independent verifier attestations enabled and the verifier trust store/task digest binding configured.
-3. Expose separate security-posture facts for ledger present, provider receipt enforcement enabled, independent provider-effect attestation enabled, and provider execution context configured.
-4. Add negative tests proving that a plain durable ledger is rejected by protected dispatch; provider-receipt-only mode is rejected when independent attestation is mandatory; strict provider + distinct verifier configuration is accepted; stale/revoked trust is rejected.
-5. Keep pure/read-only operations outside the side-effect ledger; do not force provider receipts onto pure operations.
-
-This must be implemented carefully at the canonical boundary, not by inspecting arbitrary duck-typed fields on untrusted objects. If the protected profile is intended to allow some effect classes without external providers, define that policy explicitly rather than weakening the evidence gate.
+Do not describe a provider signature or verifier attestation as proof of settlement or semantic truth. Keep pure/read-only capabilities outside the side-effect ledger.
 
 ### 8.2 W03/W09 key custody boundary
 
