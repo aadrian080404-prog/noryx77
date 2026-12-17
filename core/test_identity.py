@@ -225,6 +225,47 @@ class AgentIdentityTests(unittest.TestCase):
         self.assertFalse(AgentIdentityAuthority.verify_identity(identity, forged_registry))
 
 
+    def test_revoked_identifier_cannot_be_rebound_after_restart(self):
+        import tempfile
+        from pathlib import Path
+
+        original, _ = AgentIdentityAuthority.generate("permanently-revoked-agent")
+        replacement, _ = AgentIdentityAuthority.generate("permanently-revoked-agent")
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "identity.sqlite")
+            first = IdentityRegistry(sqlite_path=path)
+            first.register(original)
+            first.revoke(original.agent_id)
+            first.close()
+
+            second = IdentityRegistry(sqlite_path=path)
+            with self.assertRaisesRegex(
+                PermissionError, "agent_identity_id_permanently_revoked"
+            ):
+                second.register(replacement)
+            self.assertFalse(second.is_trusted(original))
+            self.assertFalse(second.is_trusted(replacement))
+            second.close()
+
+    def test_revocation_tombstone_is_visible_to_other_registry_instances(self):
+        import tempfile
+        from pathlib import Path
+
+        original, _ = AgentIdentityAuthority.generate("cross-instance-revoked-id")
+        replacement, _ = AgentIdentityAuthority.generate("cross-instance-revoked-id")
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "identity.sqlite")
+            first = IdentityRegistry(sqlite_path=path)
+            second = IdentityRegistry(sqlite_path=path)
+            first.revoke(original.agent_id)
+            with self.assertRaisesRegex(
+                PermissionError, "agent_identity_id_permanently_revoked"
+            ):
+                second.register(replacement)
+            first.close()
+            second.close()
+
+
 if __name__ == "__main__":
     unittest.main()
 
