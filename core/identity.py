@@ -104,6 +104,7 @@ class IdentityRegistry:
             except UnicodeEncodeError:
                 raise ValueError("durable_identity_registry_path_invalid_unicode") from None
         self._keys: dict[str, bytes] = {}
+        self._revoked_ids: set[str] = set()
         self._lock = threading.RLock()
         self._closed = False
         self._db = None
@@ -123,6 +124,12 @@ class IdentityRegistry:
                 "CREATE TABLE IF NOT EXISTS revoked_agent_identity_ids ("
                 "agent_id TEXT PRIMARY KEY, revoked_at INTEGER NOT NULL DEFAULT (unixepoch()))"
             )
+            for row in self._db.execute(
+                "SELECT agent_id FROM revoked_agent_identity_ids"
+            ):
+                if type(row) is not tuple or len(row) != 1 or type(row[0]) is not str:
+                    raise RuntimeError("persisted_identity_registry_malformed")
+                self._revoked_ids.add(row[0])
             for row in self._db.execute(
                 "SELECT agent_id, public_key FROM trusted_agent_identities"
             ):
@@ -149,6 +156,8 @@ class IdentityRegistry:
         with self._lock:
             self._ensure_open()
             if self._db is None:
+                if identity.agent_id in self._revoked_ids:
+                    raise PermissionError("agent_identity_id_permanently_revoked")
                 if identity.agent_id in self._keys:
                     raise ValueError("agent_identity_already_registered")
                 self._keys[identity.agent_id] = bytes(identity.public_key)
@@ -190,6 +199,7 @@ class IdentityRegistry:
             self._ensure_open()
             if self._db is None:
                 self._keys.pop(agent_id, None)
+                self._revoked_ids.add(agent_id)
                 return
             self._db.execute("BEGIN IMMEDIATE")
             try:
@@ -206,6 +216,7 @@ class IdentityRegistry:
                     self._db.execute("ROLLBACK")
                 raise
             self._keys.pop(agent_id, None)
+            self._revoked_ids.add(agent_id)
 
     def is_trusted(self, identity: AgentIdentity) -> bool:
         if type(identity) is not AgentIdentity or not identity.is_well_formed():
