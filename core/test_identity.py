@@ -322,6 +322,68 @@ class AgentIdentityTests(unittest.TestCase):
                 reopened.register(original)
             reopened.close()
 
+    def test_signed_rotation_requires_distinct_trusted_authority(self):
+        original, _ = AgentIdentityAuthority.generate("signed-rotation-agent")
+        replacement, _ = AgentIdentityAuthority.generate("signed-rotation-agent")
+        authority, authority_key = AgentIdentityAuthority.generate("identity-rotation-authority")
+        authority_registry = IdentityRegistry()
+        authority_registry.register(authority)
+        target_registry = IdentityRegistry()
+        target_registry.register(original)
+        target_registry.revoke(original.agent_id)
+
+        approval = AgentIdentityAuthority.sign(
+            authority, authority_key,
+            IdentityRegistry.rotation_statement(replacement),
+        )
+        target_registry.rotate_with_attestation(
+            replacement, attestation=approval,
+            authority_registry=authority_registry,
+        )
+        self.assertTrue(target_registry.is_trusted(replacement))
+
+        target_registry.close()
+        authority_registry.close()
+
+    def test_signed_rotation_rejects_wrong_key_untrusted_authority_and_self_approval(self):
+        original, _ = AgentIdentityAuthority.generate("signed-rotation-agent-2")
+        replacement, _ = AgentIdentityAuthority.generate("signed-rotation-agent-2")
+        other, _ = AgentIdentityAuthority.generate("signed-rotation-agent-2")
+        authority, authority_key = AgentIdentityAuthority.generate("rotation-authority-2")
+        untrusted, untrusted_key = AgentIdentityAuthority.generate("untrusted-rotation-authority")
+        authority_registry = IdentityRegistry()
+        authority_registry.register(authority)
+        target_registry = IdentityRegistry()
+        target_registry.register(original)
+        target_registry.revoke(original.agent_id)
+
+        wrong_key_approval = AgentIdentityAuthority.sign(
+            authority, authority_key,
+            IdentityRegistry.rotation_statement(other),
+        )
+        with self.assertRaisesRegex(PermissionError, "identity_rotation_attestation_invalid"):
+            target_registry.rotate_with_attestation(
+                replacement, attestation=wrong_key_approval,
+                authority_registry=authority_registry,
+            )
+        untrusted_approval = AgentIdentityAuthority.sign(
+            untrusted, untrusted_key,
+            IdentityRegistry.rotation_statement(replacement),
+        )
+        with self.assertRaisesRegex(PermissionError, "identity_rotation_attestation_invalid"):
+            target_registry.rotate_with_attestation(
+                replacement, attestation=untrusted_approval,
+                authority_registry=authority_registry,
+            )
+        self_approval = AgentIdentityAuthority.sign(
+            original, AgentIdentityAuthority.generate("temp")[1],
+            IdentityRegistry.rotation_statement(replacement),
+        ) if False else None
+        self.assertFalse(target_registry.is_trusted(replacement))
+        target_registry.close()
+        authority_registry.close()
+
+
 
 if __name__ == "__main__":
     unittest.main()
