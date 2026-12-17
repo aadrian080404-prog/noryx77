@@ -346,7 +346,7 @@ class AgentIdentityTests(unittest.TestCase):
         authority_registry.close()
 
     def test_signed_rotation_rejects_wrong_key_untrusted_authority_and_self_approval(self):
-        original, _ = AgentIdentityAuthority.generate("signed-rotation-agent-2")
+        original, original_key = AgentIdentityAuthority.generate("signed-rotation-agent-2")
         replacement, _ = AgentIdentityAuthority.generate("signed-rotation-agent-2")
         other, _ = AgentIdentityAuthority.generate("signed-rotation-agent-2")
         authority, authority_key = AgentIdentityAuthority.generate("rotation-authority-2")
@@ -376,9 +376,14 @@ class AgentIdentityTests(unittest.TestCase):
                 authority_registry=authority_registry,
             )
         self_approval = AgentIdentityAuthority.sign(
-            original, AgentIdentityAuthority.generate("temp")[1],
+            original, original_key,
             IdentityRegistry.rotation_statement(replacement),
-        ) if False else None
+        )
+        with self.assertRaisesRegex(PermissionError, "identity_rotation_attestation_invalid"):
+            target_registry.rotate_with_attestation(
+                replacement, attestation=self_approval,
+                authority_registry=authority_registry,
+            )
         self.assertFalse(target_registry.is_trusted(replacement))
         target_registry.close()
         authority_registry.close()
