@@ -187,6 +187,66 @@ class IdentityRegistry:
                 raise
             self._keys[identity.agent_id] = bytes(identity.public_key)
 
+    def rotate(
+        self,
+        identity: AgentIdentity,
+        *,
+        authorize_rotation: Callable[[AgentIdentity], bool],
+    ) -> None:
+        """Install a replacement key only through an explicit authorization gate.
+
+        Rotation is available only after the identifier has been revoked and
+        its previous active key removed. The authorization callback must
+        validate an out-of-band, bounded rotation approval; it must not perform
+        external I/O or invoke agent code. The revocation tombstone is retained
+        as history, while the newly authorized key becomes the sole active key.
+        """
+        if type(identity) is not AgentIdentity or not identity.is_well_formed():
+            raise ValueError("invalid_agent_identity")
+        if not callable(authorize_rotation):
+            raise TypeError("identity_rotation_authorizer_required")
+        with self._lock:
+            self._ensure_open()
+            if self._db is None:
+                if identity.agent_id not in self._revoked_ids or identity.agent_id in self._keys:
+                    raise PermissionError("identity_rotation_requires_revoked_identity")
+                try:
+                    authorized = authorize_rotation(identity)
+                except Exception:
+                    authorized = False
+                if authorized is not True:
+                    raise PermissionError("identity_rotation_not_authorized")
+                self._keys[identity.agent_id] = bytes(identity.public_key)
+                return
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                tombstone = self._db.execute(
+                    "SELECT 1 FROM revoked_agent_identity_ids WHERE agent_id=?",
+                    (identity.agent_id,),
+                ).fetchone()
+                active = self._db.execute(
+                    "SELECT 1 FROM trusted_agent_identities WHERE agent_id=?",
+                    (identity.agent_id,),
+                ).fetchone()
+                if tombstone is None or active is not None:
+                    raise PermissionError("identity_rotation_requires_revoked_identity")
+                try:
+                    authorized = authorize_rotation(identity)
+                except Exception:
+                    authorized = False
+                if authorized is not True:
+                    raise PermissionError("identity_rotation_not_authorized")
+                self._db.execute(
+                    "INSERT INTO trusted_agent_identities(agent_id, public_key) VALUES (?, ?)",
+                    (identity.agent_id, identity.public_key),
+                )
+                self._db.execute("COMMIT")
+            except BaseException:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
+            self._keys[identity.agent_id] = bytes(identity.public_key)
+
     def revoke(self, agent_id: str) -> None:
         if type(agent_id) is not str or not agent_id.strip():
             raise ValueError("invalid_agent_id")
