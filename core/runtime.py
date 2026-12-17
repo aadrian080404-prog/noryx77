@@ -28,6 +28,7 @@ from .router import ResourceRouter
 from .security import SecurityBoundary
 from .state import NORYXState, StateCommit, StateStore
 from .state_journal import StateJournal
+from .key_lifecycle import KeyLifecycle
 from .verification import VerificationEngine
 from .skill_qualification import SkillQualificationRegistry
 from .verifier_attestation import VerifierTrustStore
@@ -43,6 +44,7 @@ class NORYXRuntime:
         state_journal_path: str | None = None,
         state_journal_cipher: AuthenticatedCipher | None = None,
         state_journal_key_id: str | None = None,
+        state_journal_key_lifecycle: KeyLifecycle | None = None,
         state_journal_require_encryption: bool = False,
         memory_store_path: str | None = None,
         memory_store_cipher: AuthenticatedCipher | None = None,
@@ -71,6 +73,8 @@ class NORYXRuntime:
         ):
             raise ValueError("persistent_encrypted_memory_configuration_required")
         self.require_persistent_memory = require_persistent_memory
+        if state_journal_key_lifecycle is not None and type(state_journal_key_lifecycle) is not KeyLifecycle:
+            raise TypeError("invalid_state_journal_key_lifecycle")
         if type(state_journal_require_encryption) is not bool:
             raise ValueError("invalid_state_journal_encryption_policy")
         if qualification_registry is not None and not isinstance(qualification_registry, SkillQualificationRegistry):
@@ -132,6 +136,7 @@ class NORYXRuntime:
                 cipher=state_journal_cipher,
                 key_id=state_journal_key_id,
                 require_encryption=state_journal_require_encryption,
+                key_lifecycle=state_journal_key_lifecycle,
             )
             if state_journal_path else None
         )
