@@ -375,7 +375,7 @@ class EncryptedRecordStore:
             else:
                 row = self._db.execute(
                     """
-                    SELECT key_id, nonce, ciphertext, aad, version, algorithm
+                    SELECT key_id, nonce, ciphertext, aad, version, algorithm, key_version
                     FROM encrypted_records WHERE namespace=? AND record_id=?
                     """,
                     (self.namespace, record_id),
@@ -420,7 +420,7 @@ class EncryptedRecordStore:
                 return tuple(self._records.values())
             rows = self._db.execute(
                 """
-                SELECT record_id, key_id, nonce, ciphertext, aad, version, algorithm
+                SELECT record_id, key_id, nonce, ciphertext, aad, version, algorithm, key_version
                 FROM encrypted_records WHERE namespace=? ORDER BY record_id
                 """,
                 (self.namespace,),

@@ -12,7 +12,7 @@ from core.key_lifecycle import ExternalKeyBoundary, KeyLifecycle
 from core.secure_storage import EncryptedRecordStore
 
 
-class TestExternalBoundary(ExternalKeyBoundary):
+class _TestExternalBoundary(ExternalKeyBoundary):
     def __init__(self):
         self.keys = {}
 
@@ -33,7 +33,7 @@ def _versioned_cipher(lifecycle, boundary):
 def test_new_envelopes_authenticate_the_exact_key_version():
     lifecycle = KeyLifecycle()
     lifecycle.register("memory-root")
-    boundary = TestExternalBoundary()
+    boundary = _TestExternalBoundary()
     boundary.add("memory-root", 1, b"A" * KEY_SIZE)
     cipher = _versioned_cipher(lifecycle, boundary)
 
@@ -74,7 +74,7 @@ def test_legacy_v1_ciphertext_is_denied_when_rotation_makes_version_ambiguous():
 
     lifecycle = KeyLifecycle()
     lifecycle.register("legacy-root")
-    boundary = TestExternalBoundary()
+    boundary = _TestExternalBoundary()
     boundary.add("legacy-root", 1, b"L" * KEY_SIZE)
     cipher = _versioned_cipher(lifecycle, boundary)
     assert cipher.decrypt(legacy) == b"legacy payload"
@@ -89,7 +89,7 @@ def test_legacy_v1_ciphertext_is_denied_when_rotation_makes_version_ambiguous():
 def test_encrypted_record_store_persists_key_version_and_reads_after_restart(tmp_path):
     lifecycle = KeyLifecycle()
     lifecycle.register("record-root")
-    boundary = TestExternalBoundary()
+    boundary = _TestExternalBoundary()
     boundary.add("record-root", 1, b"R" * KEY_SIZE)
     cipher = _versioned_cipher(lifecycle, boundary)
     database = str(tmp_path / "versioned-records.sqlite")
