@@ -97,6 +97,37 @@ def test_sqlite_key_lifecycle_revocation_is_visible_across_instances(tmp_path):
     second.close()
 
 
+
+def test_active_key_guard_serializes_cross_instance_retirement(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor, TimeoutError
+    from threading import Event
+
+    path = str(tmp_path / "key-write-fence.sqlite3")
+    writer = KeyLifecycle(sqlite_path=path)
+    writer.register("memory")
+    revoker = KeyLifecycle(sqlite_path=path)
+    started = Event()
+
+    def retire():
+        started.set()
+        return revoker.retire("memory")
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with writer.active_key_guard("memory") as record:
+            assert record.state is KeyState.ACTIVE
+            future = pool.submit(retire)
+            assert started.wait(timeout=2)
+            with pytest.raises(TimeoutError):
+                future.result(timeout=0.1)
+        retired = future.result(timeout=2)
+
+    assert retired.state is KeyState.RETIRING
+    with pytest.raises(PermissionError, match="key_not_active"):
+        writer.require_active("memory")
+    writer.close()
+    revoker.close()
+
+
 def test_sqlite_key_lifecycle_serializes_concurrent_rotation(tmp_path):
     from concurrent.futures import ThreadPoolExecutor
 
