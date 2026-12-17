@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, Protocol
+from typing import Any, Callable, Protocol
 
 from core.egress import EgressPolicy, EgressRequest
 from core.platform import AssistantIntegrationBoundary, PlatformAction
@@ -34,6 +34,37 @@ class CapabilityAdapter:
             raise PermissionError("missing execution identity")
         capability = self._broker.resolve(envelope)
         return capability.handler(envelope)
+
+
+class ConnectedNetworkPlatform(Protocol):
+    """Trusted transport seam.
+
+    Implementations resolve the destination, connect the socket, then invoke
+    authorize_peer with the socket's actual peer and that connection's DNS
+    snapshot before sending any application bytes. They must fail closed if
+    authorization returns anything other than True.
+    """
+
+    platform: Any
+
+    def execute_network(
+        self,
+        action: PlatformAction,
+        request: EgressRequest,
+        authorize_peer: Callable[[str, tuple[str, ...] | list[str]], bool],
+    ) -> bool:
+        ...
+
+
+class _NetworkPlatformDispatch:
+    """Adapt the trusted connected-socket seam to the device boundary."""
+
+    def __init__(self, platform: Any, dispatch: Callable[[PlatformAction], bool]) -> None:
+        self.platform = platform.platform
+        self._dispatch = dispatch
+
+    def execute(self, action: PlatformAction) -> bool:
+        return self._dispatch(action)
 
 
 class PlatformExecutionAdapter:
@@ -91,10 +122,36 @@ class PlatformExecutionAdapter:
             if self.egress_policy is None:
                 raise PermissionError("egress_policy_required")
             host, port, protocol = self._network_destination(envelope)
-            if not self.egress_policy.authorize(
-                EgressRequest(self.agent_id, host, port, protocol),
-            ):
-                raise PermissionError("egress_denied")
+            request = EgressRequest(self.agent_id, host, port, protocol)
+            network_dispatch = getattr(self.platform, "execute_network", None)
+            if not callable(network_dispatch):
+                raise PermissionError("connected_socket_peer_evidence_required")
+
+            def dispatch_network(action: PlatformAction) -> bool:
+                calls = 0
+
+                def authorize_peer(peer_address: str, resolved_addresses: tuple[str, ...] | list[str]) -> bool:
+                    nonlocal calls
+                    calls += 1
+                    if calls != 1:
+                        return False
+                    return self.egress_policy.authorize_connected_peer(
+                        request,
+                        peer_address=peer_address,
+                        resolved_addresses=resolved_addresses,
+                    )
+
+                try:
+                    result = network_dispatch(action, request, authorize_peer)
+                except Exception:
+                    raise PermissionError("connected_socket_egress_denied") from None
+                if result is not True or calls != 1:
+                    raise PermissionError("connected_socket_egress_denied")
+                return True
+
+            platform_adapter = _NetworkPlatformDispatch(self.platform, dispatch_network)
+        else:
+            platform_adapter = self.platform
 
         action = PlatformAction(
             action_id=envelope.execution_id + ":" + envelope.step_id + ":" + envelope.nonce,
@@ -103,6 +160,6 @@ class PlatformExecutionAdapter:
             payload=repr(dict(envelope.parameters)),
             epoch=self.epoch,
         )
-        if not self.boundary.execute(self.platform, action, now=now, epoch=self.epoch):
+        if not self.boundary.execute(platform_adapter, action, now=now, epoch=self.epoch):
             raise PermissionError("platform_capability_denied")
         return True
