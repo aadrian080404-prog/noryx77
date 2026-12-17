@@ -48,8 +48,9 @@ class NodeVote:
             raise ValueError("invalid_vote_decision")
         if type(self.signature) is not bytes or not 1 <= len(self.signature) <= MAX_SIGNATURE_BYTES:
             raise ValueError("invalid_vote_signature")
-        if self.membership_digest and (
-            type(self.membership_digest) is not str or not _DIGEST.fullmatch(self.membership_digest)
+        if (
+            type(self.membership_digest) is not str
+            or (self.membership_digest and not _DIGEST.fullmatch(self.membership_digest))
         ):
             raise ValueError("invalid_vote_membership_digest")
 
