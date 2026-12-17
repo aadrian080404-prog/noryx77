@@ -18,6 +18,16 @@ class FakePlatform:
         self.executed.append(action)
         return True
 
+    def execute_network(self, action, request, authorize_peer):
+        # Model the trusted transport order: resolve, connect, authorize the
+        # actual socket peer, and only then record application transmission.
+        resolved = ("203.0.113.10",)
+        peer = "203.0.113.10"
+        if authorize_peer(peer, resolved) is not True:
+            return False
+        self.executed.append(action)
+        return True
+
 
 def make_adapter(*, agent_id="agent-1", egress_policy=None, clock=lambda: 10):
     identity = DeviceIdentity("phone", "android", trust=DeviceTrust.VERIFIED)
@@ -139,5 +149,82 @@ def test_platform_adapter_rejects_clock_exception_before_side_effect():
 
     adapter, platform = make_adapter(egress_policy=policy, clock=broken_clock)
     with pytest.raises(PermissionError, match="platform_clock_invalid"):
+        adapter.execute(envelope())
+    assert not platform.executed
+
+
+def test_network_action_denies_platform_without_connected_socket_seam():
+    class LegacyPlatform:
+        platform = PlatformKind.ANDROID
+        def __init__(self):
+            self.executed = []
+        def execute(self, action):
+            self.executed.append(action)
+            return True
+
+    identity = DeviceIdentity("phone", "android", trust=DeviceTrust.VERIFIED)
+    gate = DeviceCapabilityGate(identity)
+    gate.grant(CapabilityGrant("network.request", "phone", 1000, 3))
+    boundary = AssistantIntegrationBoundary(device_boundary=DeviceRuntimeBoundary(gate))
+    platform = LegacyPlatform()
+    policy = EgressPolicy(clock=lambda: 10)
+    policy.allow("agent-1", "api.example.com", 443, "tcp")
+    policy.open_network_lease("missing-peer-seam", expires_at=100)
+    adapter = PlatformExecutionAdapter(
+        platform, boundary, agent_id="agent-1", epoch=3,
+        clock=lambda: 10, egress_policy=policy,
+    )
+    with pytest.raises(PermissionError, match="connected_socket_peer_evidence_required"):
+        adapter.execute(envelope())
+    assert not platform.executed
+
+
+def test_connected_socket_peer_must_match_dns_snapshot_before_send():
+    class MismatchedPeer(FakePlatform):
+        def execute_network(self, action, request, authorize_peer):
+            accepted = authorize_peer("203.0.113.11", ("203.0.113.10",))
+            if accepted:
+                self.executed.append(action)
+            return accepted
+
+    identity = DeviceIdentity("phone", "android", trust=DeviceTrust.VERIFIED)
+    gate = DeviceCapabilityGate(identity)
+    gate.grant(CapabilityGrant("network.request", "phone", 1000, 3))
+    boundary = AssistantIntegrationBoundary(device_boundary=DeviceRuntimeBoundary(gate))
+    platform = MismatchedPeer()
+    policy = EgressPolicy(clock=lambda: 10)
+    policy.allow("agent-1", "api.example.com", 443, "tcp")
+    policy.open_network_lease("mismatched-peer", expires_at=100)
+    adapter = PlatformExecutionAdapter(
+        platform, boundary, agent_id="agent-1", epoch=3,
+        clock=lambda: 10, egress_policy=policy,
+    )
+    with pytest.raises(PermissionError, match="connected_socket_egress_denied"):
+        adapter.execute(envelope())
+    assert not platform.executed
+
+
+def test_connected_socket_seam_must_authorize_exactly_once():
+    class DoubleAuthorization(FakePlatform):
+        def execute_network(self, action, request, authorize_peer):
+            first = authorize_peer("203.0.113.10", ("203.0.113.10",))
+            second = authorize_peer("203.0.113.10", ("203.0.113.10",))
+            if first and second:
+                self.executed.append(action)
+            return first and second
+
+    identity = DeviceIdentity("phone", "android", trust=DeviceTrust.VERIFIED)
+    gate = DeviceCapabilityGate(identity)
+    gate.grant(CapabilityGrant("network.request", "phone", 1000, 3))
+    boundary = AssistantIntegrationBoundary(device_boundary=DeviceRuntimeBoundary(gate))
+    platform = DoubleAuthorization()
+    policy = EgressPolicy(clock=lambda: 10)
+    policy.allow("agent-1", "api.example.com", 443, "tcp")
+    policy.open_network_lease("double-peer", expires_at=100)
+    adapter = PlatformExecutionAdapter(
+        platform, boundary, agent_id="agent-1", epoch=3,
+        clock=lambda: 10, egress_policy=policy,
+    )
+    with pytest.raises(PermissionError, match="connected_socket_egress_denied"):
         adapter.execute(envelope())
     assert not platform.executed
