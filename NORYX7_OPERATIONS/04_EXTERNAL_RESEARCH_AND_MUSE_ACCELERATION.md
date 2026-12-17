@@ -330,3 +330,47 @@ NORYX7 should therefore use a two-wave workflow: first parallel read-only audits
 | W12 Evidence / Audit | Provider proof bundle and operation event history | Canonical operation evidence capsule and independent reconciliation/settlement evidence |
 
 No row should be considered closed by the presence of a class or a green CI badge alone. Each needs a demonstrated end-to-end path under crash, replay, revocation, partition and adversarial input tests.
+
+
+### 8.5 Android proof-bound session pairing — verified backend contract, client still pending
+
+A direct source review of `gateway/server.py`, `gateway/principal_proof.py` and `noryx-browser/app/src/main/java/com/noryx/browser/NoryxGatewayClient.kt` confirms the following exact boundary:
+
+1. The backend's `POST /v1/session/challenge` accepts `key_id`, `key_version` and `session_body_b64`. The decoded session body is bounded, parsed for `client_id`, and used to issue a challenge bound to `POST /v1/session` and the SHA-256 digest of those exact body bytes.
+2. The response includes `challenge_id`, `statement_b64`, expiry and body digest. The client must sign the decoded statement with the private key corresponding to the pre-enrolled public key.
+3. The subsequent `POST /v1/session` must send the exact same session-body bytes, plus `X-NORYX7-Challenge-ID` and `X-NORYX7-Signature`. Re-serializing the JSON between the two requests can change the body digest and invalidate the proof.
+4. The authority consumes each known challenge before signature verification, so malformed attempts also burn the challenge. A fresh challenge is required after any failed attempt.
+5. The gateway requires a durable `PrincipalProofAuthority`, a durable key registry and a protected runtime profile. Authenticated dispatch rechecks the principal/key binding and holds the active-principal lease across dispatch.
+
+The Android client currently still has a `bootstrapToken` constructor parameter and calls only the legacy `/v1/session` path. Its Release configuration omits a usable bootstrap token, so the current client fails closed rather than completing proof pairing. Do not restore a static APK bootstrap secret.
+
+Implementation gates before changing the client:
+- provision the public key through the existing authority-controlled enrollment path; the challenge endpoint is not an enrollment endpoint;
+- generate a per-installation key pair and keep private material behind an Android Keystore/provider abstraction;
+- verify Ed25519 availability and key-protection guarantees across the app's supported Android API range (the project currently declares minSdk 24); never silently downgrade to an unprotected or weaker key;
+- serialize the session body once, retain its exact bytes for both requests, and test the base64 and signature headers against the server's actual decoder;
+- test replay, expiry, malformed signatures, app restart, key rotation/revocation, server clock boundaries and concurrent revocation;
+- do not label a software-backed fallback hardware-backed.
+
+This is a backend/client integration gap, not evidence that the server-side proof protocol is absent.
+
+### 8.6 Cross-segment key-version and recovery invariants
+
+The current `KeyLifecycle` exposes historical metadata through `get_version()` and `history()`, and external key retrieval is version-specific through `ExternalKeyBoundary.get_key(key_id, version)`. The current `AuthenticatedCipher` contract remains key-ID based and the encrypted envelope does not yet bind a key version. Integration must not make historical ciphertext unreadable after rotation.
+
+Before implementing the adapter, define separate policies for:
+- encryption: only the current active key version;
+- decryption: an explicitly permitted historical version, with retired/retiring semantics distinguished from revoked;
+- revocation: deny use by default, with any exceptional recovery path requiring separately authorized and audited policy;
+- migration: re-encrypt old records into a new envelope version without deleting the old record until the replacement is independently verified and durably committed.
+
+Bind the version into the authenticated envelope and AAD. Resolve key material by the envelope's exact version, never by silently substituting the latest active key. Do not persist key bytes in SQLite. Preserve backward decryption for existing envelope formats until a migration is proven complete.
+
+The StateJournal already wraps append in an active-key guard when a KeyLifecycle is supplied. Recovery remains a separate serialization boundary: SQLite-backed `run_if_normal()` is durable and serialized locally, while `run_concurrent_if_normal()` is intentionally unavailable for SQLite-backed controllers. Do not treat either local transaction as distributed worker fencing.
+
+### 8.7 Integration boundaries reconfirmed in this audit
+
+- **W08:** `PlatformExecutionAdapter` requires a connected-socket peer authorization callback before application bytes are sent. The contract and fake transport tests do not prove that every production Android, desktop, embedded or radio transport enforces it.
+- **W11:** `FederationQuorum` validates signatures and a fixed membership digest locally. It is not a Byzantine fault-tolerant replicated consensus implementation or a membership reconfiguration service.
+- **PCTF:** `architecture/PROOF_CARRYING_TRANSITION_FABRIC.md` remains an architecture proposal. It must map onto existing ActionGate, ProviderOperationLedger, Recovery, StateJournal and worker-envelope authority rather than introduce a parallel commit ledger.
+- **W05/W06/W12:** provider receipts, verifier attestations and audit digests establish bounded claims under configured trust roots; they do not independently establish external settlement or semantic truth.
