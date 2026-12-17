@@ -54,6 +54,19 @@ class FederationVoteJournal:
             raise RuntimeError("federation_vote_journal_closed")
 
     def _load(self, epoch: int, proposal_digest: str) -> tuple[NodeVote, ...]:
+        membership = self._db.execute(
+            "SELECT membership_digest FROM federation_epoch_memberships WHERE epoch=?",
+            (epoch,),
+        ).fetchone()
+        membership_digest = ""
+        if membership is not None:
+            if (
+                type(membership) is not tuple or len(membership) != 1
+                or type(membership[0]) is not str or len(membership[0]) != 64
+                or any(ch not in "0123456789abcdef" for ch in membership[0])
+            ):
+                raise RuntimeError("persisted_federation_membership_malformed")
+            membership_digest = membership[0]
         rows = self._db.execute(
             "SELECT node_id, epoch, proposal_digest, approved, signature "
             "FROM federation_votes WHERE epoch=? AND proposal_digest=? ORDER BY node_id",
@@ -75,7 +88,7 @@ class FederationVoteJournal:
             ):
                 raise RuntimeError("persisted_federation_vote_malformed")
             try:
-                votes.append(NodeVote(node_id, stored_epoch, digest, approved == 1, signature))
+                votes.append(NodeVote(node_id, stored_epoch, digest, approved == 1, signature, membership_digest))
             except (TypeError, ValueError):
                 raise RuntimeError("persisted_federation_vote_malformed") from None
         return tuple(votes)
