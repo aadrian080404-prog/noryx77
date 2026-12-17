@@ -398,6 +398,41 @@ class KeyLifecycle:
             self._history[(key_id, current.version)] = record
             return record
 
+    def resolve_active_key(
+        self,
+        key_id: str,
+        boundary: ExternalKeyBoundary,
+        *,
+        min_bytes: int = 16,
+        max_bytes: int = 4096,
+    ) -> tuple[KeyRecord, bytes]:
+        """Resolve active key material through an external custody boundary.
+
+        Lifecycle metadata is checked before every retrieval. The boundary
+        must bind the returned material to the requested identifier/version;
+        this local shape check is not a KMS attestation or custody guarantee.
+        No key material is cached or written to the lifecycle database.
+        """
+        if not isinstance(boundary, ExternalKeyBoundary):
+            raise TypeError("external_key_boundary_required")
+        if type(min_bytes) is not int or type(max_bytes) is not int:
+            raise ValueError("invalid_external_key_size_policy")
+        if not 1 <= min_bytes <= max_bytes <= 65536:
+            raise ValueError("invalid_external_key_size_policy")
+        record = self.require_active(key_id)
+        try:
+            material = boundary.get_key(record.key_id, record.version)
+        except Exception:
+            raise PermissionError("external_key_resolution_failed") from None
+        if type(material) is not bytes or not min_bytes <= len(material) <= max_bytes:
+            raise PermissionError("external_key_material_invalid")
+        # Re-read active metadata after retrieval. If a concurrent revoke or
+        # rotation occurred while the external call was in flight, discard it.
+        current = self.require_active(key_id)
+        if current != record:
+            raise PermissionError("external_key_lifecycle_changed_during_resolution")
+        return record, material
+
     def require_active(self, key_id: str) -> KeyRecord:
         self._validate_key_id(key_id)
         with self._lock:
