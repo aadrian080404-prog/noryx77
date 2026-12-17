@@ -192,3 +192,111 @@ def test_invalid_independent_attestation_leaves_no_partial_receipt_commit(tmp_pa
         assert ledger.get_provider_independent_attestation_envelope(OPERATION) is None
     finally:
         ledger.close()
+
+
+def _strict_executor(tmp_path, *, invalid_verifier=False):
+    from core.canonical_digest import canonical_json_bytes
+    from core.provider_resilience import (
+        ProviderOutcomeIndeterminate, ProviderReceiptExecutionResult,
+        ResilientProviderExecutor,
+    )
+    from core.provider_router import Provider
+
+    provider_private = Ed25519PrivateKey.generate()
+    verifier_private = Ed25519PrivateKey.generate()
+    execution_id = "executor-execution-1"
+    recovery_epoch = 22
+    task_digest = hashlib.sha256(b"executor-task").hexdigest()
+    provider_store = ProviderReceiptTrustStore(
+        (ProviderReceiptKey(PROVIDER, "provider-key", 4, _public(provider_private)),),
+        clock=lambda: NOW,
+    )
+    verifier_store = VerifierTrustStore(
+        (VerifierKey(VERIFIER, "verifier-key", 5, _public(verifier_private)),),
+        clock=lambda: NOW,
+    )
+    ledger = ProviderOperationLedger(
+        str(tmp_path / "strict-executor.sqlite"),
+        provider_receipt_trust_store=provider_store,
+        provider_execution_context=lambda _operation_id: (execution_id, recovery_epoch),
+        require_provider_receipts=True,
+        verifier_attestation_trust_store=verifier_store,
+        verifier_task_digest=lambda _operation_id: task_digest,
+        require_independent_verifier_attestations=True,
+    )
+
+    def handler(parameters):
+        operation_id = parameters["operation_id"]
+        payload = parameters["payload"]
+        request_digest = hashlib.sha256(canonical_json_bytes({
+            "principal_id": "principal-1",
+            "capability": "payment",
+            "logical_target": "merchant-1",
+            "payload": payload,
+        })).hexdigest()
+        output = {"accepted": True, "amount": payload["amount"]}
+        result_digest = hashlib.sha256(canonical_json_bytes(output)).hexdigest()
+        unsigned_receipt = ProviderEffectReceipt(
+            PROVIDER, "provider-key", 4, operation_id, request_digest,
+            result_digest, execution_id, recovery_epoch, "applied",
+            NOW - 1, NOW + 60, b"\\x00" * 64,
+        )
+        receipt = replace(
+            unsigned_receipt,
+            signature=provider_private.sign(unsigned_receipt.statement()),
+        )
+        unsigned_attestation = VerifierAttestation(
+            VERIFIER, "verifier-key", 5, task_digest,
+            provider_effect_assessment_digest(receipt), execution_id,
+            recovery_epoch, NOW - 1, NOW + 60, True, b"\\x00" * 64,
+        )
+        signature = verifier_private.sign(unsigned_attestation.statement())
+        if invalid_verifier:
+            signature = b"\\x01" * 64
+        attestation = replace(unsigned_attestation, signature=signature)
+        return ProviderReceiptExecutionResult(output, receipt, attestation)
+
+    executor = ResilientProviderExecutor(operation_ledger=ledger)
+    executor.register(Provider(
+        PROVIDER, frozenset({"payment"}), handler,
+        supports_idempotency_key=True,
+    ))
+    return executor, ledger
+
+
+def test_resilient_executor_commits_only_provider_and_independent_verifier_proofs(tmp_path):
+    executor, ledger = _strict_executor(tmp_path)
+    try:
+        result = executor.execute(
+            "payment", {"amount": 42}, principal_id="principal-1",
+            logical_target="merchant-1", authorize=lambda *_: True,
+            operation_id="executor-operation-1",
+        )
+        assert result.output == {"accepted": True, "amount": 42}
+        assert ledger.get("executor-operation-1").status == "succeeded"
+        assert ledger.get_provider_receipt_envelope("executor-operation-1") is not None
+        assert ledger.get_provider_independent_attestation_envelope(
+            "executor-operation-1"
+        ) is not None
+    finally:
+        ledger.close()
+
+
+def test_resilient_executor_fences_effect_when_independent_proof_is_invalid(tmp_path):
+    executor, ledger = _strict_executor(tmp_path, invalid_verifier=True)
+    try:
+        with pytest.raises(ProviderOutcomeIndeterminate):
+            executor.execute(
+                "payment", {"amount": 42}, principal_id="principal-1",
+                logical_target="merchant-1", authorize=lambda *_: True,
+                operation_id="executor-invalid-proof-1",
+            )
+        assert ledger.get("executor-invalid-proof-1").status == "indeterminate"
+        assert ledger.get_provider_receipt_envelope(
+            "executor-invalid-proof-1"
+        ) is None
+        assert ledger.get_provider_independent_attestation_envelope(
+            "executor-invalid-proof-1"
+        ) is None
+    finally:
+        ledger.close()
