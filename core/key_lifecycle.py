@@ -268,7 +268,9 @@ class KeyLifecycle:
                 if record.state is not KeyState.ACTIVE:
                     raise PermissionError("key_not_active")
                 yield record
-                self._db.execute("COMMIT")
+                # The transaction is only a cross-process write lock. It must
+                # not publish lifecycle metadata, so release it with rollback.
+                self._db.execute("ROLLBACK")
             except BaseException:
                 if self._db.in_transaction:
                     self._db.execute("ROLLBACK")
