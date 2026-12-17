@@ -16,8 +16,19 @@ KEY_SIZE: Final[int] = 32
 NONCE_SIZE: Final[int] = 12
 TAG_SIZE: Final[int] = 16
 MAX_PLAINTEXT_SIZE: Final[int] = 64 * 1024 * 1024
+MAX_KEY_ID_BYTES: Final[int] = 256
+MAX_AAD_SIZE: Final[int] = 64 * 1024
 CRYPTO_VERSION: Final[int] = 1
 ALGORITHM: Final[str] = "AES-256-GCM"
+
+
+def _validate_key_id(key_id: object) -> bool:
+    if type(key_id) is not str or not key_id.strip():
+        return False
+    try:
+        return len(key_id.encode("utf-8")) <= MAX_KEY_ID_BYTES
+    except UnicodeEncodeError:
+        return False
 
 
 def derive_subkey(root_key: bytes, *, salt: bytes, context: bytes) -> bytes:
@@ -49,13 +60,13 @@ class EncryptedEnvelope:
 
     def is_well_formed(self) -> bool:
         return (
-            isinstance(self.key_id, str) and bool(self.key_id.strip())
-            and isinstance(self.nonce, bytes) and len(self.nonce) == NONCE_SIZE
-            and isinstance(self.ciphertext, bytes)
+            _validate_key_id(self.key_id)
+            and type(self.nonce) is bytes and len(self.nonce) == NONCE_SIZE
+            and type(self.ciphertext) is bytes
             and TAG_SIZE <= len(self.ciphertext) <= MAX_PLAINTEXT_SIZE + TAG_SIZE
-            and isinstance(self.aad, bytes)
-            and self.version == CRYPTO_VERSION
-            and self.algorithm == ALGORITHM
+            and type(self.aad) is bytes and len(self.aad) <= MAX_AAD_SIZE
+            and type(self.version) is int and self.version == CRYPTO_VERSION
+            and type(self.algorithm) is str and self.algorithm == ALGORITHM
         )
 
 
@@ -109,9 +120,11 @@ class AuthenticatedCipher:
             raise TypeError("plaintext_must_be_bytes")
         if len(plaintext) > MAX_PLAINTEXT_SIZE:
             raise ValueError("plaintext_size_exceeded")
-        if not isinstance(aad, bytes):
+        if type(aad) is not bytes:
             raise TypeError("aad_must_be_bytes")
-        if not isinstance(key_id, str) or not key_id.strip():
+        if len(aad) > MAX_AAD_SIZE:
+            raise ValueError("aad_size_exceeded")
+        if not _validate_key_id(key_id):
             raise ValueError("invalid_key_id")
         key = self.provider.get_key(key_id)
         if not isinstance(key, bytes) or len(key) != KEY_SIZE:
