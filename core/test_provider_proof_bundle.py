@@ -150,7 +150,7 @@ class ProviderEffectProofBundleTests(unittest.TestCase):
         unsigned_attestation = replace(
             self.attestation,
             assessments_sha256=provider_effect_assessment_digest(receipt),
-            signature=b"\\x00" * 64,
+            signature=b"\x00" * 64,
         )
         attestation = replace(
             unsigned_attestation,
