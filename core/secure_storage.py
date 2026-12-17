@@ -183,7 +183,8 @@ class EncryptedRecordStore:
                         key_version=excluded.key_version
                     """,
                     (self.namespace, record_id, envelope.key_id, envelope.nonce,
-                     envelope.ciphertext, envelope.aad, envelope.version, envelope.algorithm,\n                     envelope.key_version),
+                     envelope.ciphertext, envelope.aad, envelope.version, envelope.algorithm,
+                     envelope.key_version),
                 )
                 self._db.execute("COMMIT")
             except Exception:
@@ -257,7 +258,8 @@ class EncryptedRecordStore:
                         key_version=excluded.key_version
                         """,
                         (self.namespace, record_id, envelope.key_id, envelope.nonce,
-                         envelope.ciphertext, envelope.aad, envelope.version, envelope.algorithm,\n                     envelope.key_version),
+                         envelope.ciphertext, envelope.aad, envelope.version, envelope.algorithm,
+                     envelope.key_version),
                     )
                 self._db.execute("COMMIT")
             except BaseException:
@@ -352,7 +354,8 @@ class EncryptedRecordStore:
                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         (self.namespace, record_id, envelope.key_id, envelope.nonce,
-                         envelope.ciphertext, envelope.aad, envelope.version, envelope.algorithm,\n                     envelope.key_version),
+                         envelope.ciphertext, envelope.aad, envelope.version, envelope.algorithm,
+                     envelope.key_version),
                     )
                 self._db.execute("COMMIT")
                 return len(missing)

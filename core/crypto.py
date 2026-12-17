@@ -192,7 +192,7 @@ class AuthenticatedCipher:
         cls, key_id: str, aad: bytes, *,
         version: int = CRYPTO_VERSION, key_version: int | None = None,
     ) -> bytes:
-        identity = key_id.encode("utf-8") + b"\\x00"
+        identity = key_id.encode("utf-8") + b"\x00"
         if version == CRYPTO_VERSION and key_version is None:
             return cls._AAD_PREFIX_V1 + identity + aad
         if (
@@ -202,7 +202,7 @@ class AuthenticatedCipher:
         ):
             return (
                 cls._AAD_PREFIX_V2 + identity
-                + key_version.to_bytes(8, "big") + b"\\x00" + aad
+                + key_version.to_bytes(8, "big") + b"\x00" + aad
             )
         raise ValueError("invalid_cipher_key_version_metadata")
 
