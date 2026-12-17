@@ -117,7 +117,7 @@ class SecurityContractTests(unittest.TestCase):
         grant = authority.issue(action, "exec-id", principal=old_identity)
         registry.revoke(old_identity.agent_id)
         new_identity, _ = AgentIdentityAuthority.generate(old_identity.agent_id)
-        registry.register(new_identity)
+        registry.rotate(new_identity, authorize_rotation=lambda _identity: True)
         self.assertFalse(gate.authorize(action, execution_id="exec-id", grant=grant, principal=new_identity).allowed)
 
     def test_tampered_principal_fingerprint_breaks_signature(self):
