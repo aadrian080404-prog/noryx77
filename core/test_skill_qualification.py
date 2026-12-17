@@ -576,3 +576,27 @@ def test_signed_reviewer_attestation_tampering_is_detected_on_restart(tmp_path):
     with pytest.raises(RuntimeError, match="skill_reviewer_attestation_invalid"):
         SkillQualificationRegistry(sqlite_path=path, identity_registry=identities)
     identities.close()
+
+
+def test_in_memory_signed_approval_stops_qualifying_after_reviewer_revocation():
+    from core.identity import AgentIdentityAuthority, IdentityRegistry
+
+    reviewer, private_key = AgentIdentityAuthority.generate("reviewer-revocable")
+    identities = IdentityRegistry()
+    identities.register(reviewer)
+    registry = SkillQualificationRegistry(identity_registry=identities)
+    qualify(registry)
+    attestation = AgentIdentityAuthority.sign(
+        reviewer, private_key,
+        registry.reviewer_statement("agent-1", "research", "1", DIGEST_A, 4),
+    )
+    registry.transition(
+        "agent-1", "research", "1", expected_status="tested",
+        new_status="approved", actor_id="reviewer-revocable",
+        evidence_digest=DIGEST_A, reviewer_attestation=attestation,
+    )
+    assert registry.is_eligible("agent-1", "research")
+    identities.revoke("reviewer-revocable")
+    with pytest.raises(RuntimeError, match="skill_reviewer_attestation_invalid"):
+        registry.is_eligible("agent-1", "research")
+    identities.close()
