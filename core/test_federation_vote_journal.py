@@ -8,7 +8,7 @@ DIGEST = "d" * 64
 
 
 def make_vote(node_id, approved=True, signature=b"valid"):
-    return NodeVote(node_id, 12, DIGEST, approved, signature)
+    return NodeVote(node_id, 12, DIGEST, approved, signature, make_quorum().membership_digest)
 
 
 def make_quorum():
@@ -112,7 +112,7 @@ def test_journal_pins_membership_to_epoch_and_rejects_reconfiguration(tmp_path):
     )
     with pytest.raises(PermissionError, match="federation_membership_changed_within_epoch"):
         journal.submit(
-            changed, (NodeVote("node-b", 12, DIGEST, True, b"valid"),),
+            changed, (NodeVote("node-b", 12, DIGEST, True, b"valid", changed.membership_digest),),
             proposal_digest=DIGEST, epoch=12,
         )
     assert tuple(v.node_id for v in journal.votes(epoch=12, proposal_digest=DIGEST)) == ("node-a",)
