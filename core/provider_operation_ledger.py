@@ -148,6 +148,7 @@ class ProviderOperationLedger:
                 operation_id TEXT NOT NULL,
                 attempt_count INTEGER NOT NULL,
                 attestation_digest TEXT NOT NULL,
+                receipt_digest TEXT NOT NULL,
                 envelope_json TEXT NOT NULL,
                 PRIMARY KEY(operation_id, attempt_count)
             )
@@ -589,10 +590,10 @@ class ProviderOperationLedger:
                 if attestation_envelope_json is not None:
                     self._db.execute(
                         "INSERT INTO provider_independent_attestations "
-                        "(operation_id,attempt_count,attestation_digest,envelope_json) "
-                        "VALUES (?,?,?,?)",
+                        "(operation_id,attempt_count,attestation_digest,receipt_digest,envelope_json) "
+                        "VALUES (?,?,?,?,?)",
                         (operation_id, current.attempt_count,
-                         attestation_digest, attestation_envelope_json),
+                         attestation_digest, receipt_digest, attestation_envelope_json),
                     )
                 status = "succeeded" if receipt.outcome == "applied" else "not_applied"
                 updated = self._transition(
@@ -639,7 +640,18 @@ class ProviderOperationLedger:
             ):
                 raise RuntimeError("persisted_provider_receipt_integrity_failure")
             try:
-                envelope = json.loads(row[1])
+                receipt_row = self._db.execute(
+                    "SELECT receipt_digest FROM provider_effect_receipts "
+                    "WHERE operation_id=? AND attempt_count=?",
+                    (operation_id, attempt_count if attempt_count is not None else self._db.execute(
+                        "SELECT attempt_count FROM provider_independent_attestations "
+                        "WHERE operation_id=? ORDER BY attempt_count DESC LIMIT 1",
+                        (operation_id,),
+                    ).fetchone()[0]),
+                ).fetchone()
+                if receipt_row is None or receipt_row[0] != row[1]:
+                    raise RuntimeError("persisted_provider_attestation_receipt_mismatch")
+                envelope = json.loads(row[2])
             except (TypeError, ValueError):
                 raise RuntimeError("persisted_provider_receipt_integrity_failure") from None
             if type(envelope) is not dict:
@@ -680,7 +692,7 @@ class ProviderOperationLedger:
             self._ensure_open()
             if attempt_count is None:
                 row = self._db.execute(
-                    "SELECT attestation_digest,envelope_json FROM provider_independent_attestations "
+                    "SELECT attestation_digest,receipt_digest,envelope_json FROM provider_independent_attestations "
                     "WHERE operation_id=? ORDER BY attempt_count DESC LIMIT 1",
                     (operation_id,),
                 ).fetchone()
@@ -693,9 +705,10 @@ class ProviderOperationLedger:
             if row is None:
                 return None
             if (
-                type(row) is not tuple or len(row) != 2
+                type(row) is not tuple or len(row) != 3
                 or type(row[0]) is not str or type(row[1]) is not str
-                or hashlib.sha256(row[1].encode("utf-8")).hexdigest() != row[0]
+                or type(row[2]) is not str
+                or hashlib.sha256(row[2].encode("utf-8")).hexdigest() != row[0]
             ):
                 raise RuntimeError("persisted_provider_attestation_integrity_failure")
             try:
