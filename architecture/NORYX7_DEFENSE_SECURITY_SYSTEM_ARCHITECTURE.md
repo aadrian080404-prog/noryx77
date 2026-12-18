@@ -752,3 +752,75 @@ This section prevents similarly named primitives from being mistaken for one int
 - Regression coverage includes shared runtime/control-plane recovery, restart after a trusted-only incident, crash during the intermediate incident transition, and signed artifact tampering.
 - Key implementation commits: `8a17ff692bdd6e20537f117aaf3a6446b9ed6b06`, `cff75b29761e06dd1ea1ce9d453fdbc96fcf8893`, `db54a7fe1eea6b0d5c9a6efa1692a78391dc9b3f`, `9bdcbe72e12f541ed13433cbcdbeb3957e517d07`, `26f51f6742c1f6c7044a6f6d99249f7b7630c4c9`, `d76e52032007474584016d4602f5624ce266bdec`, `cc039a83dfebd81e6a69a115a023e4af80ce1ad6`, `4452055d54126b17741fda6f44aeab98c19cd164`, `6f4ca7c9c31393b7fdf4938b05d7ee3508e51404`, `4f5239263f800a1c42c8e3e42572d7c2fd7af017`, `6809fa0776940f85ccaf6ed685203a6fa86b5650`, `171765f7463bb7717a2c9d39b9e329218c6aae1d`, `5e937926c99227df75df0ae7137fa6000a3a74c0`.
 - **Boundary:** SQLite durability does not establish distributed fencing across processes/nodes, hardware monotonicity, disaster recovery or independent audit anchoring. DefenseController's non-mode state (revocation/isolation/segmentation) and SecurityEventBus remain volatile. The protected profile is not yet a complete production deployment.
+
+
+## 24. Cross-plane execution-path connectivity audit — 2026-12-18
+
+This section records a source-level path audit, not a claim that the paths are already integrated. A component is not a security control merely because it has an authorization-looking method or a passing unit test. The complete path must carry the same authenticated principal, agent identity, capability, policy revision, recovery epoch, execution ID, evidence and commit authority from ingress to the actual side effect.
+
+### 24.1 Paths inspected
+
+| Path/component | Existing behavior observed | Security interpretation | Required connection |
+|---|---|---|---|
+| `core/agent_core.py:AgentCore.run` | `authorize` is optional; when absent, `brain.act` runs. `brain.verify` is invoked by the same brain object. | Suitable as a generic cognitive lifecycle, but neither per-step authorization nor independent result verification is guaranteed. | Separate internal reasoning from effectful actions. Every effectful step must become a typed capability request and cross the canonical ActionGate/worker-envelope/evidence/commit path. The brain's own verify result is not independent proof. |
+| `core/agent_fabric.py:AgentFabric.dispatch` | Checks a non-empty principal string, context consistency, registered agent identity, optional qualification and a caller-supplied boolean authorization callback. Then calls `AgentCore.run`. | Stronger admission seam, but the callback's authority and durability are external; it authorizes the request/binding, not necessarily every concrete planned effect. | Bind the callback to the authenticated server principal and policy revision; require per-effect authorization at the actual capability boundary; share identity/revocation/recovery authorities with the runtime. |
+| `core/agent_mesh.py:AgentMesh.route` | Selects a registered node by role with round-robin fairness. | Routing/selection only; not authentication, authorization, qualification or a lease. | Mesh output is a candidate only. It must return to AgentFabric admission and the same protected execution envelope before any effect. |
+| `noryx7_runtime/engine.py:RuntimeEngine._dispatch` | With no adapter, dispatches the caller-provided executor directly. With an adapter but no identity registry, it dispatches without registered-identity validation. | Valid as a low-level/test execution mode; not an acceptable protected path. | Introduce and enforce an explicit protected execution profile that forbids direct executor dispatch and requires adapter identity, signing authority, durable journal and trusted runtime measurement before admission. Preserve a clearly named non-protected/test profile. |
+| `noryx7_runtime/capabilities.py:CapabilityBroker.execute` | Resolves exactly one capability and invokes its handler after checking only that execution and principal strings are non-empty. | Capability resolution is not authorization. Direct broker exposure can bypass upstream runtime policy. | Treat the broker as private dispatch infrastructure. No untrusted ingress may call it directly; privileged handler invocation must require an unforgeable, one-use authorization/admission token bound to the exact envelope and recovery epoch, or be callable only from the protected engine's internal dispatch scope. |
+| `core/security_integration.py:DefenseGate` | Converts a SecurityEnvelope into a DefenseController request. It is not automatically inserted into all paths above. | Useful bridge, but a bridge not on every effect path does not enforce a global policy. | Make it part of the canonical effect admission contract, not an optional preflight call. |
+| `core/security.py:SecurityBoundary` | Denies by default and checks recovery state, but creates an in-memory RecoveryController when one is omitted. | Safe for isolated tests/non-protected use; a separately constructed boundary can observe a different recovery authority from the runtime. | Protected composition must inject exactly the shared durable RecoveryController. Reject independent in-memory recovery authorities in protected mode. |
+
+### 24.2 Canonical path graph
+
+The required graph for every privileged action is:
+
+`Authenticated ingress → server-owned principal/session → agent admission → skill/version qualification → immutable action envelope → capability resolution → policy + segmentation + recovery/epoch gate → one-use effect authorization → adapter/device/provider dispatch → independent evidence verification → durable effect reconciliation → state commit → post-commit memory/audit projection`.
+
+The following are candidate-selection or cognition-only edges, never authority edges:
+
+- planner and model output;
+- AgentMesh role routing;
+- AgentCore brain reasoning, reflection and self-verification;
+- personality/cognitive strategy selection;
+- capability name matching;
+- local simulation or synthetic cyber-range outcomes;
+- transport acknowledgements and provider responses not independently authenticated.
+
+A candidate selected by any of these components must be re-admitted by the canonical path. No component may promote its own output into permission, proof or committed memory.
+
+### 24.3 Bypass classes that must be tested
+
+1. **Direct-call bypass:** invoke AgentCore, CapabilityBroker, adapter, executor or provider handler without gateway admission.
+2. **Alternate-runtime bypass:** enter through a legacy gateway, secondary runtime, browser/device bridge, offline path or internal API that does not share the canonical authorities.
+3. **Identity substitution:** change principal, agent ID, client label, key, session, audience or runtime identity between admission and dispatch.
+4. **Capability confusion:** request a capability by name/role but execute a different action, target, version or parameter set.
+5. **Epoch/revocation race:** revoke principal/agent/key/skill or enter recovery after authorization but before dispatch/commit.
+6. **Evidence substitution:** attach a receipt or verifier result for a different action, output, provider operation, runtime or predecessor digest.
+7. **Replay/duplicate effect:** repeat the same request after timeout, crash, lost acknowledgement, process restart or offline reconnection.
+8. **State divergence:** let control plane, ActionGate, SecurityBoundary, worker runtime, offline queue or federation observe different recovery, revocation or policy epochs.
+9. **Privilege through composition:** combine individually valid low-risk capabilities into a prohibited high-risk effect without aggregate authorization.
+10. **Fail-open through exceptions/configuration:** missing callback, missing verifier, unknown policy, corrupt journal, stale membership, clock rollback or disabled enforcement must never silently select a weaker path.
+
+### 24.4 Integration acceptance gates
+
+- Every entry point is inventoried and assigned an explicit profile: protected, non-protected computation-only, test-only or disabled. Unknown profile means deny.
+- A protected profile cannot accept caller-supplied executors, untrusted principal labels, optional authorization callbacks, in-memory recovery authorities or unsigned adapter identities.
+- Every effectful capability is reachable only through one canonical admission function; direct calls to the underlying broker/handler are blocked or cryptographically scoped to an admitted execution.
+- Sequential, parallel, native-agent, model-agent, browser, device and offline paths enforce equivalent invariants and produce the same evidence contract.
+- Tests invoke every public entry point directly, not just the intended gateway, and prove that bypass attempts produce zero side effects.
+- Compound tests cover principal/agent revocation, recovery epoch change, crash windows, replay, provider ambiguity, policy change, stale qualification and verifier unavailability between each pair of lifecycle stages.
+- Negative tests assert both denial and absence of external effects. A denial result after an effect has already happened is a failed security test.
+- Each successful path emits a verifiable trace linking the exact envelope, authority versions, capability, effect receipt, verifier identity, commit sequence and post-commit projection.
+- A path is marked integrated only after source wiring, adversarial tests and deployment evidence all agree. File presence, interface existence and isolated unit tests are insufficient.
+
+### 24.5 Immediate implementation order
+
+1. Inventory all public execution entry points and call sites for AgentCore, AgentFabric, AgentMesh, RuntimeEngine, CapabilityBroker, gateway adapters, browser/device adapters and offline dispatch.
+2. Add an explicit protected/non-protected profile boundary to RuntimeEngine; close direct executor and identity-less adapter paths only in protected mode, preserving computation-only/test usage.
+3. Ensure AgentFabric cannot authorize an agent's whole request and then allow unqualified effectful steps to escape per-action admission.
+4. Bind CapabilityBroker dispatch to the canonical authorization token/envelope and make direct privileged handler calls unreachable from untrusted surfaces.
+5. Inject shared identity, qualification, recovery, revocation, policy and audit authorities from one composition root; eliminate shadow registries in protected composition.
+6. Add a path-matrix test harness that runs the same adversarial cases against every ingress and compares side-effect traces.
+7. Only then promote the protected profile and run compound offline, partition, restart and multi-node campaigns.
+
+**Status:** source audit has identified concrete integration gaps. This section does not claim that they have been fixed. The next code changes must close the gaps with tests at the actual dispatch boundary, not by adding another disconnected security facade.
