@@ -243,3 +243,92 @@ def test_runtime_identity_rebinding_during_verification_fences_commit_and_preser
     assert len(dispatched) == 1 and committed == []
     assert journal.reservation("rebound-during-verification", "a") is not None
     assert journal.snapshot() == ()
+
+
+def test_identity_bound_dispatch_profile_rejects_missing_authorities():
+    with pytest.raises(ValueError, match="identity_bound_dispatch_requires_adapter_signer_registry_and_journal"):
+        RuntimeEngine(require_identity_bound_dispatch=True)
+
+
+def test_identity_bound_dispatch_profile_rejects_unsigned_or_split_journal():
+    identity, private_key = AgentIdentityAuthority.generate("agent-1")
+    registry = IdentityRegistry()
+    registry.register(identity)
+    signer = Ed25519AttestationSigner(private_key)
+    unsigned_journal = StateJournal(require_signatures=False)
+    with pytest.raises(ValueError, match="identity_bound_dispatch_requires_shared_signed_identity_journal"):
+        RuntimeEngine(
+            adapter=capability_adapter(),
+            attestation_signer=signer,
+            identity_registry=registry,
+            state_journal=unsigned_journal,
+            require_identity_bound_dispatch=True,
+        )
+    split_journal = StateJournal(
+        require_signatures=True,
+        verifier=signer,
+    )
+    with pytest.raises(ValueError, match="identity_bound_dispatch_requires_shared_signed_identity_journal"):
+        RuntimeEngine(
+            adapter=capability_adapter(),
+            attestation_signer=signer,
+            identity_registry=registry,
+            state_journal=split_journal,
+            require_identity_bound_dispatch=True,
+        )
+
+
+def test_identity_bound_dispatch_profile_forbids_caller_executor_without_side_effect():
+    identity, private_key = AgentIdentityAuthority.generate("agent-1")
+    registry = IdentityRegistry()
+    registry.register(identity)
+    signer = Ed25519AttestationSigner(private_key)
+    journal = StateJournal(
+        require_signatures=True,
+        verifier=signer,
+        identity_registry=registry,
+    )
+    engine = RuntimeEngine(
+        adapter=capability_adapter(),
+        attestation_signer=signer,
+        identity_registry=registry,
+        state_journal=journal,
+        require_identity_bound_dispatch=True,
+    )
+    called = []
+    with pytest.raises(PermissionError, match="direct_executor_forbidden_in_identity_bound_dispatch"):
+        engine.execute(
+            Intent("run", "user"),
+            [step("a")],
+            executor=lambda action: called.append(action) or "bypassed",
+            verifier=lambda action, output: True,
+        )
+    assert called == []
+
+
+def test_identity_bound_dispatch_profile_uses_shared_identity_for_dispatch_and_commit():
+    identity, private_key = AgentIdentityAuthority.generate("agent-1")
+    registry = IdentityRegistry()
+    registry.register(identity)
+    signer = Ed25519AttestationSigner(private_key)
+    journal = StateJournal(
+        require_signatures=True,
+        verifier=signer,
+        identity_registry=registry,
+    )
+    seen = []
+    engine = RuntimeEngine(
+        adapter=capability_adapter(seen, agent_id="agent-1"),
+        attestation_signer=signer,
+        identity_registry=registry,
+        state_journal=journal,
+        require_identity_bound_dispatch=True,
+    )
+    result = engine.execute(
+        Intent("run", "user"),
+        [step("a")],
+        verifier=lambda action, output: output == "ok",
+    )
+    assert result.status is ExecutionStatus.SUCCEEDED
+    assert len(seen) == 1
+    assert len(journal.snapshot()) == 1
