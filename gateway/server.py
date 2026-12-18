@@ -34,11 +34,14 @@ class NoryxGateway:
                 or not principal_proof_authority.durable
             ):
                 raise ValueError("durable_principal_proof_authority_required")
+        protected_profile_enabled = getattr(self.runtime, "protected_profile_enabled", None)
         if principal_proof_authority is not None and (
-            type(getattr(self.runtime, "protected_profile_enabled", None)) is not bool
-            or self.runtime.protected_profile_enabled is not True
+            type(protected_profile_enabled) is not bool
+            or protected_profile_enabled is not True
         ):
             raise ValueError("protected_worker_envelope_runtime_required")
+        if protected_profile_enabled is True and principal_proof_authority is None:
+            raise ValueError("principal_proof_authority_required_for_protected_profile")
         self.principal_proof_authority = principal_proof_authority
 
     def health(self) -> dict:
@@ -67,6 +70,8 @@ class NoryxGateway:
     def create_session(self, *, bootstrap_token: str, client_id: str) -> dict:
         if self.principal_proof_authority is not None:
             raise SessionError("authenticated_session_proof_required")
+        if getattr(self.runtime, "protected_profile_enabled", False) is True:
+            raise SessionError("principal_proof_authority_unavailable")
         token = self.auth.issue(bootstrap_token, client_id)
         return {"status": "session_issued", "client_id": client_id, "identity_kind": "untrusted_client_label", "session_token": token}
 
@@ -92,6 +97,11 @@ class NoryxGateway:
 
     def execute(self, *, session_token: str, text: str, execution_id: str | None = None) -> dict:
         identity = self.auth.verify(session_token)
+        if (
+            getattr(self.runtime, "protected_profile_enabled", False) is True
+            and identity["identity_kind"] != "authenticated_user_principal"
+        ):
+            raise SessionError("authenticated_session_proof_required")
         if identity["identity_kind"] == "authenticated_user_principal":
             if self.principal_proof_authority is None:
                 raise SessionError("principal_proof_authority_unavailable")
