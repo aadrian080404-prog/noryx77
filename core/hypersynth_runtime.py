@@ -34,7 +34,7 @@ class HypersynthRuntime:
         self.policy = PolicyEngine()
         self.recovery = recovery or RecoveryController()
         if qualification_registry is not None and not isinstance(qualification_registry, SkillQualificationRegistry): raise TypeError("invalid_skill_qualification_registry")
-        self.operational_fabric = OperationalAgentFabric(self.router, self.verifier, audit=self.audit, qualification_registry=qualification_registry) if qualification_registry is not None else None
+        self.operational_fabric = OperationalAgentFabric(self.router, self.verifier, audit=self.audit, qualification_registry=qualification_registry, protected_dispatch=True) if qualification_registry is not None else None
         if not isinstance(self.recovery, RecoveryController): raise TypeError("invalid_recovery_controller")
         self.identity_registry = getattr(self.router, "identity_registry", None)
         from .identity import IdentityRegistry
