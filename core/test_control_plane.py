@@ -111,3 +111,35 @@ def test_control_plane_can_share_the_runtime_recovery_authority():
     finally:
         runtime.close()
         recovery.close()
+
+
+def test_control_plane_rehydrates_defense_mode_from_durable_recovery_state(tmp_path):
+    path = str(tmp_path / "shared-recovery.sqlite3")
+    first_recovery = RecoveryController(sqlite_path=path)
+    first = Noryx7ControlPlane(
+        supply_chain=SupplyChainVerifier(),
+        recovery_controller=first_recovery,
+    )
+    first.incident()
+    assert first.status().defense_mode is DefenseMode.LOCKDOWN
+    first_recovery.close()
+
+    reopened_recovery = RecoveryController(sqlite_path=path)
+    reopened = Noryx7ControlPlane(
+        supply_chain=SupplyChainVerifier(),
+        recovery_controller=reopened_recovery,
+    )
+    try:
+        assert reopened.status().recovery_state is RecoveryState.TRUSTED_ONLY
+        assert reopened.status().defense_mode is DefenseMode.LOCKDOWN
+        reopened.begin_recovery()
+        assert reopened.status().recovery_state is RecoveryState.RECOVERY
+        assert reopened.status().defense_mode is DefenseMode.RECOVERY
+        reopened.mark_verified()
+        assert reopened.status().recovery_state is RecoveryState.VERIFIED
+        assert reopened.status().defense_mode is DefenseMode.RESTRICTED
+        reopened.resume_normal()
+        assert reopened.status().recovery_state is RecoveryState.NORMAL
+        assert reopened.status().defense_mode is DefenseMode.NORMAL
+    finally:
+        reopened_recovery.close()
