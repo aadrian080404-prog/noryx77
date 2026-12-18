@@ -55,6 +55,72 @@ def test_runtime_identity_requires_valid_external_attestation():
     assert len(identity.binding_digest()) == 64
 
 
+def test_runtime_identity_rejects_expired_attestation_at_use():
+    class MutableClock:
+        value = 100
+
+        def __call__(self):
+            return self.value
+
+    clock = MutableClock()
+    identity = RuntimeIdentity(verifier=AcceptingVerifier(), clock=clock)
+    attestation = Attestation(
+        "runtime-expiry", hashlib.sha256(b"expiry").hexdigest(),
+        90, 110, "expiry-nonce",
+    )
+    identity.bind(attestation)
+    binding = identity.binding_digest()
+    clock.value = 110
+
+    with pytest.raises(PermissionError, match="runtime_attestation_expired"):
+        identity.run_if_bound(binding, lambda: "must-not-run")
+    assert not identity.is_bound()
+
+
+def test_runtime_identity_rejects_clock_rollback_after_attestation():
+    class MutableClock:
+        value = 100
+
+        def __call__(self):
+            return self.value
+
+    clock = MutableClock()
+    identity = RuntimeIdentity(verifier=AcceptingVerifier(), clock=clock)
+    attestation = Attestation(
+        "runtime-clock-rollback", hashlib.sha256(b"rollback").hexdigest(),
+        90, 120, "rollback-nonce",
+    )
+    identity.bind(attestation)
+    binding = identity.binding_digest()
+    clock.value = 99
+
+    with pytest.raises(PermissionError, match="attestation_clock_rollback"):
+        identity.run_if_bound(binding, lambda: "must-not-run")
+    assert not identity.is_bound()
+
+
+def test_runtime_identity_rechecks_external_attestation_authority_on_use():
+    class MutableVerifier(AttestationVerifier):
+        accepted = True
+
+        def verify(self, attestation):
+            return self.accepted
+
+    verifier = MutableVerifier()
+    identity = RuntimeIdentity(verifier=verifier, clock=lambda: 100)
+    attestation = Attestation(
+        "runtime-revocation", hashlib.sha256(b"revocation").hexdigest(),
+        90, 120, "revocation-nonce",
+    )
+    identity.bind(attestation)
+    binding = identity.binding_digest()
+    verifier.accepted = False
+
+    with pytest.raises(PermissionError, match="attestation_verification_failed"):
+        identity.run_if_bound(binding, lambda: "must-not-run")
+    assert not identity.is_bound()
+
+
 def test_rejected_attestation_fails_closed():
     identity = RuntimeIdentity(verifier=RejectingVerifier(), clock=lambda: 100)
     attestation = Attestation("runtime-a", hashlib.sha256(b"measurement").hexdigest(), 90, 110, "nonce-a")
