@@ -14,11 +14,11 @@ def test_capability_metadata_preserves_handler_and_risk_contract():
         version="2.3.1", effect_class="pure",
     )
 
-    assert registry.resolve("lookup") is handler
+    expected = CapabilityMetadata("lookup", "2.3.1", "pure", "normal")
+    assert registry.resolve("lookup") == expected
+    assert not callable(registry.resolve("lookup"))
     assert registry.risk("lookup") == "normal"
-    assert registry.metadata("lookup") == CapabilityMetadata(
-        "lookup", "2.3.1", "pure", "normal",
-    )
+    assert registry.metadata("lookup") == expected
 
 
 def test_capability_metadata_defaults_to_unknown_effect_not_assumed_pure():
@@ -212,3 +212,12 @@ def test_frontier_capabilities_declare_effect_classes_explicitly():
     assert executor.capabilities.metadata("chess_analyze").effect_class == "pure"
     for name in ("payments", "flights", "insurance"):
         assert executor.capabilities.metadata(name).effect_class == "idempotent"
+
+
+def test_public_capability_resolution_never_exposes_handler_reference():
+    registry = CapabilityRegistry()
+    registry.register("lookup", handler, effect_class="pure")
+    resolved = registry.resolve("lookup")
+    assert isinstance(resolved, CapabilityMetadata)
+    assert not callable(resolved)
+    assert resolved.name == "lookup"
