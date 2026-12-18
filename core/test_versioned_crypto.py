@@ -227,3 +227,40 @@ def test_lifecycle_provider_never_exports_raw_key_material():
     envelope = cipher.encrypt(b"still works", key_id="no-export-root")
     assert cipher.decrypt(envelope) == b"still works"
     lifecycle.close()
+
+
+
+def test_in_memory_active_key_guard_discards_result_after_reentrant_revocation():
+    lifecycle = KeyLifecycle()
+    lifecycle.register("reentrant-active")
+
+    class RevokingBoundary(ExternalKeyBoundary):
+        def get_key(self, key_id, version):
+            lifecycle.revoke(key_id)
+            return b"Z" * KEY_SIZE
+
+    provider = KeyLifecycleKeyProvider(lifecycle, RevokingBoundary())
+    cipher = AuthenticatedCipher(provider)
+    with pytest.raises(PermissionError, match="key_lifecycle_changed_during_use"):
+        cipher.encrypt(b"must-not-be-published", key_id="reentrant-active")
+    lifecycle.close()
+
+
+def test_in_memory_decryption_guard_discards_plaintext_after_reentrant_revocation():
+    lifecycle = KeyLifecycle()
+    lifecycle.register("reentrant-decrypt")
+    boundary = _TestExternalBoundary()
+    boundary.add("reentrant-decrypt", 1, b"Y" * KEY_SIZE)
+    envelope = _versioned_cipher(lifecycle, boundary).encrypt(
+        b"must-not-be-returned", key_id="reentrant-decrypt",
+    )
+
+    class RevokingBoundary(ExternalKeyBoundary):
+        def get_key(self, key_id, version):
+            lifecycle.revoke_version(key_id, version)
+            return b"Y" * KEY_SIZE
+
+    provider = KeyLifecycleKeyProvider(lifecycle, RevokingBoundary())
+    with pytest.raises(PermissionError, match="key_lifecycle_changed_during_use"):
+        AuthenticatedCipher(provider).decrypt(envelope)
+    lifecycle.close()

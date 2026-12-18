@@ -258,6 +258,8 @@ class KeyLifecycle:
                 if record.state is not KeyState.ACTIVE:
                     raise PermissionError("key_not_active")
                 yield record
+                if self._records.get(key_id) != record:
+                    raise PermissionError("key_lifecycle_changed_during_use")
                 return
             owns_transaction = not self._db.in_transaction
             if owns_transaction:
@@ -297,6 +299,8 @@ class KeyLifecycle:
                 if record.state is KeyState.REVOKED:
                     raise PermissionError("key_version_revoked")
                 yield record
+                if self._history.get((key_id, version)) != record:
+                    raise PermissionError("key_lifecycle_changed_during_use")
                 return
             owns_transaction = not self._db.in_transaction
             if owns_transaction:
@@ -529,56 +533,85 @@ class KeyLifecycle:
                 self._records[key_id] = latest
             return revoked
 
-    def resolve_active_key(
+    def use_active_key(
         self,
         key_id: str,
         boundary: ExternalKeyBoundary,
+        operation,
         *,
         min_bytes: int = 16,
         max_bytes: int = 4096,
-    ) -> tuple[KeyRecord, bytes]:
-        """Resolve active key material through an external custody boundary.
+    ):
+        """Run one trusted crypto operation while active-key use is fenced.
 
-        Lifecycle metadata is checked before every retrieval. The boundary
-        must bind the returned material to the requested identifier/version;
-        this local shape check is not a KMS attestation or custody guarantee.
-        No key material is cached or written to the lifecycle database.
+        Raw key bytes are scoped to the callback and are never returned by this
+        lifecycle API. The callback must not retain or export the material.
         """
+        if not isinstance(boundary, ExternalKeyBoundary):
+            raise TypeError("external_key_boundary_required")
+        if not callable(operation):
+            raise TypeError("key_operation_required")
+        if type(min_bytes) is not int or type(max_bytes) is not int:
+            raise ValueError("invalid_external_key_size_policy")
+        if not 1 <= min_bytes <= max_bytes <= 65536:
+            raise ValueError("invalid_external_key_size_policy")
+        with self.active_key_guard(key_id) as record:
+            try:
+                material = boundary.get_key(record.key_id, record.version)
+            except Exception:
+                raise PermissionError("external_key_resolution_failed") from None
+            if type(material) is not bytes or not min_bytes <= len(material) <= max_bytes:
+                raise PermissionError("external_key_material_invalid")
+            return operation(record, material)
+
+    def resolve_active_key(
+        self, key_id: str, boundary: ExternalKeyBoundary, *,
+        min_bytes: int = 16, max_bytes: int = 4096,
+    ) -> tuple[KeyRecord, bytes]:
+        """Compatibility tombstone: raw lifecycle key export is forbidden."""
         if not isinstance(boundary, ExternalKeyBoundary):
             raise TypeError("external_key_boundary_required")
         if type(min_bytes) is not int or type(max_bytes) is not int:
             raise ValueError("invalid_external_key_size_policy")
         if not 1 <= min_bytes <= max_bytes <= 65536:
             raise ValueError("invalid_external_key_size_policy")
-        record = self.require_active(key_id)
-        try:
-            material = boundary.get_key(record.key_id, record.version)
-        except Exception:
-            raise PermissionError("external_key_resolution_failed") from None
-        if type(material) is not bytes or not min_bytes <= len(material) <= max_bytes:
-            raise PermissionError("external_key_material_invalid")
-        # Re-read active metadata after retrieval. If a concurrent revoke or
-        # rotation occurred while the external call was in flight, discard it.
-        current = self.require_active(key_id)
-        if current != record:
-            raise PermissionError("external_key_lifecycle_changed_during_resolution")
-        return record, material
+        raise PermissionError("scoped_key_operation_required")
 
-    def resolve_decryption_key(
+    def use_decryption_key(
         self,
         key_id: str,
         version: int,
         boundary: ExternalKeyBoundary,
+        operation,
         *,
         min_bytes: int = 16,
         max_bytes: int = 4096,
-    ) -> tuple[KeyRecord, bytes]:
-        """Resolve one exact historical version for decryption.
+    ):
+        """Run one trusted decrypt operation under the exact-version revocation fence."""
+        if not isinstance(boundary, ExternalKeyBoundary):
+            raise TypeError("external_key_boundary_required")
+        if type(version) is not int or version < 1:
+            raise ValueError("invalid_key_version")
+        if not callable(operation):
+            raise TypeError("key_operation_required")
+        if type(min_bytes) is not int or type(max_bytes) is not int:
+            raise ValueError("invalid_external_key_size_policy")
+        if not 1 <= min_bytes <= max_bytes <= 65536:
+            raise ValueError("invalid_external_key_size_policy")
+        with self.decryption_key_guard(key_id, version) as record:
+            try:
+                material = boundary.get_key(record.key_id, record.version)
+            except Exception:
+                raise PermissionError("external_key_resolution_failed") from None
+            if type(material) is not bytes or not min_bytes <= len(material) <= max_bytes:
+                raise PermissionError("external_key_material_invalid")
+            return operation(record, material)
 
-        ACTIVE and RETIRING versions may be read for migration/backward
-        compatibility. REVOKED versions are never resolved. The lifecycle
-        record is rechecked after the external call to close revoke races.
-        """
+    def resolve_decryption_key(
+        self, key_id: str, version: int, boundary: ExternalKeyBoundary, *,
+        min_bytes: int = 16, max_bytes: int = 4096,
+    ) -> tuple[KeyRecord, bytes]:
+        """Compatibility tombstone: raw lifecycle key export is forbidden."""
         if not isinstance(boundary, ExternalKeyBoundary):
             raise TypeError("external_key_boundary_required")
         if type(version) is not int or version < 1:
@@ -587,19 +620,7 @@ class KeyLifecycle:
             raise ValueError("invalid_external_key_size_policy")
         if not 1 <= min_bytes <= max_bytes <= 65536:
             raise ValueError("invalid_external_key_size_policy")
-        record = self.get_version(key_id, version)
-        if record.state is KeyState.REVOKED:
-            raise PermissionError("key_version_revoked")
-        try:
-            material = boundary.get_key(record.key_id, record.version)
-        except Exception:
-            raise PermissionError("external_key_resolution_failed") from None
-        if type(material) is not bytes or not min_bytes <= len(material) <= max_bytes:
-            raise PermissionError("external_key_material_invalid")
-        current = self.get_version(key_id, version)
-        if current != record:
-            raise PermissionError("key_lifecycle_changed_during_resolution")
-        return record, material
+        raise PermissionError("scoped_key_operation_required")
 
     def require_active(self, key_id: str) -> KeyRecord:
         self._validate_key_id(key_id)

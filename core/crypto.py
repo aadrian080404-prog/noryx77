@@ -129,13 +129,14 @@ class KeyLifecycleKeyProvider(VersionedKeyProvider):
     def encrypt_with_active_key(self, key_id: str, operation):
         if not callable(operation):
             raise TypeError("key_operation_required")
-        with self.lifecycle.active_key_guard(key_id) as record:
-            try:
-                material = self.boundary.get_key(record.key_id, record.version)
-            except Exception:
-                raise PermissionError("external_key_resolution_failed") from None
-            material = self._validate_material(material)
-            return record.version, operation(material, record.version)
+        return self.lifecycle.use_active_key(
+            key_id, self.boundary,
+            lambda record, material: (
+                record.version,
+                operation(self._validate_material(material), record.version),
+            ),
+            min_bytes=KEY_SIZE, max_bytes=KEY_SIZE,
+        )
 
     def get_versioned_key(self, key_id: str, key_version: int) -> bytes:
         """Forbid exporting lifecycle-managed key bytes outside a scoped operation."""
@@ -144,12 +145,11 @@ class KeyLifecycleKeyProvider(VersionedKeyProvider):
     def decrypt_with_versioned_key(self, key_id: str, key_version: int, operation):
         if not callable(operation):
             raise TypeError("key_operation_required")
-        with self.lifecycle.decryption_key_guard(key_id, key_version) as record:
-            try:
-                material = self.boundary.get_key(record.key_id, record.version)
-            except Exception:
-                raise PermissionError("external_key_resolution_failed") from None
-            return operation(self._validate_material(material))
+        return self.lifecycle.use_decryption_key(
+            key_id, key_version, self.boundary,
+            lambda _record, material: operation(self._validate_material(material)),
+            min_bytes=KEY_SIZE, max_bytes=KEY_SIZE,
+        )
 
     def decrypt_with_legacy_key(self, key_id: str, operation):
         if not callable(operation):

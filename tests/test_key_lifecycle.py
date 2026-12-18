@@ -522,10 +522,14 @@ def test_external_key_resolution_requires_active_metadata_and_bounded_exact_byte
     lifecycle = KeyLifecycle()
     lifecycle.register("signing")
     boundary = Boundary()
-    record, material = lifecycle.resolve_active_key("signing", boundary)
+    record, material_size = lifecycle.use_active_key(
+        "signing", boundary, lambda record, material: (record, len(material)),
+    )
     assert record.version == 1
-    assert material == b"k" * 32
+    assert material_size == 32
     assert boundary.calls == [("signing", 1)]
+    with pytest.raises(PermissionError, match="scoped_key_operation_required"):
+        lifecycle.resolve_active_key("signing", boundary)
 
 
 @pytest.mark.parametrize("material", [None, "not-bytes", bytearray(b"x" * 32), b"short", b"x" * 4097])
@@ -539,7 +543,7 @@ def test_external_key_resolution_rejects_malformed_or_unbounded_material(materia
     lifecycle = KeyLifecycle()
     lifecycle.register("signing")
     with pytest.raises(PermissionError, match="external_key_material_invalid"):
-        lifecycle.resolve_active_key("signing", Boundary())
+        lifecycle.use_active_key("signing", Boundary(), lambda _record, material: len(material))
 
 
 def test_external_key_resolution_rechecks_lifecycle_after_external_call():
@@ -553,8 +557,10 @@ def test_external_key_resolution_rechecks_lifecycle_after_external_call():
             lifecycle.revoke(key_id)
             return b"k" * 32
 
-    with pytest.raises(PermissionError, match="key_not_active"):
-        lifecycle.resolve_active_key("signing", RevokingBoundary())
+    with pytest.raises(PermissionError, match="key_lifecycle_changed_during_use"):
+        lifecycle.use_active_key(
+            "signing", RevokingBoundary(), lambda _record, material: len(material),
+        )
 
 
 def test_external_key_resolution_rejects_retired_key_without_calling_boundary():
@@ -572,7 +578,9 @@ def test_external_key_resolution_rejects_retired_key_without_calling_boundary():
     lifecycle.retire("signing")
     boundary = Boundary()
     with pytest.raises(PermissionError, match="key_not_active"):
-        lifecycle.resolve_active_key("signing", boundary)
+        lifecycle.use_active_key(
+            "signing", boundary, lambda _record, material: len(material),
+        )
     assert not boundary.called
 
 
@@ -591,11 +599,16 @@ def test_exact_historical_decryption_resolution_allows_retiring_version():
             return b"h" * 32
 
     boundary = Boundary()
-    record, material = lifecycle.resolve_decryption_key("storage", 1, boundary)
+    record, material_size = lifecycle.use_decryption_key(
+        "storage", 1, boundary,
+        lambda record, material: (record, len(material)),
+    )
     assert record.state is KeyState.RETIRING
     assert record.version == 1
-    assert material == b"h" * 32
+    assert material_size == 32
     assert boundary.calls == [("storage", 1)]
+    with pytest.raises(PermissionError, match="scoped_key_operation_required"):
+        lifecycle.resolve_decryption_key("storage", 1, boundary)
 
 
 def test_exact_version_revocation_blocks_historical_decryption_without_external_call():
@@ -617,7 +630,9 @@ def test_exact_version_revocation_blocks_historical_decryption_without_external_
 
     boundary = Boundary()
     with pytest.raises(PermissionError, match="key_version_revoked"):
-        lifecycle.resolve_decryption_key("storage", 1, boundary)
+        lifecycle.use_decryption_key(
+            "storage", 1, boundary, lambda _record, material: len(material),
+        )
     assert not boundary.called
 
 
@@ -649,5 +664,7 @@ def test_historical_key_resolution_discards_material_if_version_is_revoked_mid_c
             lifecycle.revoke_version(key_id, version)
             return b"h" * 32
 
-    with pytest.raises(PermissionError, match="key_lifecycle_changed_during_resolution"):
-        lifecycle.resolve_decryption_key("storage", 1, RevokingBoundary())
+    with pytest.raises(PermissionError, match="key_lifecycle_changed_during_use"):
+        lifecycle.use_decryption_key(
+            "storage", 1, RevokingBoundary(), lambda _record, material: len(material),
+        )
