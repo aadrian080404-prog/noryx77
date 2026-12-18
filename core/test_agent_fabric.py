@@ -178,3 +178,4 @@ def test_suspended_specialist_is_removed_from_dispatch():
     fabric.register(AgentBinding(agent, identity, ("general",)))
     with pytest.raises(PermissionError, match="no_authorized_agent"):
         fabric.dispatch("owner", AgentInput("hello"), "general")
+\n\ndef test_truthy_non_boolean_principal_authorization_is_rejected():\n    fabric, _ = make_fabric()\n    fabric._authorize_principal = lambda *args: 1\n    with pytest.raises(PermissionError, match="no_authorized_agent"):\n        fabric.dispatch("owner", AgentInput("hello"), "general")\n
