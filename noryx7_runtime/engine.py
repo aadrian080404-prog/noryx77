@@ -37,7 +37,7 @@ class RuntimeResult:
 
 class RuntimeEngine:
     """Operational kernel for the NORYX7 data plane."""
-    def __init__(self, *, max_actions: int = 32, clock: Callable[[], float] = time.monotonic, scheduler: Scheduler | None = None, adapter: ExecutionAdapter | None = None, attestation_signer: AttestationSigner | None = None, identity_registry: IdentityRegistry | None = None, runtime_id: str | None = None, state_journal: StateJournal | None = None, multi_auth_authority: SignedApprovalAuthority | None = None, authorization_provider: AuthorizationProvider | None = None, high_risk_action_types: set[str] | frozenset[str] | None = None, authorization_epoch: int = 0, replay_guard: AuthorizationReplayGuard | None = None, runtime_identity: RuntimeIdentity | None = None) -> None:
+    def __init__(self, *, max_actions: int = 32, clock: Callable[[], float] = time.monotonic, scheduler: Scheduler | None = None, adapter: ExecutionAdapter | None = None, attestation_signer: AttestationSigner | None = None, identity_registry: IdentityRegistry | None = None, runtime_id: str | None = None, state_journal: StateJournal | None = None, multi_auth_authority: SignedApprovalAuthority | None = None, authorization_provider: AuthorizationProvider | None = None, high_risk_action_types: set[str] | frozenset[str] | None = None, authorization_epoch: int = 0, replay_guard: AuthorizationReplayGuard | None = None, runtime_identity: RuntimeIdentity | None = None, require_identity_bound_dispatch: bool = False) -> None:
         if isinstance(max_actions, bool) or not isinstance(max_actions, int) or max_actions < 0: raise ValueError("max_actions must be a non-negative integer")
         if not callable(clock): raise TypeError("clock must be callable")
         if scheduler is not None and not isinstance(scheduler, Scheduler): raise TypeError("scheduler must be a Scheduler")
@@ -49,6 +49,12 @@ class RuntimeEngine:
         if runtime_identity is not None and not runtime_identity.is_bound(): raise PermissionError("runtime_attestation_required")
         if runtime_identity is not None and runtime_id is not None and runtime_identity.runtime_id != runtime_id: raise ValueError("runtime_identity_id_mismatch")
         if state_journal is not None and not isinstance(state_journal, StateJournal): raise TypeError("state_journal must be a StateJournal")
+        if not isinstance(require_identity_bound_dispatch, bool): raise TypeError("require_identity_bound_dispatch must be bool")
+        if require_identity_bound_dispatch:
+            if adapter is None or attestation_signer is None or identity_registry is None or state_journal is None:
+                raise ValueError("identity_bound_dispatch_requires_adapter_signer_registry_and_journal")
+            if not state_journal.require_signatures or state_journal.identity_registry is not identity_registry:
+                raise ValueError("identity_bound_dispatch_requires_shared_signed_identity_journal")
         if runtime_id is not None and (not isinstance(runtime_id, str) or not runtime_id): raise ValueError("runtime_id must be a non-empty string")
         if multi_auth_authority is not None and not isinstance(multi_auth_authority, SignedApprovalAuthority): raise TypeError("multi_auth_authority must be a SignedApprovalAuthority")
         if authorization_provider is not None and not callable(authorization_provider): raise TypeError("authorization_provider must be callable")
@@ -74,6 +80,7 @@ class RuntimeEngine:
         self._attestation_signer, self._identity_registry = attestation_signer, identity_registry; self._state_journal = state_journal
         self._runtime_identity = runtime_identity
         self._runtime_identity_digest = runtime_identity.binding_digest() if runtime_identity is not None else None
+        self._require_identity_bound_dispatch = require_identity_bound_dispatch
         self._runtime_id = runtime_identity.runtime_id if runtime_identity is not None else (runtime_id or uuid4().hex)
         self._multi_auth_authority, self._authorization_provider = multi_auth_authority, authorization_provider; self._high_risk_action_types = frozenset(high_risk_action_types); self._authorization_epoch = authorization_epoch; self._replay_guard = replay_guard
         if state_journal is not None and state_journal.runtime_id not in (None, self._runtime_id): raise ValueError("state journal runtime identity mismatch")
@@ -161,6 +168,9 @@ class RuntimeEngine:
 
         if executor is not None and not callable(executor):
             raise TypeError("executor must be callable")
+
+        if self._require_identity_bound_dispatch and executor is not None:
+            raise PermissionError("direct_executor_forbidden_in_identity_bound_dispatch")
 
         if self._adapter is None and executor is None:
             raise ValueError(
