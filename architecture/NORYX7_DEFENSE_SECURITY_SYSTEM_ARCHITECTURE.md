@@ -962,3 +962,15 @@ A further bypass was found below the broker layer: `ToolExecutor.capabilities` e
 The public `resolve` contract now returns immutable `CapabilityMetadata` only. Raw handler lookup is moved to the internal `_handler_for_dispatch` path used by ToolExecutor. A regression test verifies that public resolution is non-callable and exposes no handler reference.
 
 This is API-level confinement against accidental/ordinary bypasses, not a Python sandbox: in-process code with arbitrary object introspection can still reach underscore-prefixed attributes. Protected deployments must keep the registry and ToolExecutor inside the trusted process boundary and must not load untrusted Python plugins into that process. Strong isolation requires a separate process/OS capability boundary.
+
+
+### 25.12 Provider executor direct-call fencing
+
+The provider executor exposed a further bypass: a caller could invoke `ResilientProviderExecutor.execute` directly and supply its own permissive `authorize=lambda *_: True`, avoiding the outer `ToolExecutor`/ `ActionGate`.
+
+- When a `ResilientProviderExecutor` is attached to `ToolExecutor`, the executor is permanently bound to require an internal dispatch marker.
+- `ToolExecutor` supplies that marker only from its provider dispatch closure, which is itself invoked inside `ActionGate.authorize_and_execute`.
+- A direct call after binding is rejected before authorization, ledger preparation or provider invocation, even if the caller supplies a permissive callback.
+- Regression coverage attempts the direct call after a successful ToolExecutor-mediated operation and verifies that the provider handler is not called again.
+
+The marker is an in-process Python capability, not a process isolation primitive. It prevents accidental/public API bypass and makes the required composition explicit; it does not protect against hostile code already executing with unrestricted introspection in the same interpreter. Provider executor and handler references must remain confined to the trusted runtime process.
