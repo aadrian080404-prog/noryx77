@@ -953,3 +953,12 @@ This batch closes the hosted OperationalAgentFabric direct-run bypass and direct
 - Legacy mode remains for computation-only/compatibility use. It is not a protected effect execution path. The current HYPERSYNTH production composition uses `OperationalAgentFabric` for selection/admission and `CanonicalWorkerAdapter` for execution; it does not rely on generic `AgentFabric.dispatch`.
 
 The direct `AgentCore.run` method remains a generic cognition API. Its `brain.act` plugin is not mechanically sandboxed by Python's type system; therefore it must not be supplied with privileged effect handles in a protected deployment. Full enforcement requires process/capability isolation or typed action proposals routed to the canonical worker boundary, not a boolean callback.
+
+
+### 25.11 Capability handler reference confinement
+
+A further bypass was found below the broker layer: `ToolExecutor.capabilities` exposed a public `CapabilityRegistry.resolve(name)` that returned the raw callable handler. A caller holding the registry could therefore bypass `ToolExecutor.execute` and its ActionGate.
+
+The public `resolve` contract now returns immutable `CapabilityMetadata` only. Raw handler lookup is moved to the internal `_handler_for_dispatch` path used by ToolExecutor. A regression test verifies that public resolution is non-callable and exposes no handler reference.
+
+This is API-level confinement against accidental/ordinary bypasses, not a Python sandbox: in-process code with arbitrary object introspection can still reach underscore-prefixed attributes. Protected deployments must keep the registry and ToolExecutor inside the trusted process boundary and must not load untrusted Python plugins into that process. Strong isolation requires a separate process/OS capability boundary.
