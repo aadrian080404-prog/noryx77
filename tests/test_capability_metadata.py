@@ -241,6 +241,7 @@ def test_public_capability_resolution_never_exposes_handler_reference():
 
 def test_tool_executor_rejects_split_provider_recovery_authority():
     from core.actions import ActionGate
+    from core.limits import RuntimeLimits
     from core.provider_resilience import ResilientProviderExecutor
     from core.recovery import RecoveryController
     from core.security import SecurityBoundary
@@ -259,7 +260,7 @@ def test_tool_executor_rejects_split_provider_recovery_authority():
 
     policy = AllowPolicy()
     verifier = Verifier()
-    gate = ActionGate(policy, SecurityBoundary(policy, verifier), __import__("core.limits", fromlist=["RuntimeLimits"]).RuntimeLimits())
+    gate = ActionGate(policy, SecurityBoundary(policy, verifier), RuntimeLimits())
     separate_recovery = RecoveryController()
     provider = ResilientProviderExecutor(recovery_controller=separate_recovery)
     with pytest.raises(ValueError, match="provider_recovery_authority_mismatch"):
