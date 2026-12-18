@@ -19,6 +19,7 @@ from gateway.server import NoryxGateway
 from core.crypto import AuthenticatedCipher, InMemoryKeyProvider
 from core.operational_runtime import OperationalNORYXRuntime
 from core.skill_qualification import SkillQualificationRegistry
+from core.recovery import RecoveryController
 from noryx7_runtime.model_fabric import ModelFabric
 
 
@@ -58,7 +59,11 @@ def test_authenticated_gateway_protected_runtime_never_commits_uncommitted_outpu
             evidence_digest=evidence_digest,
         )
 
+    recovery = RecoveryController(
+        sqlite_path=str(tmp_path / "protected-recovery.sqlite3"),
+    )
     runtime = OperationalNORYXRuntime(
+        recovery_controller=recovery,
         model_fabric=ModelFabric(
             [_ProtectedProfileModel()],
             runtime_id="protected-gateway-integration",
@@ -218,4 +223,5 @@ def test_authenticated_gateway_protected_runtime_never_commits_uncommitted_outpu
             server.server_close()
         authority.close()
         runtime.close()
+        recovery.close()
         qualification.close()
