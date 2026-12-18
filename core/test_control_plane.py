@@ -86,3 +86,28 @@ def test_control_plane_artifact_admission_verifies_actual_artifact_bytes():
     assert control.admit_artifact(manifest, artifact) is True
     assert control.admit_artifact(manifest, b"tampered artifact") is False
     assert control.admit_artifact(manifest, None) is False
+
+
+def test_control_plane_can_share_the_runtime_recovery_authority():
+    from .recovery import RecoveryController
+    from .runtime import NORYXRuntime
+
+    recovery = RecoveryController()
+    runtime = NORYXRuntime(recovery_controller=recovery)
+    control = Noryx7ControlPlane(
+        supply_chain=SupplyChainVerifier(),
+        recovery_controller=recovery,
+    )
+    try:
+        assert runtime.recovery is recovery
+        assert control.recovery is recovery
+        control.incident()
+        assert runtime.recovery.snapshot() == (
+            RecoveryState.TRUSTED_ONLY,
+            3,
+        )
+        with pytest.raises(PermissionError, match="recovery_state_denies_execution"):
+            runtime.recovery.require_normal()
+    finally:
+        runtime.close()
+        recovery.close()
