@@ -104,6 +104,11 @@ class NORYXRuntime:
                 raise ValueError("encrypted_durable_state_journal_required_for_protected_profile")
             if not callable(independent_verifier):
                 raise ValueError("independent_verifier_required_for_protected_profile")
+            if (
+                type(recovery_controller) is not RecoveryController
+                or recovery_controller.durable is not True
+            ):
+                raise ValueError("durable_recovery_controller_required_for_protected_profile")
         self.qualification_registry = qualification_registry
         self._model_fabric = model_fabric
         if user_understanding is not None and not isinstance(user_understanding, UserUnderstandingEngine):
