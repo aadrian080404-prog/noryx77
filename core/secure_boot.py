@@ -108,21 +108,22 @@ class SecureBootChain:
         ).encode("utf-8")
         return hashlib.sha256(payload).hexdigest()
 
-    def verify_stage(self, stage: str, artifact_digest: str, expected_digest: str) -> bool:
+    def verify_stage(self, stage: str, artifact: bytes, expected_digest: str) -> bool:
         if len(self._verified) >= len(self.required_stages):
             return False
         expected_stage = self.required_stages[len(self._verified)]
         if type(stage) is not str or stage != expected_stage:
             return False
         if (
-            type(artifact_digest) is not str
-            or len(artifact_digest) != 64
-            or any(char not in "0123456789abcdef" for char in artifact_digest)
+            type(artifact) is not bytes
+            or not artifact
             or type(expected_digest) is not str
             or len(expected_digest) != 64
             or any(char not in "0123456789abcdef" for char in expected_digest)
-            or not hmac.compare_digest(artifact_digest, expected_digest)
         ):
+            return False
+        artifact_digest = hashlib.sha256(artifact).hexdigest()
+        if not hmac.compare_digest(artifact_digest, expected_digest):
             return False
         self._verified.append((stage, artifact_digest))
         return True
