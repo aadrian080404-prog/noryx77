@@ -115,6 +115,21 @@ def test_side_effecting_capability_uses_durable_provider_executor(tmp_path):
     assert replay_check.valid is False
     assert ledger.get(operation_id).attempt_count == 1
     assert len(calls) == 1
+
+    # Once bound to ToolExecutor, a direct provider call cannot supply its own
+    # permissive authorizer to bypass the ActionGate.
+    with pytest.raises(
+        PermissionError,
+        match="provider_dispatch_requires_action_gate",
+    ):
+        provider.execute(
+            "charge", {"amount": 125},
+            principal_id=identity.agent_id,
+            logical_target="merchant:42",
+            authorize=lambda *_: True,
+            operation_id="direct-provider-bypass",
+        )
+    assert len(calls) == 1
     ledger.close()
 
 
