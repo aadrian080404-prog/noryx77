@@ -18,15 +18,24 @@ class OperationalAgentFabric:
     def __init__(
         self, router, verifier, audit=None,
         qualification_registry: SkillQualificationRegistry | None = None,
+        *, protected_dispatch: bool = False, worker_dispatch=None,
     ):
         if qualification_registry is not None and not isinstance(
             qualification_registry, SkillQualificationRegistry
         ):
             raise TypeError("invalid_skill_qualification_registry")
+        if type(protected_dispatch) is not bool:
+            raise TypeError("invalid_protected_dispatch_mode")
+        if worker_dispatch is not None and not callable(worker_dispatch):
+            raise TypeError("invalid_canonical_worker_dispatch")
+        if protected_dispatch and worker_dispatch is None:
+            raise ValueError("protected_dispatch_requires_canonical_worker_adapter")
         self.router = router
         self.verifier = verifier
         self.audit = audit
         self.qualification_registry = qualification_registry
+        self.protected_dispatch = protected_dispatch
+        self.worker_dispatch = worker_dispatch
         self.supervisor = AgentSupervisor(router, verifier, audit=audit)
         self._next_by_skill: dict[str, int] = {}
         self._lock = RLock()
@@ -184,7 +193,14 @@ class OperationalAgentFabric:
             return None, VerificationResult(False, "allocation", decision.reason)
         try:
             qualification_snapshot = self.qualification_snapshot(task, selected.agent_id)
-            result = selected.run(task)
+            if self.protected_dispatch:
+                # The callback must be the composition-root binding to the
+                # canonical worker adapter. Never fall back to selected.run.
+                result = self.worker_dispatch(
+                    selected, task, qualification_snapshot,
+                )
+            else:
+                result = selected.run(task)
         except PermissionError as exc:
             return None, VerificationResult(False, "allocation", str(exc).strip() or "qualification_denied")
         except Exception:
