@@ -837,3 +837,53 @@ A candidate selected by any of these components must be re-admitted by the canon
 - Regression tests cover missing authorities, unsigned/split journal, direct-executor bypass with zero side effects, and successful shared-identity dispatch plus signed journal append.
 - Implementation commits: `8f9fe2fd13ffb08b00fa1583e0be83522820f4b2`, `3cce61dcdf8646ec8727a2ca77a2dfad910f5be6`.
 - **Limit:** the default mode remains compatible and non-protected; the strict mode is opt-in. The journal implementation here is in-memory, and the mode does not by itself establish durable identity, hardware attestation, authenticated user principal, recovery fencing, capability policy, independent semantic verification or external-effect reconciliation. The protected deployment must wire these authorities together before promotion.
+
+
+## 25. Agent/capability/runtime cross-fabric audit — 2026-12-19
+
+This audit extends section 24 from individual dispatch seams to the actual composition of the native agent fabric, operational HYPERSYNTH fabric and low-level capability runtime. The findings below are source observations; they are not claims of completed integration.
+
+### 25.1 Distinct agent execution planes
+
+| Plane | Source behavior | What it establishes | What it does not establish |
+|---|---|---|---|
+| `AgentCore.run` | Calls `brain.understand`, `brain.plan`, optional `authorize`, then `brain.act` and same-brain `brain.verify`. | A bounded cognitive lifecycle and optional step hook. | No mandatory authorization, typed effect envelope, independent verifier or durable commit. |
+| `AgentFabric.dispatch` | Checks principal string/context consistency, binding identity, skill and optional qualification; calls external `authorize_principal`, then `AgentCore.run`. | Request-level agent admission and candidate rotation. | The boolean callback is not intrinsically tied to a server-authenticated principal, exact action digest, policy revision or recovery epoch; it does not force each `brain.act` through ActionGate. |
+| `OperationalAgentFabric.dispatch` | Selects via `AgentSupervisor`, optionally snapshots exact skill qualification, calls selected agent `run(task)`, then admits the result through the supervisor verifier and rechecks qualification. | Task contract checks, registered-agent identity checks where the router exposes them, output-shape verification and qualification revision recheck. | The supervisor's output verifier is not automatically an independent semantic verifier; this path does not by itself prove every internal effect was authorized or committed through the protected worker/provider ledger. |
+| `AgentMesh.route` | Selects a registered node by role using round-robin. | Candidate routing. | No agent genesis, authority, lease, execution proof or effect admission. |
+
+These planes are not interchangeable. `AgentFabric`/ `AgentCore` and `OperationalAgentFabric`/ `AgentSupervisor` are separate compositions with different contracts. Passing one plane's tests does not establish the other plane's security properties. The intended architecture must preserve internal cognition and agent formation while making every privileged effect cross one shared enforcement boundary.
+
+### 25.2 Capability boundary and direct-call exposure
+
+- `CapabilityBroker.resolve` performs unique action-type-to-capability matching. This is capability discovery, not authorization.
+- `CapabilityBroker.execute` directly invokes the resolved handler after checking only that execution and principal strings are non-empty.
+- `CapabilityAdapter.execute` similarly resolves and invokes the handler; it does not itself validate a signed authorization/admission token, policy revision, recovery epoch or principal proof.
+- `RuntimeEngine(require_identity_bound_dispatch=True)` prevents a caller-supplied executor and binds adapter dispatch to a registered signing identity, but it does not yet convert the adapter/broker seam into a one-use effect authorization boundary.
+- Consequently, a protected composition must not expose the broker or its handlers to untrusted callers. A later closure must bind the exact immutable ActionEnvelope, authenticated principal, agent identity, capability/version, policy revision and recovery epoch to a non-forgeable one-use admission object, consumed immediately before the side effect. A direct broker call without that object must fail before invoking the handler.
+
+### 25.3 HYPERSYNTH composition and recovery ownership
+
+- `HypersynthRuntime` constructs its `SecurityBoundary` and `ActionGate` from its own `self.recovery`, which is a shared instance inside that runtime composition. This is the correct local ownership pattern.
+- A separately constructed `Noryx7ControlPlane` can still own a different recovery controller unless the composition root explicitly injects the same durable instance. Local sharing within HYPERSYNTH does not imply system-wide sharing across control plane, gateway, operational runtime, browser, offline queue and provider workers.
+- HYPERSYNTH captures a recovery epoch before task execution and checks it again around the kernel result. This fences the HYPERSYNTH task boundary, but does not automatically fence an external provider effect or every direct capability handler.
+- `OperationalNORYXRuntime` accepts an optional qualification registry and requires independent-verifier wiring when its strict worker-envelope profile is enabled. Its posture report exposes configuration facts; configuration is not proof that all ingress paths actually use those authorities.
+- `OperationalNORYXRuntime` also accepts a ModelFabric dependency. A local ModelFabric can satisfy this interface without Internet, but the current composition does not yet prove that the native protection fabric can bootstrap and operate without any model-fabric dependency. Remote model routing must remain optional; the internal defense kernel must not rely on Internet or a remote model to establish identity, authorization, recovery or safety.
+
+### 25.4 Required unification work
+
+1. **Cognition/effect split:** AgentCore and HYPERSYNTH may reason, plan, reflect and propose. An effectful step must be represented as a typed immutable action request; the cognitive agent must not directly invoke a privileged handler.
+2. **Per-effect authority:** replace request-level boolean permission as the final control with an authorization decision bound to exact principal, agent, action, target, parameters, skill version, policy revision and recovery epoch.
+3. **Single admission path:** native agents, model-backed agents, browser, device, offline and internal APIs must converge on the same effect admission function. Candidate selection and model output must re-enter that function.
+4. **Capability confinement:** broker/handler direct calls must be denied outside the admitted execution scope. The one-use authorization must be consumed atomically before side effects; duplicate or stale tokens must have zero effect.
+5. **Independent proof:** distinguish same-agent self-check, structural output validation, provider receipt validation and independent semantic verification. Only the required independent verifier can authorize the verified transition.
+6. **Shared composition root:** inject one identity/revocation authority, qualification authority, recovery/epoch authority, policy revision, audit authority, provider ledger and state commit authority. Any separate instance must be explicitly classified as isolated/test-only.
+7. **No-Internet operation:** test boot, native agent formation, local cognition, identity, authorization, recovery, action admission, evidence and offline commit with external network/model providers absent. Networked model/provider adapters are optional capability providers, never safety authorities.
+8. **Adversarial path matrix:** for every public method and adapter, attempt direct invocation, principal substitution, capability confusion, stale qualification, recovery transition, key revocation, replay, provider timeout and process restart. Assert both the denial and zero external side effects.
+
+### 25.5 Immediate implementation and verification status
+
+- Corrected the `noryx7_runtime/test_engine.py` adapter fixture so recording a dispatched action does not accidentally change its simulated successful return value to `None`. The verifier remains unchanged and strict.
+- The correction was committed as `0eba57c0ed552b350653138c184785d7925ade7e`. New test, Core, Foundation, Runner Smoke, JARVIS Polyglot and Source Secrecy workflows were observed queued for this exact commit at the time of this audit. No pass is claimed until they complete.
+- The previous exact head `61580ae0ce27e412b890c4a6c6136c933bade03b` had 1,762 passed and 34 subtests passed, with one failure: `test_identity_bound_dispatch_profile_uses_shared_identity_for_dispatch_and_commit`. The same single fixture failure caused the Python test, Core Verification and Foundation Verification workflows to fail; the three other workflows passed. This is the evidence for the fixture correction, not proof that the corrected head passes.
+- No production capability-token closure or AgentCore effect split is claimed by this documentation update. Those remain the next code-level gates.
