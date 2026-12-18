@@ -143,3 +143,25 @@ def test_control_plane_rehydrates_defense_mode_from_durable_recovery_state(tmp_p
         assert reopened.status().defense_mode is DefenseMode.NORMAL
     finally:
         reopened_recovery.close()
+
+
+def test_control_plane_crash_during_incident_fails_into_trusted_only(tmp_path):
+    path = str(tmp_path / "interrupted-incident.sqlite3")
+    first = RecoveryController(sqlite_path=path)
+    first.incident()
+    first.close()
+
+    reopened = RecoveryController(sqlite_path=path)
+    control = Noryx7ControlPlane(
+        supply_chain=SupplyChainVerifier(),
+        recovery_controller=reopened,
+    )
+    try:
+        state, epoch = reopened.snapshot()
+        assert state is RecoveryState.TRUSTED_ONLY
+        assert epoch == 3
+        assert control.status().defense_mode is DefenseMode.LOCKDOWN
+        control.begin_recovery()
+        assert control.status().recovery_state is RecoveryState.RECOVERY
+    finally:
+        reopened.close()
