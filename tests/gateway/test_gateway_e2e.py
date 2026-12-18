@@ -59,6 +59,50 @@ def test_gateway_session_and_runtime_e2e():
     assert gateway.runtime.runtime.session_client_ids == ["noryx-browser-test"]
 
 
+def test_protected_runtime_requires_principal_proof_authority():
+    from gateway.auth import SessionError
+
+    runtime = FakeRuntime(protected_profile_enabled=True)
+    try:
+        NoryxGateway(
+            runtime_adapter=RuntimeAdapter(runtime),
+            bootstrap_token="bootstrap-test",
+            signing_secret="signing-test",
+        )
+    except ValueError as exc:
+        assert str(exc) == "principal_proof_authority_required_for_protected_profile"
+    else:
+        raise AssertionError("protected runtime accepted without principal proof authority")
+
+
+def test_protected_runtime_rejects_preexisting_bootstrap_session():
+    from gateway.auth import SessionError
+
+    runtime = FakeRuntime()
+    gateway = NoryxGateway(
+        runtime_adapter=RuntimeAdapter(runtime),
+        bootstrap_token="bootstrap-test",
+        signing_secret="signing-test",
+    )
+    session = gateway.create_session(
+        bootstrap_token="bootstrap-test",
+        client_id="preexisting-bootstrap-session",
+    )
+    runtime.protected_profile_enabled = True
+
+    try:
+        gateway.execute(
+            session_token=session["session_token"],
+            text="must not dispatch under protected profile",
+        )
+    except SessionError as exc:
+        assert str(exc) == "authenticated_session_proof_required"
+    else:
+        raise AssertionError("protected runtime accepted a preexisting bootstrap session")
+
+    assert runtime.session_client_ids == []
+
+
 def test_gateway_rejects_invalid_session():
     gateway = NoryxGateway(
         runtime_adapter=RuntimeAdapter(FakeRuntime()),
