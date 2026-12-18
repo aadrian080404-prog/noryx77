@@ -219,20 +219,27 @@ def test_qualification_snapshot_is_required_when_qualification_is_enabled():
 
 
 
-def test_protected_dispatch_requires_canonical_worker_callback():
+def test_protected_dispatch_without_worker_callback_fails_before_agent_run():
     qualifications = SkillQualificationRegistry(
         authorize_approver=lambda actor, agent, skill, digest: actor == "reviewer",
     )
+    qualify(qualifications, "agent-a")
     verifier, fabric = build_fabric(("agent-a",), qualifications)
-    try:
-        OperationalAgentFabric(
-            fabric.router, verifier, qualification_registry=qualifications,
-            protected_dispatch=True,
-        )
-    except ValueError as exc:
-        assert str(exc) == "protected_dispatch_requires_canonical_worker_adapter"
-    else:
-        raise AssertionError("protected dispatch accepted without canonical worker")
+    selected = fabric.router.get("agent-a")
+    direct_calls = []
+    selected.run = lambda *args, **kwargs: direct_calls.append(True)
+    protected = OperationalAgentFabric(
+        fabric.router, verifier, qualification_registry=qualifications,
+        protected_dispatch=True,
+    )
+    task = TaskSpec(
+        "task-no-worker", "research", "analyze evidence", "data",
+        execution_id="exec-no-worker",
+    )
+    result, check = protected.dispatch(task)
+    assert result is None and not check.valid
+    assert check.reason == "canonical_worker_adapter_unavailable"
+    assert direct_calls == []
 
 
 def test_protected_dispatch_uses_worker_callback_not_direct_agent_run():
