@@ -62,5 +62,6 @@ def test_secure_boot_chain_rejects_extra_stage_after_complete_chain():
     )
     for (stage, artifact), (_, digest) in zip(artifacts, stages):
         assert chain.verify_stage(stage, artifact, digest) is True
-    assert chain.verify_stage("extra", hashlib.sha256(b"extra").hexdigest(), hashlib.sha256(b"extra").hexdigest()) is False
+    extra = b"extra"
+    assert chain.verify_stage("extra", extra, hashlib.sha256(extra).hexdigest()) is False
     assert chain.admit(anchor_digest) is True
