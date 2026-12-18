@@ -816,11 +816,24 @@ A candidate selected by any of these components must be re-admitted by the canon
 ### 24.5 Immediate implementation order
 
 1. Inventory all public execution entry points and call sites for AgentCore, AgentFabric, AgentMesh, RuntimeEngine, CapabilityBroker, gateway adapters, browser/device adapters and offline dispatch.
-2. Add an explicit protected/non-protected profile boundary to RuntimeEngine; close direct executor and identity-less adapter paths only in protected mode, preserving computation-only/test usage.
-3. Ensure AgentFabric cannot authorize an agent's whole request and then allow unqualified effectful steps to escape per-action admission.
+2. **Initial implementation completed:** RuntimeEngine now has an opt-in `require_identity_bound_dispatch` profile. It requires an adapter, signer, IdentityRegistry and signed StateJournal sharing that exact registry; it rejects a caller-supplied executor before any side effect. The default compatibility mode remains non-protected and retains direct executor support.
+3. **Still open:** the new profile is not yet a full protected deployment profile. Its StateJournal is currently in-memory, it does not itself require externally attested RuntimeIdentity, and it does not yet compose the full principal/session, capability policy, recovery, qualification, independent verifier and provider-effect ledger contract. Do not equate identity-bound dispatch with production protection.
+4. Ensure AgentFabric cannot authorize an agent's whole request and then allow unqualified effectful steps to escape per-action admission.
 4. Bind CapabilityBroker dispatch to the canonical authorization token/envelope and make direct privileged handler calls unreachable from untrusted surfaces.
 5. Inject shared identity, qualification, recovery, revocation, policy and audit authorities from one composition root; eliminate shadow registries in protected composition.
 6. Add a path-matrix test harness that runs the same adversarial cases against every ingress and compares side-effect traces.
 7. Only then promote the protected profile and run compound offline, partition, restart and multi-node campaigns.
 
 **Status:** source audit has identified concrete integration gaps. This section does not claim that they have been fixed. The next code changes must close the gaps with tests at the actual dispatch boundary, not by adding another disconnected security facade.
+
+
+### 24.6 First runtime bypass closure — 2026-12-18
+
+- Added `RuntimeEngine(require_identity_bound_dispatch=True)` as an explicit opt-in strict dispatch mode.
+- Startup rejects missing adapter, signing authority, identity registry or state journal.
+- Startup rejects an unsigned journal and rejects a journal that does not share the exact same IdentityRegistry instance used by dispatch.
+- Execution rejects a caller-supplied `executor` before scheduling or dispatch, preventing the direct-executor bypass in this mode.
+- Adapter dispatch is identity-bound; signed journal commit uses the same identity registry, so the agent key checked at dispatch and commit is one authority rather than two independent registries.
+- Regression tests cover missing authorities, unsigned/split journal, direct-executor bypass with zero side effects, and successful shared-identity dispatch plus signed journal append.
+- Implementation commits: `8f9fe2fd13ffb08b00fa1583e0be83522820f4b2`, `3cce61dcdf8646ec8727a2ca77a2dfad910f5be6`.
+- **Limit:** the default mode remains compatible and non-protected; the strict mode is opt-in. The journal implementation here is in-memory, and the mode does not by itself establish durable identity, hardware attestation, authenticated user principal, recovery fencing, capability policy, independent semantic verification or external-effect reconciliation. The protected deployment must wire these authorities together before promotion.
