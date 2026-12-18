@@ -1,8 +1,12 @@
+import hashlib
+
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from .control_plane import Noryx7ControlPlane
 from .recovery import RecoveryState
-from .supply_chain import SupplyChainVerifier
+from .supply_chain import ArtifactManifest, SupplyChainVerifier, manifest_digest
 from .defense import DefenseMode
 
 
@@ -59,3 +63,26 @@ def test_control_plane_detects_desynchronized_security_planes_before_transition(
     assert control.recovery.snapshot() == (RecoveryState.NORMAL, 0)
     assert control.defense.mode is DefenseMode.LOCKDOWN
     assert control.status().event_count == 0
+
+
+def test_control_plane_artifact_admission_verifies_actual_artifact_bytes():
+    private_key = Ed25519PrivateKey.generate()
+    public_key = private_key.public_key().public_bytes(
+        serialization.Encoding.Raw,
+        serialization.PublicFormat.Raw,
+    )
+    artifact = b"verified NORYX7 component artifact"
+    artifact_digest = hashlib.sha256(artifact).hexdigest()
+    signature = private_key.sign(
+        manifest_digest("runtime-core", "1.0.0", artifact_digest)
+    )
+    manifest = ArtifactManifest(
+        "runtime-core", "1.0.0", artifact_digest, public_key, signature,
+    )
+    control = Noryx7ControlPlane(
+        supply_chain=SupplyChainVerifier({public_key}),
+    )
+
+    assert control.admit_artifact(manifest, artifact) is True
+    assert control.admit_artifact(manifest, b"tampered artifact") is False
+    assert control.admit_artifact(manifest, None) is False
