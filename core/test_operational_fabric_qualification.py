@@ -217,3 +217,77 @@ def test_qualification_snapshot_is_required_when_qualification_is_enabled():
     assert not check.valid
     assert check.reason == "qualification_snapshot_required"
 
+
+
+def test_protected_dispatch_requires_canonical_worker_callback():
+    qualifications = SkillQualificationRegistry(
+        authorize_approver=lambda actor, agent, skill, digest: actor == "reviewer",
+    )
+    verifier, fabric = build_fabric(("agent-a",), qualifications)
+    try:
+        OperationalAgentFabric(
+            fabric.router, verifier, qualification_registry=qualifications,
+            protected_dispatch=True,
+        )
+    except ValueError as exc:
+        assert str(exc) == "protected_dispatch_requires_canonical_worker_adapter"
+    else:
+        raise AssertionError("protected dispatch accepted without canonical worker")
+
+
+def test_protected_dispatch_uses_worker_callback_not_direct_agent_run():
+    qualifications = SkillQualificationRegistry(
+        authorize_approver=lambda actor, agent, skill, digest: actor == "reviewer",
+    )
+    qualify(qualifications, "agent-a")
+    verifier, fabric = build_fabric(("agent-a",), qualifications)
+    selected = fabric.router.get("agent-a")
+    direct_calls = []
+    selected.run = lambda *args, **kwargs: direct_calls.append(True)
+    worker_calls = []
+
+    def canonical_worker(agent, task, qualification_snapshot):
+        worker_calls.append((agent.agent_id, task.task_id, qualification_snapshot.revision))
+        output = "verified research result"
+        check = verifier.verify_output(output, stage="agent_result")
+        return AgentResult(
+            agent.agent_id, task.task_id, "completed", output, check, task.execution_id,
+        )
+
+    protected = OperationalAgentFabric(
+        fabric.router, verifier, qualification_registry=qualifications,
+        protected_dispatch=True, worker_dispatch=canonical_worker,
+    )
+    task = TaskSpec(
+        "task-protected", "research", "analyze evidence", "data",
+        execution_id="exec-protected",
+    )
+    result, check = protected.dispatch(task)
+
+    assert result is not None and check.valid
+    assert worker_calls == [("agent-a", "task-protected", 4)]
+    assert direct_calls == []
+
+
+def test_protected_dispatch_does_not_fallback_when_worker_callback_fails():
+    qualifications = SkillQualificationRegistry(
+        authorize_approver=lambda actor, agent, skill, digest: actor == "reviewer",
+    )
+    qualify(qualifications, "agent-a")
+    verifier, fabric = build_fabric(("agent-a",), qualifications)
+    selected = fabric.router.get("agent-a")
+    direct_calls = []
+    selected.run = lambda *args, **kwargs: direct_calls.append(True)
+    protected = OperationalAgentFabric(
+        fabric.router, verifier, qualification_registry=qualifications,
+        protected_dispatch=True,
+        worker_dispatch=lambda *args: (_ for _ in ()).throw(RuntimeError("worker unavailable")),
+    )
+    task = TaskSpec(
+        "task-worker-failure", "research", "analyze evidence", "data",
+        execution_id="exec-worker-failure",
+    )
+    result, check = protected.dispatch(task)
+    assert result is None and not check.valid
+    assert check.stage == "execution"
+    assert direct_calls == []
