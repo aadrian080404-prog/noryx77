@@ -44,12 +44,14 @@ class AgentFabric:
         authorize_principal: Callable[[str, AgentBinding, AgentInput], bool],
         max_agents: int = MAX_FABRIC_AGENTS,
         qualification_registry: SkillQualificationRegistry | None = None,
+        *, protected_dispatch: bool = False,
     ) -> None:
         if (
             not isinstance(skills, AgentSkillRegistry)
             or not isinstance(identities, IdentityRegistry)
             or not callable(authorize_principal)
             or (qualification_registry is not None and not isinstance(qualification_registry, SkillQualificationRegistry))
+            or type(protected_dispatch) is not bool
         ):
             raise TypeError("invalid fabric dependencies")
         if (
@@ -63,6 +65,7 @@ class AgentFabric:
         self._identities = identities
         self._authorize_principal = authorize_principal
         self._qualification_registry = qualification_registry
+        self._protected_dispatch = protected_dispatch
         self._max_agents = max_agents
         self._bindings: dict[str, AgentBinding] = {}
         self._next_by_skill: dict[str | None, int] = {}
@@ -89,6 +92,8 @@ class AgentFabric:
         request: AgentInput,
         required_skill: str | None = None,
     ) -> AgentResponse:
+        if self._protected_dispatch:
+            raise PermissionError("agent_fabric_requires_canonical_worker_dispatch")
         if not isinstance(principal_id, str) or not principal_id:
             raise ValueError("principal_id must be non-empty")
         if not isinstance(request, AgentInput):
