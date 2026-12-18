@@ -7,7 +7,7 @@ from .limits import RuntimeLimits
 from .policy import PolicyEngine
 from .security import SecurityBoundary
 from .identity import AgentIdentity
-from .provider_resilience import ResilientProviderExecutor
+from .provider_resilience import ResilientProviderExecutor, _PROVIDER_DISPATCH_AUTHORITY
 
 
 
@@ -148,6 +148,8 @@ class ToolExecutor:
             raise TypeError("invalid_explicit_effect_class_policy")
         self.verifier = verifier
         self.provider_executor = provider_executor
+        if self.provider_executor is not None:
+            self.provider_executor._bind_action_gate_dispatch()
         self.require_explicit_effect_class = require_explicit_effect_class
         self.capabilities = CapabilityRegistry()
 
@@ -261,6 +263,7 @@ class ToolExecutor:
                 operation_id=operation_id,
                 expected_effect_class=provider_contract.effect_class,
                 expected_contract_version=provider_contract.contract_version,
+                _dispatch_authority=_PROVIDER_DISPATCH_AUTHORITY,
             ).output
         else:
             dispatch = lambda: handler(action.target, dict(action.parameters))
