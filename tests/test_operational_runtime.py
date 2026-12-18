@@ -551,3 +551,35 @@ def test_operational_runtime_can_require_durable_encrypted_memory(tmp_path):
         assert runtime.memory.get("protected-memory").content == {"durable": True}
     finally:
         runtime.close()
+
+
+def test_operational_runtime_protects_agent_fabric_from_direct_run_bypass():
+    runtime = OperationalNORYXRuntime(
+        model_fabric=ModelFabric([FakeOperationalModel()], runtime_id="operational-protected-agent-fabric"),
+    )
+    try:
+        assert runtime.agent_fabric.protected_dispatch is True
+        assert runtime.agent_fabric.worker_dispatch is None
+        posture = runtime.security_posture()
+        assert posture["agent_dispatch_protected"] is True
+        assert posture["agent_canonical_worker_dispatch_configured"] is False
+
+        selected = runtime.router.get("noryx7-llm")
+        direct_calls = []
+        selected.run = lambda *args, **kwargs: direct_calls.append(True)
+        task = TaskSpec(
+            task_id="direct-agent-bypass",
+            task_type="conversation",
+            objective="Attempt direct dispatch outside the canonical worker adapter.",
+            input="test",
+            constraints={},
+            verification_requirements=("agent_result",),
+            risk_class="normal",
+            execution_id="direct-agent-bypass-execution",
+        )
+        result, check = runtime.agent_fabric.dispatch(task, preferred="noryx7-llm")
+        assert result is None and not check.valid
+        assert check.reason == "canonical_worker_adapter_unavailable"
+        assert direct_calls == []
+    finally:
+        runtime.close()
