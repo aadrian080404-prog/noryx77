@@ -25,7 +25,7 @@ class OperationalNORYXRuntime(NORYXRuntime):
         model_fabric=None, qualification_registry: SkillQualificationRegistry | None = None,
         provider_executor=None, independent_verifier=None,
         independent_attestation_provider=None, verifier_trust_store: VerifierTrustStore | None = None,
-        require_worker_envelope: bool = False,
+        require_worker_envelope: bool = False, recovery_controller=None,
     ):
         if type(require_worker_envelope) is not bool:
             raise ValueError("invalid_worker_envelope_policy")
@@ -68,6 +68,7 @@ class OperationalNORYXRuntime(NORYXRuntime):
             independent_attestation_provider=independent_attestation_provider,
             verifier_trust_store=verifier_trust_store,
             require_worker_envelope=require_worker_envelope,
+            recovery_controller=recovery_controller,
         )
         self.agent_runtime = AgentRuntime(self.router, self.identity_registry)
         self.agent_fabric = OperationalAgentFabric(
