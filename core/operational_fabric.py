@@ -221,4 +221,6 @@ class OperationalAgentFabric:
             "online": self.online(),
             "count": len(self.available()),
             "qualification_enforced": self.qualification_registry is not None,
+            "protected_dispatch": self.protected_dispatch,
+            "canonical_worker_dispatch_configured": self.worker_dispatch is not None,
         }
