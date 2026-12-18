@@ -20,6 +20,10 @@ from core.canonical_digest import canonical_json_bytes
 from core.recovery import RecoveryController, RecoveryState
 
 
+# In-process capability marker used only after ToolExecutor's ActionGate.
+_PROVIDER_DISPATCH_AUTHORITY = object()
+
+
 @dataclass(frozen=True)
 class ProviderReceiptExecutionResult:
     """Provider output accompanied by its signed effect receipt."""
@@ -90,6 +94,11 @@ class ResilientProviderExecutor:
         self.max_attempts = max_attempts
         self.operation_ledger = operation_ledger
         self.recovery_controller = recovery_controller
+        self._require_action_gate_authority = False
+
+    def _bind_action_gate_dispatch(self) -> None:
+        """Permanently require ToolExecutor's post-ActionGate dispatch marker."""
+        self._require_action_gate_authority = True
 
     def register(self, provider: Provider) -> None:
         self.router.register(provider)
@@ -106,7 +115,10 @@ class ResilientProviderExecutor:
         authorize_capability: str = "provider_execute",
         expected_effect_class: str | None = None,
         expected_contract_version: str | None = None,
+        _dispatch_authority=None,
     ) -> ResilientProviderResult:
+        if self._require_action_gate_authority and _dispatch_authority is not _PROVIDER_DISPATCH_AUTHORITY:
+            raise PermissionError("provider_dispatch_requires_action_gate")
         if type(principal_id) is not str or not principal_id.strip():
             raise PermissionError("provider_principal_required")
         if not callable(authorize):
