@@ -187,13 +187,18 @@ def test_operational_runtime_protected_profile_requires_qualification_authority(
 def test_operational_runtime_exposes_explicit_protected_worker_profile(tmp_path):
     from core.crypto import AuthenticatedCipher, InMemoryKeyProvider
     from core.skill_qualification import SkillQualificationRegistry
+    from core.recovery import RecoveryController
 
     qualifications = SkillQualificationRegistry(
         sqlite_path=str(tmp_path / "protected-profile-qualifications.sqlite"),
         authorize_approver=lambda actor, agent, skill, digest: actor == "independent-reviewer",
     )
     verifier = lambda task, assessments: None
+    recovery = RecoveryController(
+        sqlite_path=str(tmp_path / "protected-profile-recovery.sqlite"),
+    )
     runtime = OperationalNORYXRuntime(
+        recovery_controller=recovery,
         model_fabric=ModelFabric([FakeOperationalModel()], runtime_id="protected-profile-enabled"),
         qualification_registry=qualifications,
         state_journal_path=str(tmp_path / "protected-state.sqlite"),
@@ -222,6 +227,7 @@ def test_operational_runtime_exposes_explicit_protected_worker_profile(tmp_path)
     assert posture["state_journal_encrypted"] is True
     assert posture["independent_verifier_configured"] is True
     runtime.close()
+    recovery.close()
     qualifications.close()
 
 
