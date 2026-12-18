@@ -684,3 +684,58 @@ The Defense Foundation is complete only when all of the following are true on an
 16. all claims are tied to exact source SHA, configuration, platform, test outputs and authority attestations.
 
 Passing the software suite is necessary, not sufficient. Hardware, OS, network, KMS/HSM, provider and federation claims require tests and attestations at those boundaries. The target is bounded compromise, detectable integrity failure, contained blast radius, preserved evidence and recoverable operation—not an absolute claim of invulnerability.
+
+
+## 22. Existing defense subsystems: exact source mapping and integration status
+
+This section prevents similarly named primitives from being mistaken for one integrated control plane.
+
+### 22.1 Control-plane composition
+
+- `core/control_plane.py` already defines `Noryx7ControlPlane`, which composes `DefenseController`, `RecoveryController`, `SupplyChainVerifier`, `AdversarialEngine`, `SecurityEventBus` and an optional `ApollonianPersonality`.
+- Its incident/recovery methods synchronize two state machines and fail closed on detected desynchronization. Its event bus is explicitly best-effort evidence and must not control security transitions.
+- It currently creates its own default `RecoveryController` and `DefenseController`; it is not injected into `NORYXRuntime` or the canonical ActionGate/Recovery path. Treating it as a second live control plane would create divergent incident state. The required integration is shared-authority injection, not a second independent controller.
+- `Noryx7ControlPlane.admit_artifact` currently verifies a signed manifest but does not receive artifact bytes; it therefore does not call `SupplyChainVerifier.verify_artifact`. Admission must bind the actual bytes or a separately measured artifact digest to the signed manifest.
+- `SecurityEventBus` stores events in process memory. Its loss/capacity exhaustion must be visible but cannot roll back a lockdown or recovery transition.
+
+### 22.2 DefenseController and security bridges
+
+- `core/defense.py` supplies mode, revocation, isolation, segmentation, recovery catalog and immutable-manifest primitives. `DefenseController` keeps mode, revoked principals, isolated components, trusted components and events in memory. It is not a durable root authority.
+- `ImmutableCoreManifest.verify` compares a supplied digest mapping with its stored manifest. It does not measure live files, memory pages, firmware, process image or hardware state. The caller-supplied mapping is not remote attestation.
+- `core/security_integration.py` exposes `DefenseGate` and `SecurityEnvelope`; `core/security.py` exposes `SecurityBoundary`; `core/actions.py` exposes `ActionGate`. These are distinct boundaries today. The canonical integration must ensure one request is checked by one coherent authority chain, with defense/segmentation as an additional restrictive policy, not an alternative grant source.
+- `SecurityBoundary` uses a RecoveryController and ActionGate uses policy/security checks. The `Noryx7ControlPlane` RecoveryController must be the same instance if incident transitions are to fence runtime work.
+
+### 22.3 Boot, runtime attestation and supply chain
+
+- `core/supply_chain.py` has a real Ed25519 signed-manifest verifier and can verify actual artifact bytes through `verify_artifact`. Trusted release-key lifecycle, revocation, transparency, build provenance and runtime composition are still external integration requirements.
+- `core/secure_boot.py` is only a placeholder-style digest chain. `verify_stage` compares two caller-supplied digest strings; `admit` does not compare the derived chain with `TrustAnchor.digest`, verify a signed boot manifest, or obtain hardware/OS measurement. It MUST NOT be used as evidence of secure boot or production admission. Replace it with a platform attestation adapter or keep it explicitly test-only until then.
+- `core/attestation.py` provides an external verifier interface, nonce replay protection, optional durable nonce storage and a runtime binding. Source audit found that the original binding checked expiry only during bind and did not revalidate expiry/revocation on use. This was corrected on the integration branch: active use now rechecks attestation expiry, monotonic wall-clock progression and the external verifier; the binding digest includes the validity window. Regression tests cover expiry, clock rollback and verifier revocation. Code/test commits: `d84f267df75dbb7358a1b6ff6ec736944cc36b9c` and `163cc789d30269a0a233f63ceff6d214489a3237`.
+- `RuntimeIdentity` is not yet injected into the protected deployment composition root. The adapter's verifier must represent a real external trust authority; a test verifier that returns true is not platform attestation.
+
+### 22.4 Multi-party authorization and cryptographic channels
+
+- `core/multiauth.py` provides signed threshold approvals and a structural threshold proof helper. The signed authority currently keeps approver keys/revocation in process memory and is not universally wired into ActionGate or high-risk capability policy. The structural `ThresholdAuthorizer` is not cryptographic authorization.
+- `core/secure_channel.py` provides identity-bound authenticated frames and sequence/replay checks for a session. It does not itself install a transport, firewall or radio policy, and its receive sequence window is local to the channel instance. Every real transport must integrate it with current peer revocation and platform enforcement.
+- `core/perimeter.py` is a default-deny in-memory rule set. `core/egress.py` is the stronger durable application-policy seam and can bind a connected peer to a resolver snapshot; neither is an OS firewall or proof that all sockets/radios use the policy.
+
+### 22.5 Devices, distribution and offline continuity
+
+- `core/device.py` defines device identity/capability contracts and an adapter-facing gate. Grants are in memory; no hardware-backed enrollment, attestation, OS permission enforcement or device-key custody is established by this module alone.
+- `core/device_fabric.py` and `core/distributed.py` are in-memory device/topology/shard registries. They describe placement and capabilities; they do not implement authenticated replication, consensus, membership governance or fault-tolerant distributed state.
+- `core/offline.py` integrates an offline state machine, signed/authenticated snapshot seam, policy/recovery checks, encrypted queue interface, reconnect and conflict handling. `NORYXRuntime.configure_offline` can select a durable queue through `queue_path`; the default queue remains in memory.
+- `core/durable_offline_queue.py` supplies the SQLite encrypted outbox; `core/offline_anchor.py` supplies a SQLite monotonic snapshot anchor. These are useful durable local primitives, but the anchor is not a TPM/HSM monotonic counter, and durable queue plus anchor must be composed and restore-tested in the deployment.
+- Current `NORYXRuntime.run_offline` explicitly rejects protected-profile offline execution because the offline path does not yet produce the required independent semantic evidence. Therefore the existence of the offline queue is not proof that the full protected profile works offline.
+
+### 22.6 Agent formation, cognition and adversarial simulation
+
+- `core/agent_core.py` implements a lifecycle with understand/plan/authorize/act/observe/verify/reflect/respond. Its `brain.verify` callback is not, by itself, an independent verifier.
+- `core/agent_fabric.py` provides registered agent bindings with identity, skills, principal authorization and optional qualification. `core/agent_mesh.py` provides deterministic round-robin role selection only; it does not create agents or establish distributed scheduling/leases.
+- `core/agent_skills.py` is a bounded skill registry; skills do not grant authority. `core/self_improvement.py` is proposal-only and requires external admission after verification. None of these currently demonstrates automatic production agent genesis or autonomous self-qualification.
+- `core/personality.py` is bounded deterministic personality metadata; `UniversalIntelligenceFabric` routes among standard, Pythagorean, Apollonian and Eurelian strategies. These are cognitive routing/weighting primitives, not complete native Eurelian/Pythagorean cognition or the fluidodynamic/compressed-state machinery.
+- `core/adversarial.py` generates deterministic synthetic scenarios. `core/cyber_range.py` is a symbolic/synthetic simulation surface, not evidence of executing or defeating real-world exploits. Its outcomes must remain labelled simulation evidence.
+
+### 22.7 Structural completeness and assurance
+
+- `core/architecture_gate.py` and `core/architecture_registry.py` provide a structural gate over plane definitions and implementation-file existence. A passing result means the declared files and text fields exist; it does not prove runtime wiring, enforcement, test quality, threat coverage or platform security.
+- `core/system_fabric.py` defines an identity-consistency object for shared JARVIS/NORYX7 execution dependencies. It is an ownership/identity assertion, not a distributed security control plane.
+- Each subsystem above must be assigned one canonical owner, one enforcement point, one evidence contract and one recovery path. Duplicate in-memory registries and state machines must be injected from the same composition root or demoted to test-only adapters. No subsystem may be promoted to production security authority merely because its module or tests exist.
