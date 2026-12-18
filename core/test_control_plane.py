@@ -165,3 +165,16 @@ def test_control_plane_crash_during_incident_fails_into_trusted_only(tmp_path):
         assert control.status().recovery_state is RecoveryState.RECOVERY
     finally:
         reopened.close()
+
+
+def test_recovery_controller_durable_flag_distinguishes_memory_and_sqlite(tmp_path):
+    memory_only = RecoveryController()
+    durable = RecoveryController(
+        sqlite_path=str(tmp_path / "durable-recovery-flag.sqlite3"),
+    )
+    try:
+        assert memory_only.durable is False
+        assert durable.durable is True
+    finally:
+        memory_only.close()
+        durable.close()
