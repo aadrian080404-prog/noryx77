@@ -41,9 +41,13 @@ class RuntimeBoundaryTests(unittest.TestCase):
                 qualifications.close()
 
         from .crypto import AuthenticatedCipher, InMemoryKeyProvider
+        from .recovery import RecoveryController
 
         def protected_config(directory):
             return {
+                "recovery_controller": RecoveryController(
+                    sqlite_path=str(Path(directory) / "recovery.sqlite"),
+                ),
                 "qualification_registry": SkillQualificationRegistry(
                     sqlite_path=str(Path(directory) / "qualifications.sqlite"),
                 ),
@@ -89,6 +93,7 @@ class RuntimeBoundaryTests(unittest.TestCase):
                 finally:
                     runtime.close()
             finally:
+                config["recovery_controller"].close()
                 registry.close()
 
     def test_normal_task_completes(self):
