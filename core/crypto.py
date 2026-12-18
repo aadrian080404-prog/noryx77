@@ -138,11 +138,8 @@ class KeyLifecycleKeyProvider(VersionedKeyProvider):
             return record.version, operation(material, record.version)
 
     def get_versioned_key(self, key_id: str, key_version: int) -> bytes:
-        _record, material = self.lifecycle.resolve_decryption_key(
-            key_id, key_version, self.boundary,
-            min_bytes=KEY_SIZE, max_bytes=KEY_SIZE,
-        )
-        return self._validate_material(material)
+        """Forbid exporting lifecycle-managed key bytes outside a scoped operation."""
+        raise PermissionError("scoped_key_operation_required")
 
     def decrypt_with_versioned_key(self, key_id: str, key_version: int, operation):
         if not callable(operation):
@@ -168,15 +165,8 @@ class KeyLifecycleKeyProvider(VersionedKeyProvider):
         return self.decrypt_with_versioned_key(key_id, versions[0], operation)
 
     def get_key(self, key_id: str) -> bytes:
-        versions = tuple(
-            record.version for record in self.lifecycle.history()
-            if record.key_id == key_id
-        )
-        if not versions:
-            raise KeyError("unknown_key_id")
-        if len(versions) != 1:
-            raise PermissionError("legacy_ciphertext_key_version_ambiguous")
-        return self.get_versioned_key(key_id, versions[0])
+        """Lifecycle-managed keys are usable only through scoped crypto callbacks."""
+        raise PermissionError("scoped_key_operation_required")
 
 
 class InMemoryKeyProvider(KeyProvider):

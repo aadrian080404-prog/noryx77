@@ -210,3 +210,20 @@ def test_versioned_decryption_holds_revocation_fence_until_key_use_finishes(tmp_
         release.set()
         writer.close()
         revoker.close()
+
+
+
+def test_lifecycle_provider_never_exports_raw_key_material():
+    lifecycle = KeyLifecycle()
+    lifecycle.register("no-export-root")
+    boundary = _TestExternalBoundary()
+    boundary.add("no-export-root", 1, b"X" * KEY_SIZE)
+    provider = KeyLifecycleKeyProvider(lifecycle, boundary)
+    with pytest.raises(PermissionError, match="scoped_key_operation_required"):
+        provider.get_versioned_key("no-export-root", 1)
+    with pytest.raises(PermissionError, match="scoped_key_operation_required"):
+        provider.get_key("no-export-root")
+    cipher = AuthenticatedCipher(provider)
+    envelope = cipher.encrypt(b"still works", key_id="no-export-root")
+    assert cipher.decrypt(envelope) == b"still works"
+    lifecycle.close()
