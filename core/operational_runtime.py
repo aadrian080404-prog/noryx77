@@ -123,6 +123,8 @@ class OperationalNORYXRuntime(NORYXRuntime):
         independent_verifier = self.hypersynth.kernel.universal_intelligence.independent_verifier
         return {
             "worker_envelope_required": self.hypersynth.require_worker_envelope is True,
+            "agent_dispatch_protected": self.agent_fabric.protected_dispatch is True,
+            "agent_canonical_worker_dispatch_configured": self.agent_fabric.worker_dispatch is not None,
             "skill_qualification_configured": self.qualification_registry is not None,
             "state_journal_persistent": journal is not None,
             "state_journal_encrypted": journal is not None and journal.encrypted is True,
