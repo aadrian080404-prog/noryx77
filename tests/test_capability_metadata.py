@@ -83,6 +83,7 @@ def test_side_effecting_capability_uses_durable_provider_executor(tmp_path):
         supports_idempotency_key=True,
     ))
     tools = ToolExecutor(gate, verifier, provider_executor=provider)
+    assert provider.recovery_controller is gate.security.recovery
     tools.capabilities.register(
         "charge", lambda *_: pytest.fail("raw handler must not execute"),
         effect_class="non_idempotent",
@@ -236,3 +237,31 @@ def test_public_capability_resolution_never_exposes_handler_reference():
     assert isinstance(resolved, CapabilityMetadata)
     assert not callable(resolved)
     assert resolved.name == "lookup"
+
+
+def test_tool_executor_rejects_split_provider_recovery_authority():
+    from core.actions import ActionGate
+    from core.provider_resilience import ResilientProviderExecutor
+    from core.recovery import RecoveryController
+    from core.security import SecurityBoundary
+    from core.tools import ToolExecutor
+
+    class AllowPolicy:
+        def evaluate(self, action):
+            return {"allowed": True, "reason": "test_authorized"}
+        def allows(self, action):
+            return True
+
+    class Verifier:
+        def verify_output(self, output, *, stage):
+            from core.contracts import VerificationResult
+            return VerificationResult(True, stage, "verified")
+
+    policy = AllowPolicy()
+    verifier = Verifier()
+    gate = ActionGate(policy, SecurityBoundary(policy, verifier), __import__("core.limits", fromlist=["RuntimeLimits"]).RuntimeLimits())
+    separate_recovery = RecoveryController()
+    provider = ResilientProviderExecutor(recovery_controller=separate_recovery)
+    with pytest.raises(ValueError, match="provider_recovery_authority_mismatch"):
+        ToolExecutor(gate, verifier, provider_executor=provider)
+    separate_recovery.close()
