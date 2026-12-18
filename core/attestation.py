@@ -51,6 +51,8 @@ class RuntimeIdentity:
         self._runtime_id: str | None = None
         self._measurement: str | None = None
         self._nonce: str | None = None
+        self._attestation: Attestation | None = None
+        self._last_observed_at: int | None = None
         self._lock = RLock()
         self._used_nonces: set[str] = set()
         self._max_used_nonces = max_used_nonces
@@ -144,10 +146,53 @@ class RuntimeIdentity:
                 self._runtime_id = attestation.runtime_id
                 self._measurement = attestation.measurement
                 self._nonce = attestation.nonce
+                self._attestation = attestation
+                self._last_observed_at = now
             except Exception:
                 if self._db is not None and self._db.in_transaction:
                     self._db.execute("ROLLBACK")
                 raise
+
+    def _clear_binding(self) -> None:
+        self._runtime_id = None
+        self._measurement = None
+        self._nonce = None
+        self._attestation = None
+        self._last_observed_at = None
+
+    def _require_live_binding(self) -> None:
+        attestation = self._attestation
+        if (
+            attestation is None
+            or self._runtime_id is None
+            or self._measurement is None
+            or self._nonce is None
+            or self._last_observed_at is None
+        ):
+            raise PermissionError("runtime_not_attested")
+        try:
+            now = self._clock()
+        except Exception as exc:
+            self._clear_binding()
+            raise PermissionError("attestation_clock_invalid") from exc
+        if type(now) is not int or now < 0:
+            self._clear_binding()
+            raise PermissionError("attestation_clock_invalid")
+        if now < self._last_observed_at:
+            self._clear_binding()
+            raise PermissionError("attestation_clock_rollback")
+        if not attestation.issued_at <= now < attestation.expires_at:
+            self._clear_binding()
+            raise PermissionError("runtime_attestation_expired")
+        try:
+            verified = self._verifier.verify(attestation)
+        except Exception as exc:
+            self._clear_binding()
+            raise PermissionError("attestation_verification_failed") from exc
+        if verified is not True:
+            self._clear_binding()
+            raise PermissionError("attestation_verification_failed")
+        self._last_observed_at = now
 
     def _ensure_open(self) -> None:
         if self._closed:
@@ -157,22 +202,30 @@ class RuntimeIdentity:
     def runtime_id(self) -> str:
         with self._lock:
             self._ensure_open()
-            if self._runtime_id is None:
-                raise PermissionError("runtime_not_attested")
+            self._require_live_binding()
             return self._runtime_id
 
     def is_bound(self) -> bool:
         with self._lock:
             self._ensure_open()
-            return self._runtime_id is not None and self._measurement is not None and self._nonce is not None
+            if self._attestation is None:
+                return False
+            try:
+                self._require_live_binding()
+            except PermissionError:
+                return False
+            return True
 
     def binding_digest(self) -> str:
         with self._lock:
             self._ensure_open()
-            if self._runtime_id is None or self._measurement is None or self._nonce is None:
-                raise PermissionError("runtime_not_attested")
+            self._require_live_binding()
+            attestation = self._attestation
             return hashlib.sha256(
-                f"noryx7/identity/v1|{self._runtime_id}|{self._measurement}|{self._nonce}".encode()
+                (
+                    f"noryx7/identity/v2|{self._runtime_id}|{self._measurement}|"
+                    f"{self._nonce}|{attestation.issued_at}|{attestation.expires_at}"
+                ).encode()
             ).hexdigest()
 
     def run_if_bound(self, expected_digest: str, callback):
@@ -183,7 +236,13 @@ class RuntimeIdentity:
             raise ValueError("invalid_runtime_identity_digest")
         with self._lock:
             self._ensure_open()
-            current = self.binding_digest()
+            self._require_live_binding()
+            current = hashlib.sha256(
+                (
+                    f"noryx7/identity/v2|{self._runtime_id}|{self._measurement}|"
+                    f"{self._nonce}|{self._attestation.issued_at}|{self._attestation.expires_at}"
+                ).encode()
+            ).hexdigest()
             if not hmac.compare_digest(current, expected_digest):
                 raise PermissionError("runtime_identity_binding_changed")
             return callback()
@@ -193,9 +252,7 @@ class RuntimeIdentity:
             if not self._closed:
                 if self._db is not None:
                     self._db.close()
-                self._runtime_id = None
-                self._measurement = None
-                self._nonce = None
+                self._clear_binding()
                 self._closed = True
 
     def __enter__(self) -> "RuntimeIdentity":
