@@ -974,3 +974,15 @@ The provider executor exposed a further bypass: a caller could invoke `Resilient
 - Regression coverage attempts the direct call after a successful ToolExecutor-mediated operation and verifies that the provider handler is not called again.
 
 The marker is an in-process Python capability, not a process isolation primitive. It prevents accidental/public API bypass and makes the required composition explicit; it does not protect against hostile code already executing with unrestricted introspection in the same interpreter. Provider executor and handler references must remain confined to the trusted runtime process.
+
+
+### 25.13 Shared recovery authority across provider and ActionGate
+
+The provider boundary also carried an independent recovery controller option. If it differed from the recovery controller used by the ActionGate's SecurityBoundary, an incident transition could fence one plane while leaving the provider plane on a separate epoch.
+
+When ToolExecutor binds a ResilientProviderExecutor:
+- if the provider executor has no recovery controller, it receives the exact ActionGate SecurityBoundary recovery instance;
+- if it already has a different instance, composition fails with `provider_recovery_authority_mismatch`;
+- the provider executor remains bound to require the ActionGate dispatch marker.
+
+Tests assert both automatic shared-instance injection and rejection of split recovery authorities. This closes a local composition inconsistency; distributed fencing across nodes and provider-side cancellation/reconciliation remain separate work.
