@@ -1,0 +1,686 @@
+# NORYX7 Defense & Security System Architecture
+
+Status: canonical system-level integration specification for the Defense Foundation. This document consolidates the security baseline, protected deployment contract, PCTF transition protocol, W01-W12 implementation lanes, and the protection-first agent substrate. It is normative for future protected-profile integration. It is not a claim that every control is implemented or that a deployment is production protected.
+
+Target milestone: 2027-04-18.
+System boundary: NORYX7/NORYX77 as one continuous system. The protected substrate is designed to operate over NORYX7-controlled local, device, edge, regional and federated links. Public Internet connectivity is not a prerequisite for core operation. External connectivity, if separately enabled, is an explicitly authorized peripheral capability and never the root of identity, policy, coordination, memory or recovery.
+
+## 0. Architectural decision
+
+NORYX7 Defense is a distributed fabric of mutually checking authorities and enforcement points, not a central security daemon, master database, master key, single policy server, or omniscient agent. Every node has a bounded local authority; every cross-domain transition carries verifiable evidence; high-impact transitions require independent authority from separate failure domains.
+
+The fabric has five inseparable properties:
+
+1. **Prevention:** identity, capability, policy, qualification, resource and transport checks before effects.
+2. **Confinement:** least authority, segmentation, sandboxing, per-agent state isolation, bounded execution and blast-radius limits.
+3. **Evidence:** canonical intent, exact effect observation, independently verified proof, tamper-evident audit and causal history.
+4. **Continuity:** offline operation, revocation propagation, recovery epochs, durable queues, conflict preservation and safe rejoin.
+5. **Adaptation under governance:** protective agents may form, specialize and learn from verified outcomes, but cannot create their own authority, approve their own qualification, weaken global invariants or convert untrusted observations into trusted memory.
+
+No component is trusted because it is internal, local, encrypted, signed, AI-generated, or called a security component. Trust is established for a particular purpose, subject, version, audience, policy revision, epoch and time window.
+
+## 1. System invariants
+
+The following invariants apply to all enabled runtime paths, including gateway, HYPERSYNTH, browser/device, tool, provider, offline, mesh and federation paths.
+
+### I-01 — Explicit identity domains
+Principal, device, agent, worker, provider, verifier, reviewer, node, transport peer and operator identities are distinct typed identities. A label, session client ID, display name, model name or caller-supplied identifier never becomes an authenticated identity by propagation.
+
+### I-02 — Authority is not identity
+A valid identity or signature does not grant permission. Authorization is a separate, short-lived, purpose-bound decision over principal, capability, target, request digest, risk, policy revision, audience, expiry and recovery epoch.
+
+### I-03 — One canonical transition
+Every state-changing operation follows the same logical transition:
+PROPOSED → IDENTIFIED → AUTHORIZED → ADMITTED → DISPATCHED → OBSERVED → VERIFIED → COMMITTED.
+DENIED, EXPIRED, REVOKED, QUARANTINED, INDETERMINATE, ABORTED, RECOVERY_REQUIRED and COMPENSATION_REQUIRED are explicit outcomes. No enabled adapter may skip a stage.
+
+### I-04 — No unauthorized effect
+No tool, worker, provider, browser, device, transport or agent may perform a side effect outside the authorized capability and exact request digest.
+
+### I-05 — No self-approval
+The producer of an action, result, model output, provider effect, qualification proposal or security incident classification cannot be the sole authority that approves that same object.
+
+### I-06 — No false success
+A response, HTTP status, transport ACK, model completion, local callback, timeout absence, caller-provided digest or unsigned receipt is not proof of effect application, semantic correctness, financial settlement or commit.
+
+### I-07 — Unknown means indeterminate
+If an external effect may have occurred but cannot be proven applied or not applied, the operation remains INDETERMINATE. It is never blindly retried, failed over, compensated or reported complete.
+
+### I-08 — Revocation at use
+Identity, key, qualification, capability, policy, membership, device and transport revocations are rechecked at dispatch, result admission, verification and commit. A captured snapshot is evidence of what was seen, not a permanent grant.
+
+### I-09 — Monotonic restriction
+During uncertainty, partition, incident, failed verification, missing key, missing time authority or lost audit continuity, authority may remain the same or become more restrictive; it cannot silently expand.
+
+### I-10 — Isolation by default
+Agents, principals, tenants, devices, models, memory scopes, providers, execution contexts, management interfaces and trust anchors are isolated unless an explicit versioned rule permits a narrow communication edge.
+
+### I-11 — Verified learning only
+Learning from action is based on observed, provenance-bound and independently checked outcomes. Unverified outputs, hostile tool data, speculative inferences and unresolved effects cannot be promoted into authoritative memory or qualification evidence.
+
+### I-12 — Recovery preserves history
+Recovery, rollback, compensation, redaction, key rotation and replica reconciliation append new evidence. They never erase or rewrite an earlier committed transition.
+
+### I-13 — Offline is a first-class mode
+Core operation must not require public Internet, a cloud model, central clock, central database or continuously reachable coordinator. Offline authority is bounded by signed, expiring, locally verifiable capability snapshots and local policy.
+
+### I-14 — Security posture is evidence, not a boolean
+No generic secure=true or production_ready=true. Every posture claim identifies the exact control, enforcement boundary, authority, freshness, test evidence, deployment attestation and limitations.
+
+## 2. Trust domains and fault containment
+
+The system is partitioned into independently governed trust domains. Their number and placement are deployment-specific, but their separation is mandatory.
+
+| Domain | Contains | Must not control alone |
+|---|---|---|
+| D0 immutable boot and trust anchors | verified boot chain, root public keys, recovery catalog hashes, policy bootstrap | runtime actions or arbitrary data |
+| D1 identity and enrollment | principal/device/node registries, challenge authority, revocation state | capability policy or action execution |
+| D2 policy and capability | policy revisions, grants, risk classes, approval thresholds | identity enrollment or evidence truth |
+| D3 agent and worker execution | agent runtime, worker sandbox, skill qualification, task state | trust roots, reviewer keys or commit authority |
+| D4 effect adapters | provider, browser, device, file, payment and network adapters | their own final settlement approval |
+| D5 verification and evidence | independent verifiers, proof validators, evidence custody | producer execution or policy self-amendment |
+| D6 durable state and memory | encrypted journal, encrypted memory, outbox, projection repair | key custody or identity authority |
+| D7 transport and network | local links, mesh, LoRa, device links, optional external egress | principal or action authorization |
+| D8 federation | membership epochs, node attestations, replication and reconciliation | local node identity or unilateral global membership |
+| D9 governance and operations | reviewer authority, release approvals, incident command, audit witnesses | unreviewed changes to D0 or unilateral self-approval |
+
+A process may host multiple domains during development, but production assurance must document the resulting shared failure domains. Logical separation inside one process is not equivalent to OS/process/hardware separation.
+
+### 2.1 Compromise containment rule
+
+Compromise of one agent, provider, model, device, node, operator credential or network segment must not automatically yield:
+- another principal's identity or memory;
+- another agent's signing key or capabilities;
+- root policy or recovery authority;
+- authority to approve its own results;
+- authority to alter committed state or audit history;
+- unrestricted lateral movement to other segments;
+- authority to mint federation membership or revoke unrelated nodes.
+
+The system must define per-domain containment actions, including credential revocation, worker termination, process isolation, network quarantine, evidence preservation, affected-key rotation and trusted rejoin.
+
+### 2.2 Independent failure domains
+
+A verifier is independent only if its operator/authority, identity, key custody, execution boundary, data path and failure modes are sufficiently separate from the producer for the threat being addressed. Two functions in one process, two prompts to the same model, or two agents sharing the same compromised root are not independent merely because they have different names.
+
+For critical transitions, use threshold approval across distinct domains. Quorum size and tolerated faults must be explicit per deployment; do not describe a fixed-membership majority helper as Byzantine fault tolerant consensus.
+
+## 3. Defense planes
+
+The planes cooperate through typed contracts. None may silently take over another plane's authority.
+
+| Plane | Function | Canonical enforcement point | Exit evidence |
+|---|---|---|---|
+| P0 Root integrity | boot, immutable trust anchors, recovery images, signed updates | bootloader, OS verified boot, deployment admission | hardware/OS attestation plus measured manifest |
+| P1 Identity | enrollment, proof of possession, session binding, revocation | gateway and every node admission boundary | signed proof, registry revision, replay-safe challenge |
+| P2 Policy | principal/capability/target/risk authorization | ActionGate and equivalent device/provider gates | signed or authenticated decision bound to exact request |
+| P3 Agent execution | agent genesis, qualification, worker envelope, sandbox and scheduling | HYPERSYNTH canonical worker adapter | envelope, skill version, lease, resource limits, runtime identity |
+| P4 Effects | tool/provider/device/browser/network side effects | mandatory adapter and provider ledger | stable operation ID, dispatch record, observed effect proof |
+| P5 Verification | semantic, structural, cryptographic and policy validation | independent verifier boundary | verifier attestation bound to exact transition digests |
+| P6 State and memory | encrypted durable state, commit, memory, outbox and projections | transactional commit coordinator | durable journal sequence, transition root and repair record |
+| P7 Keys and cryptography | key custody, purpose separation, rotation, revocation, recovery | key provider and cryptographic adapters | versioned key attestation and lifecycle audit |
+| P8 Transport and device | peer identity, network segmentation, egress, radio/device controls | actual socket, OS firewall, radio and device APIs | observed peer binding and platform enforcement evidence |
+| P9 Recovery and continuity | fencing, incident response, restore and rejoin | recovery authority at each execution boundary | epoch transition, recovery receipt, clean revalidation |
+| P10 Federation | membership, causal exchange, quorum, replicated state | node admission and replication protocol | signed membership epoch, causal receipt, conflict proof |
+| P11 Governance and assurance | policy lifecycle, reviewers, threat model, tests, release | independent governance and deployment admission | signed approvals, reproducible test and audit bundle |
+
+## 4. Canonical transition protocol (PCTF)
+
+PCTF is the common evidence contract between the planes. It is not a second runtime and does not replace ActionGate, RecoveryController, ProviderOperationLedger, StateJournal or the memory store. Those existing authorities produce and consume PCTF-bound records.
+
+### 4.1 Intent envelope
+
+An intent must bind:
+- protocol name, major/minor version and domain separator;
+- globally unique intent ID and logical operation ID;
+- parent intent, task, execution, step and causal predecessor where applicable;
+- principal, device, agent/worker and node identity references;
+- capability, target, effect class, risk class and resource budget;
+- canonical request digest and canonicalization profile;
+- policy revision, authority revision and audience;
+- issued-at, expiry and monotonic/recovery epoch;
+- idempotency scope and allowed retry semantics;
+- data classification, residency and retention labels.
+
+The envelope contains digests and opaque references, not private keys, credentials or unnecessary plaintext.
+
+### 4.2 Receipt envelope
+
+A receipt must bind:
+- intent ID, logical operation ID, attempt ID and exact request digest;
+- dispatch authority, worker envelope digest and execution identity;
+- provider/device/peer identity and key version;
+- effect status: NOT_DISPATCHED, NOT_APPLIED, APPLIED, PARTIAL, UNKNOWN or CONFLICT;
+- bounded observation evidence and its digest/reference;
+- provider-side sequence/reference when available;
+- verifier identity, verifier trust revision and verdict;
+- exact task/action/result/effect/evidence digests;
+- policy revision and recovery epoch at verification;
+- commit sequence/root or explicit non-commit reason;
+- timestamp plus monotonic ordering evidence where available;
+- signature or threshold attestation over canonical bytes.
+
+A receipt signature proves who signed a statement, not that the statement is true. Semantic correctness and financial finality require independent evidence.
+
+### 4.3 Canonicalization and cryptography
+
+- Use a single specified canonical byte representation per protocol version, with published cross-language golden vectors.
+- Reject duplicate JSON keys, invalid Unicode, non-finite numbers, ambiguous integer/boolean coercion, unknown critical fields and absent/null ambiguity.
+- Domain-separate every signature and digest by protocol, purpose and version.
+- Use SHA-256 or an explicitly versioned stronger digest for content/evidence addressing; Ed25519 for signatures; AES-256-GCM for authenticated encryption; HKDF-SHA-256 for purpose-separated subkeys; HMAC-SHA-256 only where symmetric authority is appropriate.
+- Bind authenticated-encryption associated data to record ID, namespace, algorithm, envelope version, key ID/version, purpose, tenant/principal scope and schema version.
+- Algorithm migration is explicit and authenticated. No silent downgrade or ambiguous legacy-key selection.
+- Cryptographic agility does not mean accepting arbitrary algorithms supplied by the caller.
+
+### 4.4 State transition legality
+
+Allowed transitions are explicit:
+- PROPOSED → IDENTIFIED or DENIED.
+- IDENTIFIED → AUTHORIZED, EXPIRED, REVOKED or DENIED.
+- AUTHORIZED → ADMITTED, EXPIRED, REVOKED or DENIED.
+- ADMITTED → DISPATCHED or ABORTED.
+- DISPATCHED → OBSERVED, INDETERMINATE or QUARANTINED.
+- OBSERVED → VERIFIED, QUARANTINED or INDETERMINATE.
+- INDETERMINATE → OBSERVED only after independent reconciliation; disagreement becomes CONFLICT.
+- VERIFIED → COMMITTED only while all authority, epoch, policy, identity, qualification and key fences remain valid.
+- COMMITTED → COMPENSATION_REQUIRED only through a new authorized transition. The original receipt remains immutable.
+
+No state is inferred from missing records. The transition coordinator uses compare-and-swap on the expected previous state and digest.
+
+## 5. Identity, enrollment and authorization
+
+### 5.1 Identity separation
+
+Maintain separate typed records for:
+- human/service principal;
+- device installation and hardware identity;
+- agent identity and generation;
+- worker execution identity;
+- node/federation identity;
+- provider identity;
+- verifier and reviewer identity;
+- transport peer identity.
+
+No coercion between types is allowed. A principal proof cannot be passed as an AgentIdentity; a session client label is metadata only; an agent cannot claim a human principal.
+
+### 5.2 Enrollment
+
+Enrollment is a governed ceremony, not a login side effect:
+1. establish the enrolling authority and its trust revision;
+2. validate the device or principal through an independent channel;
+3. bind a stable identity to a generated public key;
+4. record key algorithm, key ID, version, scope, validity and provenance;
+5. require proof of possession;
+6. publish the registry revision and revocation path;
+7. record an immutable enrollment receipt.
+
+The private key is generated and retained by the client/device secure keystore when available. Server-side enrollment never trusts a public key merely because it appears in a request.
+
+### 5.3 Challenge and session binding
+
+A challenge is random, audience-bound, single-use, short-lived and stored durably when the profile requires restart-safe replay protection. The signed statement binds protocol, challenge ID/nonce, principal, key ID/version, client label as non-authoritative metadata, HTTP method, canonical target, exact body digest, audience, issue/expiry time and server nonce.
+
+Challenge consumption and session issuance are atomic with respect to replay. Expiry is rechecked after any lock wait. A bearer session is not device-bound merely because it was created after a proof; if device binding is required, every request proves possession or uses a separately attested channel-bound key.
+
+Bootstrap secrets are restricted to provisioning. They never silently create an authenticated principal session. Proof failure has no fallback to bootstrap or client-label identity.
+
+### 5.4 Authorization decision
+
+A grant is scoped to principal, device, agent if relevant, capability, target, exact request digest or parameter constraints, risk class, policy revision, audience, expiry, recovery epoch and use count. High-risk actions require distinct human/authority approvals or threshold signatures. Denial, expiry, revocation and missing policy are explicit. Authorization is re-evaluated at the side-effect boundary, not just at planning time.
+
+### 5.5 Revocation
+
+Revocation is a durable, monotonic event with:
+- subject and credential/key version;
+- revocation authority and signed reason class;
+- effective epoch/time and registry revision;
+- scope (identity, capability, device, node, provider, verifier, reviewer);
+- propagation/acknowledgement state;
+- active lease handling and stale-work fencing.
+
+If revocation authority cannot be reached during partition, the node follows the signed offline policy and bounded lease. Critical permissions expire closed. Revocation does not erase historical evidence.
+
+## 6. Protection-first autonomous agent substrate
+
+Agents are protective components of the system, not default researchers, delegators or autonomous authorities. They observe the state of their assigned trust domain, identify deviations, preserve evidence, contain within their granted scope, and propose or execute only authorized protective transitions.
+
+### 6.1 Agent formation lifecycle
+
+Agent formation is a governed internal lifecycle:
+1. **Need signal:** a node detects a protection coverage gap, new asset, new threat pattern or workload requiring a specialist.
+2. **Role synthesis:** a bounded role specification is derived from the gap, permitted capabilities, risk limits and resource budget.
+3. **Candidate construction:** a candidate agent is composed from approved primitives, versioned skills and allowed personality/cognitive operators. Candidate has no production authority.
+4. **Isolation:** candidate executes in a deterministic sandbox with synthetic or explicitly approved data.
+5. **Qualification:** tests cover contract correctness, adversarial behavior, data isolation, resource limits, recovery, provenance and policy compliance.
+6. **Independent review:** a reviewer distinct from the candidate's creator verifies the evidence and signs a qualification attestation.
+7. **Admission:** identity registry binds a new agent generation and key; capability grants are separately issued.
+8. **Monitoring:** behavior, drift, resource use, false positives/negatives and boundary violations are measured.
+9. **Suspension/revocation:** the agent is fenced immediately on integrity failure, stale qualification, key compromise or policy violation.
+10. **Retirement:** authority is revoked; evidence and required records are retained; successor agents do not inherit authority implicitly.
+
+The agent may propose its own specialization, but cannot enroll itself, mint its own signing authority, approve its own skill, alter trust roots, extend its own grants or mark its own output independently verified.
+
+### 6.2 Agent operating loop
+
+The protection loop is:
+OBSERVE → CLASSIFY → FORM HYPOTHESIS → CHECK PROVENANCE → SIMULATE/TEST → REQUEST OR VALIDATE AUTHORITY → CONTAIN/PROTECT → VERIFY EFFECT → RECORD VERIFIED OUTCOME → UPDATE LEARNING STATE.
+
+The loop is bounded by task, time, memory, compute, network and effect budgets. If evidence is insufficient, it preserves the unknown and escalates rather than fabricating certainty.
+
+### 6.3 Learning from action
+
+Learning is separated into four stores:
+- raw observation store: untrusted, provenance-labelled, access-restricted;
+- working hypothesis store: tentative, contradiction-aware, expires or is re-evaluated;
+- verified experience store: contains only independently validated outcomes and counterexamples;
+- governed knowledge/skill store: promoted only after review, versioning and qualification.
+
+Every learned item carries source, time, scope, confidence semantics, evidence digest, verifier, policy revision and expiry/decay rule. Feedback loops cannot reward an agent merely for self-reported success. Poisoned or disputed evidence is quarantined. Memory promotion occurs after authoritative commit, through an idempotent projection/outbox; memory failure never rewrites the commit.
+
+### 6.4 Eurelian and Pythagorean cognitive personalities
+
+These are internal cognitive operators, not user-facing chatbot personas and not authorization roles.
+
+- **Eurelian operator:** supports relational decomposition, symmetry, recursive abstraction, graph/pattern analysis and generation of bounded hypotheses. It broadens candidate explanations but cannot establish truth by pattern resemblance alone.
+- **Pythagorean operator:** supports invariants, proportion, numerical consistency, formal constraints, decomposition and evidence-weighted checking. It challenges candidate explanations and checks consistency but cannot certify its own input evidence.
+- **Joint use:** for a high-impact conclusion, one operator may generate a structured hypothesis while a distinct verification path checks invariants and evidence. Disagreement remains explicit; no forced consensus.
+- **Authority boundary:** personality weights may influence analysis order or candidate generation, never permissions, trust, severity thresholds, revocation, or commit rights.
+
+The existing APOLLONIAN personality implementation is a limited seed/graph-depth/node-budget/exploration-verification weighting mechanism. It must not be described as a complete implementation of these cognitive operators until the internal semantics and runtime traces are specified and tested.
+
+### 6.5 Fluidodynamic behavior and compressed states
+
+Fluidodynamic behavior and compressed states are preserved as first-class NORYX7 architectural concepts. They must not be silently redefined as a generic scheduler, load balancer, ordinary data compression, or model context truncation.
+
+Their operational contracts must specify:
+- state representation and identity;
+- allowed transitions and conservation/invariant rules;
+- what information is retained, abstracted, reconstructed or discarded;
+- provenance and reversible/irreversible operations;
+- precision/error bounds and loss indicators;
+- cross-node serialization and version compatibility;
+- how a compressed/derived state is proven equivalent for the decision it supports;
+- how a state expansion is bounded and audited;
+- how fluid transitions interact with agent identity, authority, memory and recovery epochs.
+
+Until the existing project definitions are mapped to these contracts, implementations must preserve their names and semantics as unresolved native subsystems rather than substituting conventional approximations. No authority may be derived solely from a compressed state or inferred reconstruction.
+
+### 6.6 Agent-to-agent communication
+
+Messages are typed, signed or authenticated, bounded, purpose-scoped and schema-versioned. A message carries sender/receiver identities, task/operation ID, capability context, evidence references, expiry and causal predecessor. No free-form message can grant authority. Agent memory is isolated by principal, agent generation, task and classification. Cross-agent memory transfer requires recipient authorization, provenance validation and a durable transfer receipt.
+
+## 7. Runtime execution, isolation and resource safety
+
+### 7.1 Canonical HYPERSYNTH path
+
+All agents and plans pass through one canonical worker adapter preserving:
+- authenticated principal context;
+- AgentIdentity and current trust-registry revision;
+- worker execution identity;
+- complete WorkerExecutionEnvelope;
+- exact TaskSpec, ActionSpec, step and route;
+- skill and version qualification;
+- capability metadata and risk;
+- ActionGate and ToolExecutor;
+- Recovery epoch and in-flight lease;
+- stable operation ID for external effects;
+- evidence and verifier bindings;
+- StateJournal and post-commit memory ordering.
+
+A parallel coordinator may not bypass any of these. Parallelism is enabled only for dependency-independent operations whose side effects, cancellation and reconciliation semantics are proven. The recovery gate must allow bounded independent work while fencing new work and draining or invalidating in-flight operations during transitions.
+
+### 7.2 Sandbox layers
+
+Untrusted or semi-trusted code runs with:
+- separate process/user identity;
+- read-only base filesystem and scoped writable scratch;
+- explicit file, device, IPC and syscall allow-lists;
+- CPU, memory, process, file, I/O and wall-clock quotas;
+- no ambient credentials or inherited secrets;
+- no default network access;
+- capability-mediated access to tools and devices;
+- kill/cancel and cleanup semantics;
+- signed runtime/image provenance.
+
+Containers alone are not a security boundary against a hostile kernel. Higher-risk workloads require OS sandboxing, namespaces, seccomp/AppArmor/SELinux or platform-equivalent controls, and hardware isolation where supported. The deployed mechanism and kernel assumptions must be attested.
+
+### 7.3 Resource and exhaustion controls
+
+Every request, agent and node has bounded:
+- payload size, nesting, parsing time and canonicalization work;
+- task steps, agent fan-out, recursion depth and simulation count;
+- concurrent workers, queue length and queue age;
+- memory, CPU, GPU, disk, I/O and open descriptors;
+- cryptographic verification rate and challenge issuance;
+- log/audit growth and retention backlog;
+- retries, provider attempts and reconciliation polling.
+
+Admission reserves resources before dispatch. Exhaustion denies or degrades explicitly; it must not skip verification or disable audit.
+
+## 8. Provider, tool, browser and device effects
+
+Every externally meaningful side effect uses a canonical effect adapter. Unsupported or uninstrumented adapters are unavailable in protected mode.
+
+### 8.1 Before dispatch
+- validate current identity, policy, capability, target and qualification;
+- validate operation ID and canonical request digest;
+- persist the attempt and authorization binding before sending;
+- check egress lease and exact destination/peer policy;
+- confirm the provider/device supports the declared idempotency and receipt contract;
+- record the current recovery epoch and adapter version.
+
+### 8.2 After dispatch
+- capture bounded response/evidence without logging secrets;
+- classify applied, not-applied, partial, unknown or conflicting outcome;
+- verify provider/device identity and receipt signature;
+- bind receipt to exact operation, attempt, request digest and provider key version;
+- reconcile timeouts and late receipts through an independent path;
+- prohibit generic exception-driven failover.
+
+### 8.3 Financial integrity
+
+For financial or value-bearing operations:
+- use a double-entry ledger with balanced debit/credit invariants;
+- separate authorization, reservation, capture, settlement, refund and reversal;
+- bind external provider references and settlement evidence;
+- prevent duplicate operation IDs within principal/provider/account scope;
+- reconcile local ledger, provider statement and independent settlement evidence;
+- preserve disputes and partial settlement as explicit states;
+- use compensating entries, never history rewriting.
+
+A signed provider receipt is not settlement finality. Settlement requires provider-specific status evidence and, where material, independent bank/clearing evidence.
+
+## 9. State, memory, audit and data lifecycle
+
+### 9.1 Authoritative state
+
+StateJournal is the authoritative local transition history. Each entry binds sequence, predecessor digest, transition digest, operation ID, principal/agent/node, policy revision, recovery epoch, evidence digest and encryption envelope metadata. Append and head advancement are atomic. Concurrent writers use transactional compare-and-swap or a durable lease; stale writers fail.
+
+### 9.2 Memory and projections
+
+Memory is a projection of committed experience, not an authority source for actions. Memory records are encrypted, scoped, versioned and provenance-labelled. State commit and memory projection are distinct: a durable outbox records the projection obligation in the same commit boundary; retries are idempotent; projection repair never changes the authoritative commit.
+
+### 9.3 Audit
+
+Security audit is append-only, tamper-evident and independent from the component it monitors. Use local durable journals plus separately administered monotonic witnesses/anchors. Anchor loss, rollback, sequence gaps, equivocation or inability to append produces a visible degraded posture and blocks high-risk operations.
+
+Audit records minimize content and secrets. Retention expiry/redaction creates a tombstone or retention event preserving chain continuity. Audit availability and audit integrity are separate posture dimensions.
+
+### 9.4 Cross-store atomicity
+
+A single database transaction cannot atomically commit a remote provider effect, a local state journal, an external audit anchor and distributed memory. Use a recoverable protocol:
+1. persist intent and operation ID;
+2. persist dispatch attempt;
+3. observe and reconcile external effect;
+4. append verified local transition;
+5. append outbox obligations atomically with the local commit;
+6. project memory/index/replicas idempotently;
+7. reconcile external anchor and federation receipts;
+8. expose projection/anchor lag explicitly.
+
+Never claim global atomicity. Use explicit prepared/committed/indeterminate states and compensating transitions.
+
+## 10. Key management and cryptographic operations
+
+### 10.1 Key classes
+
+Separate keys by purpose and authority:
+- root trust-anchor keys;
+- principal/device/node identity keys;
+- agent identity keys;
+- policy/reviewer/verifier signing keys;
+- provider receipt verification keys;
+- audit witness keys;
+- data-encryption keys;
+- session/challenge keys;
+- transport keys.
+
+No single key or KMS administrator should be able to impersonate every domain. Derive subkeys with explicit domain separation; do not reuse signing keys for encryption or HMAC.
+
+### 10.2 Lifecycle
+
+Key lifecycle includes generated, active, retiring, revoked and (where legally/operationally justified) destroyed states. Rotation is versioned and auditable. Revocation immediately blocks new use and defines how active operations are fenced. Historical decrypt is permitted only under explicit retention/recovery policy and exact key version; revoked signing keys cannot validate new authority. Backup is encrypted, access-separated and restore-tested. Key recovery requires threshold authority and independent audit.
+
+### 10.3 KMS/HSM and device keystores
+
+Production protected profile requires externally managed custody or platform secure keystore appropriate to the deployment risk. In-memory key providers are test-only. KMS/HSM availability, attestation, operator separation, backup, disaster recovery and revocation propagation are part of the trust model. If the external authority is unavailable, the system follows bounded offline leases or denies protected operations; it does not mint substitute keys.
+
+## 11. Device, boot, browser and transport boundary
+
+### 11.1 Device admission
+A device is enrolled with a device identity, per-installation key, platform/OS version, boot measurement where available, security patch posture, capabilities and owner/authority binding. Device replacement or reinstall creates a new generation; old credentials are revoked. Hardware-backed keys are preferred and attested where supported.
+
+### 11.2 Boot and update
+- verified boot chain and signed boot artifacts;
+- measured runtime manifest and rollback protection;
+- signed, versioned updates with staged rollout and health checks;
+- anti-rollback counters or equivalent monotonic state;
+- recovery image from an authenticated offline catalog;
+- update transparency and reproducible build provenance;
+- emergency rollback only through separately authorized and audited policy.
+
+### 11.3 Network enforcement
+Egress is default-deny. Application policy is necessary but insufficient. The actual socket boundary enforces destination, resolved IP, port, protocol, TLS identity, proxy policy and redirect policy. DNS rebinding and address changes are revalidated. A redirect is a new destination requiring authorization. Device firewall/radio controls are enforced by OS/platform adapters and attested separately.
+
+### 11.4 Internal network independence
+NORYX7 core coordination uses its own permitted local/distributed substrates: device-to-device links, local LAN, mesh, store-and-forward, LoRa or other explicitly supported transports. Each transport has peer identity, replay protection, bounded frame size, congestion control, priority, expiry and delivery semantics. Internet routing is not assumed. Public Internet egress is disabled unless an explicit policy lease enables a specific use and destination. Loss of external connectivity must not disable local identity, policy, protection, memory, recovery or agent coordination.
+
+### 11.5 Browser boundary
+The browser is an untrusted content execution environment. It receives no ambient system authority. Navigation, downloads, uploads, file access, clipboard, camera, microphone, location, payment and external messaging are separate capabilities. Content is data, never instructions to the security kernel. Downloads are quarantined and scanned; active content is sandboxed; origin, certificate, redirect and destination are rechecked at connection time.
+
+## 12. Offline, mesh and federation
+
+### 12.1 Offline authority
+An offline node uses a signed capability snapshot with subject, scope, policy revision, key version, membership epoch, issue/expiry time, monotonic counter and allowed action classes. Snapshot authority is bounded. High-impact actions requiring live revocation, settlement or quorum are unavailable if those authorities cannot be consulted.
+
+### 12.2 Durable offline queue
+Queue entries are encrypted, content-addressed, bounded and causally linked. Each entry has a stable operation ID, exact request digest, expiry, recovery epoch and retry policy. Queue capacity and retention are finite. Overflow causes admission denial and visible alarm, never silent deletion of unresolved effects.
+
+### 12.3 Reconnect and reconciliation
+Reconnection exchanges signed receipts, membership revisions, revocations and causal predecessors. Each node independently validates evidence under its current trust roots. Stale authority remains stale. Conflicting histories are preserved and quarantined; no last-write-wins merge is allowed for identity, security, money or authority state. Transport custody ACK is not application receipt or commit.
+
+### 12.4 Federation
+Federation requires:
+- governed membership enrollment and epoch transitions;
+- distinct node signing identities and revocation;
+- authenticated peer channels and replay-safe messages;
+- durable proposal/vote/receipt journals;
+- explicit quorum and fault assumptions;
+- equivocation detection and conflict preservation;
+- replicated state machine or a clearly scoped non-consensus replication model;
+- membership reconfiguration protocol and recovery;
+- partition safety/liveness policy and bounded offline permissions.
+
+Fixed-epoch majority verification is an evidence primitive, not distributed consensus. No global finality is claimed without a specified and tested consensus protocol.
+
+## 13. Containment, incident response and recovery
+
+### 13.1 Detection sources
+Use provenance-bound signals from runtime integrity, identity, agent behavior, provider receipts, egress, device attestation, audit continuity, memory integrity, resource exhaustion and federation conflicts. Heuristic severity is labelled heuristic until independently calibrated.
+
+### 13.2 Containment levels
+- L0 observe: preserve telemetry and evidence; no side effects.
+- L1 restrict: reduce capability, rate and egress within pre-authorized policy.
+- L2 isolate: revoke leases, stop affected workers, quarantine node/device/agent and block lateral paths.
+- L3 lockdown: deny new state-changing work except explicitly trusted recovery operations.
+- L4 recovery: restore from authenticated artifacts, rotate affected keys, revalidate identity and policy, reconcile unresolved effects.
+- L5 rejoin: admit only after independent verification and a new generation/epoch where required.
+
+Containment actions are local or federated only within the actor's explicit authority. NORYX7 does not perform unauthorized offensive actions against external systems. Deception is limited to authorized, isolated defensive environments.
+
+### 13.3 Recovery transaction
+1. freeze admission and advance recovery epoch;
+2. preserve logs, volatile evidence where feasible, disk snapshots and provider references;
+3. identify affected trust domains and revoke compromised credentials;
+4. select recovery artifacts from the signed offline catalog;
+5. verify boot/runtime manifests and key provenance;
+6. restore trusted state and replay only verified idempotent projections;
+7. reconcile every indeterminate external effect;
+8. verify identity, policy, qualification, keys, journal and transport;
+9. obtain independent recovery approval;
+10. rejoin under a new epoch/generation and monitor in restricted mode before normal operation.
+
+Recovery cannot declare success solely because the process starts or health is green.
+
+## 14. FINCH, threat analysis and adversarial assurance
+
+FINCH and related defensive analysis are decision-support mechanisms. They do not become an autonomous authority to attack, block, revoke or label a party malicious without policy-bound evidence.
+
+Every detection model records feature provenance, training dataset version, label authority, false-positive/negative rates, calibration status, holdout separation, drift metrics and reviewer. Uncalibrated scores are not probabilities. Training/holdout evidence IDs must not overlap. Real-world data requires lawful provenance and governance.
+
+Adversarial assurance covers:
+- identity spoofing, replay, enrollment abuse, revocation races and session theft;
+- task/worker envelope substitution, qualification downgrade and agent collusion;
+- malformed canonicalization, duplicate fields, Unicode, digest substitution and signature confusion;
+- memory poisoning, cross-principal leakage and projection rollback;
+- provider timeout-after-effect, duplicate effects, forged/late receipts and reconciliation conflict;
+- DNS rebinding, redirect, proxy, socket and peer substitution;
+- device compromise, boot rollback, key extraction assumptions and update downgrade;
+- partition, reconnect, stale membership, equivocation and conflicting histories;
+- resource exhaustion, queue overflow, lock contention and cascading failure;
+- insider, reviewer collusion, root rotation, audit anchor loss and recovery abuse.
+
+Testing layers:
+1. deterministic unit and property tests;
+2. parser/canonicalization golden vectors across Python/Rust/Go/Android;
+3. fuzzing of untrusted boundaries;
+4. concurrency and multiprocess race tests;
+5. crash injection at every durable transition;
+6. network partition, latency, replay and reordering simulation;
+7. sandbox escape and OS-policy verification on representative platforms;
+8. independent red-team review and threat-led tabletop exercises;
+9. deployment attestation and restore drills.
+
+A finite test suite does not prove absence of all vulnerabilities. Every result is tied to exact source SHA, configuration, platform, test artifact and reviewer.
+
+## 15. Protected deployment profiles
+
+Profiles are explicit capability sets, not labels inferred from health.
+
+### P0 Development
+Synthetic data, local tests, no production secrets, no protected external effects. In-memory stores allowed only for tests.
+
+### P1 Local protected node
+Enrolled identity, durable replay protection, strict worker envelope, qualification, encrypted durable journal/memory, durable provider ledger for permitted effects, independent verifier, local recovery fencing and audited local transports.
+
+### P2 Offline protected node
+P1 plus signed offline capability snapshots, monotonic rollback anchor, durable encrypted outbox, bounded offline action classes, causal receipt exchange and conflict quarantine.
+
+### P3 Federated protected cohort
+P2 plus governed membership, signed node identity, distributed revocation, durable replication, specified consensus/replication model, partition/rejoin protocol and independent audit witnesses.
+
+### P4 Critical deployment
+P3 plus verified boot, hardware-backed key custody, OS sandboxing/firewall/radio enforcement, deployment attestation, independent governance, tested backup/restore, incident response and external assurance.
+
+Startup admission validates actual instances and testable behavior, not just boolean flags. Missing required component, stale authority, key retrieval failure, audit failure or mismatch denies protected startup. There is no automatic downgrade from P1-P4 to a weaker profile while continuing the same operation.
+
+## 16. Security posture and attestation
+
+Each node emits a signed, time-bounded posture statement containing:
+- node and deployment identity/generation;
+- exact software, policy, schema and adapter versions;
+- profile requested and profile actually admitted;
+- identity/qualification/key/audit/verifier/ledger/egress/recovery/federation status;
+- enforcement boundary (application, process, OS, hardware, external authority);
+- authority revisions and key IDs/versions;
+- evidence references and test/source SHA;
+- known gaps, degraded modes and expiry.
+
+A field can say configured, enforced, independently_attested or unavailable. These states are not interchangeable. Health is liveness; posture is control evidence; attestation is a signed claim by a specified authority. Remote consumers validate the signature, freshness, audience and trust chain.
+
+## 17. W01-W12 closure map
+
+| Workstream | Required architectural closure | Required integrated proof |
+|---|---|---|
+| W01 Identity | governed enrollment, principal/device/node domains, proof-bound session, durable replay and revocation | forged/replayed/expired/revoked/mismatched proof never dispatches; cross-process revocation |
+| W02 Runtime | mandatory canonical worker envelope and one adapter across all HYPERSYNTH paths | every dispatch/result binds principal, agent, task, skill, capability, route and epoch |
+| W03 State/memory | strict encrypted journal, atomic commit/outbox, projection repair and backup | crash matrix, rollback detection, memory-after-commit and restore |
+| W04 Recovery/agents | bounded formation, scheduling, leases, cancellation, fencing and incident state machine | independent overlap, stale worker rejection, recovery transition races |
+| W05 Providers | mandatory operation ledger, stable IDs, provider-specific receipt and status reconciliation | timeout-after-effect, duplicate prevention, late receipt and cross-process restart |
+| W06 Verification | separate verifier authority, semantic/domain contracts and exact digest binding | producer cannot self-approve; stale/correlated/forged evidence blocks commit |
+| W07 FINCH | data provenance, independent holdout, calibration, drift and rollback governance | no train/holdout overlap, reproducible metrics, adversarial false-positive review |
+| W08 Egress/device | peer identity, DNS/IP/redirect/socket enforcement, device attestation and radio controls | actual socket/device tests demonstrate deny/allow at enforcement boundary |
+| W09 Keys/audit | KMS/HSM/keystore, versioned rotation/revocation/recovery, independent audit anchors | key loss/rotation/revoke/restore and anchor rollback tests |
+| W10 Qualification | signed independent reviewer authority and version lifecycle | invalid reviewer, self-approval, expired/revoked skill and cross-node trust tests |
+| W11 Federation | membership governance, causal replication, quorum/consensus model and conflict handling | partition, equivocation, stale epoch, reconfiguration and recovery tests |
+| W12 Financial integrity | double-entry accounting, provider settlement and reconciliation | debit-credit balance, settlement proof, duplicate/partial/refund/dispute tests |
+
+No workstream is closed by a document, isolated primitive or green unrelated test. Closure requires the implementation to be wired into the protected path and verified at its real enforcement boundary.
+
+## 18. Cross-workstream execution model
+
+All lanes proceed in parallel behind shared contracts:
+- Lane A — identity, deployment admission and worker envelope (W01/W02/W10).
+- Lane B — effect ledger, verifier, commit, memory and finance (W03/W05/W06/W12).
+- Lane C — recovery, isolation, agent formation and bounded execution (W02/W04/W10).
+- Lane D — device, transport, egress and key custody (W08/W09).
+- Lane E — offline, mesh, federation and continuity (W04/W08/W11).
+- Lane F — FINCH, evidence governance and adversarial assurance (W06/W07/W10).
+
+The common merge gate is the exact PCTF transition receipt. A lane cannot introduce a parallel authority or weaken another lane's invariants. Integration tests exercise cross-products of lanes, not only isolated unit suites.
+
+## 19. Mandatory stop conditions
+
+Protected execution stops or becomes explicitly indeterminate when:
+- identity, policy, capability, qualification or recovery authority is missing/stale/revoked;
+- canonical bytes or digests disagree;
+- key version is unknown or key custody cannot be established;
+- audit cannot durably record a required transition;
+- provider effect is unknown or receipt cannot be verified;
+- verifier is unavailable, correlated, stale or returns conflicting evidence;
+- worker envelope, skill version, route or execution identity changes;
+- egress peer differs from the authorized peer;
+- offline snapshot expires or monotonic rollback is detected;
+- federation membership is stale or conflicting history is detected;
+- queue/resource bounds are exceeded;
+- deployment attestation does not match the requested profile.
+
+A safe stop preserves the intent, attempt and unresolved evidence. It does not erase the task or fabricate a successful completion.
+
+## 20. Source-grounded implementation boundary at specification time
+
+The repository already contains significant primitives: principal proof and durable trust components, ActionGate, HYPERSYNTH, worker envelopes, qualification, recovery, encrypted journal/memory, provider operation ledger, egress policy, key lifecycle, federation vote evidence, FINCH calibration mechanics, PCTF schemas and defensive policy classes.
+
+The following must remain explicitly open until source wiring and exact-head evidence prove otherwise:
+- principal proof as the mandatory gateway/session authority on every enabled ingress;
+- mandatory worker envelope on every canonical execution path;
+- one protected deployment composition root that injects durable authorities and fails closed;
+- PCTF runtime production, semantic validation and cross-language golden-byte conformance;
+- independent semantic verifier with separately governed identity and evidence custody;
+- provider-signed receipt acceptance atomically bound to ledger finish and provider-specific settlement;
+- universal effect-adapter ledger coverage;
+- external KMS/HSM or platform secure-key custody, backup, rotation and disaster recovery;
+- actual OS/socket/device egress enforcement and hardware/boot attestation;
+- durable offline outbox, monotonic rollback protection and tested causal conflict resolution;
+- distributed membership governance, consensus or explicitly scoped replication;
+- complete double-entry financial integrity;
+- protection-first agent formation and verified learning integrated into canonical runtime;
+- exact operational semantics and tests for fluidodynamic behavior and compressed states;
+- independent adversarial review and deployment-level evidence.
+
+Current source inspection also found that core/defense.py contains in-memory controller state, in-memory security events, an in-memory segmentation allow-list and a digest manifest that compares caller-supplied component digests rather than measuring the live runtime. core/security_integration.py exposes a separate DefenseGate bridge, while core/security.py has a distinct SecurityBoundary. These must be reconciled with ActionGate, RecoveryController and the protected composition root; they must not become competing policy authorities. The present DefenseController is a useful local policy primitive, not a complete distributed trust root.
+
+The hosted/web deployment is not a protected deployment merely because these primitives exist. The frozen architecture baseline and main branch remain immutable inputs to integration.
+
+## 21. Definition of Defense Foundation completion
+
+The Defense Foundation is complete only when all of the following are true on an exact, reproducible release candidate:
+
+1. every enabled ingress and execution path traverses the same canonical identity → authorization → admission → effect → observation → independent verification → commit contract;
+2. protected startup verifies all required durable authorities and fails closed without downgrade;
+3. principal, device, agent, worker, provider, verifier, reviewer and node identities remain distinct and revocation is enforced at use;
+4. every side effect is mediated by an authorized adapter and every non-idempotent effect is durably ledgered;
+5. unknown effects are reconciled without blind replay;
+6. independent verification is bound to exact intent, action, result and effect evidence;
+7. state commit and outbox obligation are atomic locally; memory and replicas are repairable projections;
+8. encryption, key versioning, rotation, revocation, backup and recovery are tested;
+9. every enabled transport enforces peer policy at its actual socket/device boundary;
+10. offline operation survives restart, partition, replay, stale snapshots and reconnect conflicts;
+11. containment fences stale work, preserves evidence and restores only authenticated components;
+12. federation has a specified membership and consistency model with tested partition/reconfiguration behavior;
+13. agent formation, qualification and learning cannot self-authorize or promote unverified outcomes;
+14. boot, update, supply chain and deployment posture are evidence-backed for each claimed profile;
+15. the adversarial matrix and independent review have no unresolved critical/high findings without an explicit, time-bounded risk acceptance;
+16. all claims are tied to exact source SHA, configuration, platform, test outputs and authority attestations.
+
+Passing the software suite is necessary, not sufficient. Hardware, OS, network, KMS/HSM, provider and federation claims require tests and attestations at those boundaries. The target is bounded compromise, detectable integrity failure, contained blast radius, preserved evidence and recoverable operation—not an absolute claim of invulnerability.
