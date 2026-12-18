@@ -28,8 +28,6 @@ class OperationalAgentFabric:
             raise TypeError("invalid_protected_dispatch_mode")
         if worker_dispatch is not None and not callable(worker_dispatch):
             raise TypeError("invalid_canonical_worker_dispatch")
-        if protected_dispatch and worker_dispatch is None:
-            raise ValueError("protected_dispatch_requires_canonical_worker_adapter")
         self.router = router
         self.verifier = verifier
         self.audit = audit
@@ -194,8 +192,14 @@ class OperationalAgentFabric:
         try:
             qualification_snapshot = self.qualification_snapshot(task, selected.agent_id)
             if self.protected_dispatch:
-                # The callback must be the composition-root binding to the
-                # canonical worker adapter. Never fall back to selected.run.
+                # This convenience API lacks the full ActionSpec/envelope
+                # context required by CanonicalWorkerAdapter. Unless the
+                # composition root supplies a fully bound worker callback,
+                # fail closed rather than invoking selected.run directly.
+                if self.worker_dispatch is None:
+                    return None, VerificationResult(
+                        False, "execution", "canonical_worker_adapter_unavailable",
+                    )
                 result = self.worker_dispatch(
                     selected, task, qualification_snapshot,
                 )
