@@ -106,6 +106,12 @@ def test_control_plane_can_share_the_runtime_recovery_authority():
             RecoveryState.TRUSTED_ONLY,
             3,
         )
+        from .contracts import ActionSpec
+        decision = runtime.security.inspect(
+            ActionSpec("incident-fenced-action", "write", target="protected-state"),
+        )
+        assert decision.allowed is False
+        assert decision.reason == "recovery_state_denies_execution"
         with pytest.raises(PermissionError, match="recovery_state_denies_execution"):
             runtime.recovery.require_normal()
     finally:
