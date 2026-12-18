@@ -133,9 +133,9 @@ class AgentFabric:
             if not self._identities.is_trusted(binding.identity):
                 continue
             try:
-                authorized = bool(
-                    self._authorize_principal(principal_id, binding, bound_request)
-                )
+                authorized = self._authorize_principal(
+                    principal_id, binding, bound_request
+                ) is True
             except Exception:
                 authorized = False
             if not authorized:
