@@ -59,6 +59,7 @@ class NORYXRuntime:
         independent_attestation_provider=None,
         verifier_trust_store: VerifierTrustStore | None = None,
         require_worker_envelope: bool = False,
+        recovery_controller: RecoveryController | None = None,
     ):
         self.limits = limits or RuntimeLimits()
         if type(require_worker_envelope) is not bool:
@@ -108,9 +109,11 @@ class NORYXRuntime:
         if user_understanding is not None and not isinstance(user_understanding, UserUnderstandingEngine):
             raise TypeError("invalid_user_understanding_engine")
         self.user_understanding = user_understanding
+        if recovery_controller is not None and type(recovery_controller) is not RecoveryController:
+            raise TypeError("invalid_shared_recovery_controller")
         self.verifier = VerificationEngine()
         self.policy = PolicyEngine()
-        self.recovery = RecoveryController()
+        self.recovery = recovery_controller or RecoveryController()
         self.security = SecurityBoundary(self.policy, self.verifier, recovery=self.recovery)
         self.action_gate = ActionGate(self.policy, self.security, self.limits)
         if memory_store_path is None and memory_store_key_lifecycle is not None:
