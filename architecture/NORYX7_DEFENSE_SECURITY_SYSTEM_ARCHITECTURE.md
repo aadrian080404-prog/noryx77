@@ -909,3 +909,19 @@ A deeper source trace refines the topology above:
 3. Add a path-matrix suite that submits the same action through the canonical path and every alternate public entry point; all privileged paths must produce equivalent authorization/evidence/commit traces, while computation-only paths must be unable to create external effects.
 4. Introduce a composition-level native-agent bootstrap contract: locally generated agent identity, admission/qualification, role/mission assignment, revocation, and registration into the canonical router/fabric. It must start and recover with Internet and remote ModelFabric absent.
 5. Keep HYPERSYNTH cognition, UIF specialist selection, Eurelian/Pythagorean strategy, agent personality and learning/reflection as proposal/decision inputs. None may independently authorize an effect or promote unverified data into durable memory.
+
+
+### 25.8 Runtime bypass closures added — 2026-12-19
+
+Two narrow enforcement changes now supplement the audit:
+
+- `OperationalAgentFabric` has an explicit `protected_dispatch` profile. Construction fails unless the composition root supplies a `worker_dispatch` callback. In this profile, dispatch invokes that callback with the selected agent, exact task and qualification snapshot; it never falls back to `selected.run(task)`. Callback failure is returned as execution failure, with no alternate direct-agent fallback. Compatibility mode remains available for legacy/non-protected uses and must not be represented as a protected deployment.
+- `CapabilityBroker.execute` now denies direct handler invocation with `capability_execution_requires_canonical_action_gate`. `resolve` remains capability discovery only. Effectful execution must be performed by the canonical `ToolExecutor`/ `ActionGate` boundary, not by a broker call that lacks authenticated admission context.
+
+Regression tests assert:
+- protected dispatch cannot be constructed without the canonical worker callback;
+- protected dispatch uses the callback and never invokes the selected agent directly;
+- worker callback failure does not fall back to direct execution;
+- direct broker execution is denied before the capability handler produces any side effect.
+
+These changes close two local alternate entry points. They do **not** yet prove that every deployment enables protected dispatch, that every worker callback is bound to the single shared composition root, or that no other code can invoke capability handlers directly. The next gate is to wire the protected profile into the production composition root and add an inventory test covering all public side-effect entry points.
