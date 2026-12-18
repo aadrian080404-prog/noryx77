@@ -20,7 +20,15 @@ def step(step_id, deps=(), action_type="tool.call"):
 
 
 def capability_adapter(seen=None, agent_id="agent-1"):
-    return CapabilityAdapter(CapabilityBroker({"tool": Capability("tool", frozenset({"tool.call"}), lambda action: seen.append(action) if seen is not None else "ok")}), agent_id=agent_id)
+    def handle(action):
+        if seen is not None:
+            seen.append(action)
+        return "ok"
+
+    return CapabilityAdapter(
+        CapabilityBroker({"tool": Capability("tool", frozenset({"tool.call"}), handle)}),
+        agent_id=agent_id,
+    )
 
 
 def test_dependencies_are_executed_in_deterministic_topological_order():
