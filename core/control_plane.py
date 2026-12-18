@@ -48,8 +48,36 @@ class Noryx7ControlPlane:
         self.adversarial = AdversarialEngine()
         self.defense = defense_controller or DefenseController()
         self.defense.trust_component("core")
+        self._restore_defense_mode_from_recovery()
         self._transition_lock = RLock()
         self._observation_failures = 0
+
+    def _restore_defense_mode_from_recovery(self) -> None:
+        """Rehydrate the volatile defense mode from the durable recovery authority."""
+        state = self.recovery.state
+        expected = {
+            RecoveryState.NORMAL: DefenseMode.NORMAL,
+            RecoveryState.INCIDENT: DefenseMode.LOCKDOWN,
+            RecoveryState.LOCKDOWN: DefenseMode.LOCKDOWN,
+            RecoveryState.TRUSTED_ONLY: DefenseMode.LOCKDOWN,
+            RecoveryState.RECOVERY: DefenseMode.RECOVERY,
+            RecoveryState.VERIFIED: DefenseMode.RESTRICTED,
+        }.get(state)
+        if expected is None:
+            raise RuntimeError("control_plane_recovery_state_unknown")
+        if self.defense.mode is expected:
+            return
+        if self.defense.mode is not DefenseMode.NORMAL:
+            raise PermissionError("control_plane_state_desynchronized")
+        if expected is DefenseMode.LOCKDOWN:
+            self.defense.enter_lockdown("rehydrated from durable recovery state")
+        elif expected is DefenseMode.RECOVERY:
+            self.defense.enter_lockdown("rehydrated recovery transition")
+            self.defense.enter_recovery()
+        elif expected is DefenseMode.RESTRICTED:
+            self.defense.enter_lockdown("rehydrated verified recovery state")
+            self.defense.enter_recovery()
+            self.defense.finish_recovery(verified_components=("core",))
 
     def _observe(self, kind: EventKind, reason: str, *, severity: int = 80) -> None:
         """Best-effort evidence emission; security state is never delegated to telemetry."""
