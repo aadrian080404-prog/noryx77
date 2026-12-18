@@ -89,6 +89,16 @@ class CapabilityRegistry:
         self._capabilities[name] = (handler, risk_class, version, effect_class)
 
     def resolve(self, name):
+        """Return public capability metadata, never a callable handler reference."""
+        if type(name) is not str:
+            return None
+        item = self._capabilities.get(name)
+        if item is None:
+            return None
+        return CapabilityMetadata(name, item[2], item[3], item[1])
+
+    def _handler_for_dispatch(self, name):
+        """Internal ToolExecutor lookup; handler references must not escape dispatch."""
         if type(name) is not str:
             return None
         item = self._capabilities.get(name)
@@ -159,7 +169,7 @@ class ToolExecutor:
         if action.action_type == "jarvis_capability":
             capability_name = parameters.pop("__jarvis_capability", None)
 
-        handler = self.capabilities.resolve(capability_name)
+        handler = self.capabilities._handler_for_dispatch(capability_name)
         metadata = self.capabilities.metadata(capability_name)
         if handler is None or metadata is None:
             return None, VerificationResult(
