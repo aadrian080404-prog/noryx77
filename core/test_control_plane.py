@@ -5,7 +5,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from .control_plane import Noryx7ControlPlane
-from .recovery import RecoveryState
+from .recovery import RecoveryController, RecoveryState
 from .supply_chain import ArtifactManifest, SupplyChainVerifier, manifest_digest
 from .defense import DefenseMode
 
