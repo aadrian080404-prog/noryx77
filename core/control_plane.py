@@ -63,8 +63,9 @@ class Noryx7ControlPlane:
         with self._transition_lock:
             return self._observation_failures
 
-    def admit_artifact(self, manifest: ArtifactManifest) -> bool:
-        return self.supply_chain.verify(manifest)
+    def admit_artifact(self, manifest: ArtifactManifest, artifact: bytes) -> bool:
+        """Admit only when the signed manifest matches the actual artifact bytes."""
+        return self.supply_chain.verify_artifact(manifest, artifact)
 
     def incident(self) -> None:
         with self._transition_lock:
