@@ -185,3 +185,21 @@ def test_truthy_non_boolean_principal_authorization_is_rejected():
     fabric._authorize_principal = lambda *args: 1
     with pytest.raises(PermissionError, match="no_authorized_agent"):
         fabric.dispatch("owner", AgentInput("hello"), "general")
+
+
+def test_protected_agent_fabric_denies_direct_agent_core_execution():
+    fabric, agents = make_fabric()
+    agent, identity = agents[0]
+    calls = []
+    agent.run = lambda *args, **kwargs: calls.append(True)
+    protected = AgentFabric(
+        fabric._skills, fabric._identities,
+        lambda *args: True, protected_dispatch=True,
+    )
+    protected.register(AgentBinding(agent, identity, ("general",)))
+    with pytest.raises(
+        PermissionError,
+        match="agent_fabric_requires_canonical_worker_dispatch",
+    ):
+        protected.dispatch("owner", AgentInput("hello"), "general")
+    assert calls == []
