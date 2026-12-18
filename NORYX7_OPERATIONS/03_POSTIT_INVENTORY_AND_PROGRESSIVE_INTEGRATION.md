@@ -1948,3 +1948,30 @@ This confirms the CI recovery on this exact commit; it does not establish produc
 - W09: external KMS/HSM custody, key rotation/revocation authority and disaster recovery remain open.
 
 PR #213 remains open and draft. No merge, force-push, main-branch change, or frozen-baseline change was performed.
+
+
+## 67. Defense system architecture and protected-gateway downgrade closure — 2026-12-18
+
+### Canonical architecture artifact
+- Added `architecture/NORYX7_DEFENSE_SECURITY_SYSTEM_ARCHITECTURE.md` as the system-level integration specification for the Defense Foundation.
+- The specification binds P0-P11 defense planes, D0-D9 trust domains, PCTF intent/receipt semantics, identity and authorization, protection-first agent formation, verified learning, Eurelian/Pythagorean operators, preserved fluidodynamic/compressed-state contracts, canonical worker execution, effects/finance, state/memory/audit, key lifecycle, device/transport, offline/mesh/federation, containment/recovery, FINCH, protected profiles, posture attestation and W01-W12 closure criteria.
+- It explicitly distinguishes implemented primitives from runtime wiring, platform enforcement and independent deployment evidence. It does not redefine fluidodynamic behavior or compressed states as conventional scheduler/compression features.
+
+### W01/W02 — protected gateway downgrade closure
+- Source audit found that `NoryxGateway` rejected bootstrap sessions when a principal-proof authority was configured, but a runtime requiring the strict worker envelope could still be constructed without that authority. In that configuration, the legacy bootstrap-session path remained available.
+- The gateway now rejects construction when the runtime reports the protected worker-envelope profile but no durable `PrincipalProofAuthority` is supplied.
+- Defense in depth: `create_session` refuses bootstrap issuance while the protected runtime is active, and `execute` refuses an untrusted-client-label session even if that session was issued before the runtime entered the protected profile.
+- Added regression tests for protected-runtime construction without principal proof and for a pre-existing bootstrap session presented after the protected profile is activated.
+- Code commit: `9487a3b7ed85a8b467a3fc3ac0b3ad424afd7f39`; regression-test commit / exact code HEAD: `02141004be5b0ed20fd7b5d01f6872c9a484626b`.
+
+### Exact-HEAD verification boundary
+- On code HEAD `02141004be5b0ed20fd7b5d01f6872c9a484626b`, NORYX7 Tests and Core Verification each completed with **1,747 passed and 34 subtests passed**.
+- JARVIS Polyglot (Python/Rust/Go), Runner Smoke and Source Secrecy completed successfully.
+- Foundation Verification was still in progress and returned no jobs at the last observation. No Foundation success or six-workflow-green claim is made for this HEAD.
+- The PR remains open and draft. `main` and `architecture-freeze-2026-09-06` were not modified.
+
+### Additional source-grounded gaps retained
+- `require_worker_envelope` is a strict worker-envelope gate, not by itself a complete protected deployment attestation. It currently requires qualification, persistent encrypted memory, encrypted durable StateJournal configuration and a verifier callback; it does not by itself prove external KMS/HSM custody, durable recovery authority, durable runtime/agent identity, signed independent-verifier authority, universal provider-ledger coverage or OS/socket/device enforcement.
+- `NORYXRuntime` currently constructs local RecoveryController and IdentityRegistry instances without durable paths in the inspected composition root. The protected deployment work must make these authorities injectable and validate their durability/authority properties before profile admission; adding a second parallel registry is not acceptable.
+- Authenticated browser sessions are server-signed bearer tokens after the one-time Ed25519 session proof. The current gateway rechecks principal-key revocation under a lease, but per-request device proof-of-possession/channel binding is a separate hardening gate if device-bound session semantics are required.
+- The current web/runtime factory must continue to report the actual profile and identity mode; health is not proof of protection.
