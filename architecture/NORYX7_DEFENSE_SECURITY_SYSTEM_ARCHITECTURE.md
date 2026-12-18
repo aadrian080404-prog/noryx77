@@ -925,3 +925,21 @@ Regression tests assert:
 - direct broker execution is denied before the capability handler produces any side effect.
 
 These changes close two local alternate entry points. They do **not** yet prove that every deployment enables protected dispatch, that every worker callback is bound to the single shared composition root, or that no other code can invoke capability handlers directly. The next gate is to wire the protected profile into the production composition root and add an inventory test covering all public side-effect entry points.
+
+
+### 25.9 Protected composition wiring and posture evidence — 2026-12-19
+
+- `HypersynthRuntime` and `OperationalNORYXRuntime` now construct their exposed `OperationalAgentFabric` instances with `protected_dispatch=True`.
+- The canonical HYPERSYNTH execution loop continues to use `select` → `CanonicalWorkerAdapter.execute` → `admit`; it does not depend on the convenience `OperationalAgentFabric.dispatch` method.
+- In the protected composition, the convenience `dispatch` method now fails closed with `canonical_worker_adapter_unavailable` unless a composition-root worker callback is explicitly bound. It never silently falls back to `selected.run(task)`.
+- Fabric status and `OperationalNORYXRuntime.security_posture()` expose `protected_dispatch`, `canonical_worker_dispatch_configured`, `agent_dispatch_protected` and `agent_canonical_worker_dispatch_configured`. These fields report the actual mode and callback presence; they do not prove callback correctness or all-code-path confinement.
+- Regression coverage was added for the hosted operational runtime: the same public direct-dispatch attempt must be denied before the agent's `run` method is invoked.
+
+The callback is deliberately not auto-wired from `CanonicalWorkerAdapter`: the convenience API does not possess the complete child ActionSpec, authenticated principal, worker envelope, UIF route, interaction-context snapshot or recovery binding required by that adapter. Fabricating those inputs would weaken the contract. The protected convenience method therefore remains unavailable until a complete typed dispatch request can be passed from the caller.
+
+Remaining alternate paths:
+- `AgentFabric.dispatch` → `AgentCore.run` is a separate native-agent API, not the protected HYPERSYNTH worker path. It must remain computation-only or be redesigned to accept a complete canonical action request; a boolean request callback is not a substitute.
+- `AgentCore.brain.act` is an arbitrary plugin boundary. Its side-effect freedom is not mechanically established by the current type contract. Protected deployments must not treat a generic AgentCore as a privileged executor.
+- Capability handlers registered directly on `ToolExecutor.capabilities` remain a distinct extension seam; each handler's metadata, effect class and invocation must be audited and no direct handler reference should escape the ToolExecutor boundary.
+
+This batch closes the hosted OperationalAgentFabric direct-run bypass and direct CapabilityBroker execution. It does not claim that all Python object references are sandboxed or that all arbitrary brain/handler implementations are side-effect-free.
