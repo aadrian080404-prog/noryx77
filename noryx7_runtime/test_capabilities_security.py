@@ -64,3 +64,19 @@ def test_resolution_is_stable_under_concurrent_reads():
     with ThreadPoolExecutor(max_workers=16) as pool:
         resolved = list(pool.map(lambda _: broker.resolve(envelope()).name, range(64)))
     assert resolved == ["tool"] * 64
+
+
+def test_broker_direct_execution_is_denied_before_handler_side_effect():
+    calls = []
+    broker = CapabilityBroker({
+        "tool": Capability(
+            "tool", frozenset({"tool.call"}),
+            lambda action: calls.append(action) or "executed",
+        )
+    })
+    with pytest.raises(
+        PermissionError,
+        match="capability_execution_requires_canonical_action_gate",
+    ):
+        broker.execute(envelope())
+    assert calls == []
