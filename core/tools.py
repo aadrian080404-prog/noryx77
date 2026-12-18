@@ -149,6 +149,13 @@ class ToolExecutor:
         self.verifier = verifier
         self.provider_executor = provider_executor
         if self.provider_executor is not None:
+            gate_recovery = getattr(self.action_gate.security, "recovery", None)
+            provider_recovery = self.provider_executor.recovery_controller
+            if gate_recovery is not None:
+                if provider_recovery is None:
+                    self.provider_executor.recovery_controller = gate_recovery
+                elif provider_recovery is not gate_recovery:
+                    raise ValueError("provider_recovery_authority_mismatch")
             self.provider_executor._bind_action_gate_dispatch()
         self.require_explicit_effect_class = require_explicit_effect_class
         self.capabilities = CapabilityRegistry()
