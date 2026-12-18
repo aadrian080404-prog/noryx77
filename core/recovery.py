@@ -85,6 +85,13 @@ class RecoveryController:
             raise RuntimeError("recovery_controller_closed")
 
     @property
+    def durable(self) -> bool:
+        """Whether recovery state is backed by a durable local SQLite store."""
+        with self._lock:
+            self._ensure_open()
+            return self._db is not None
+
+    @property
     def state(self) -> RecoveryState:
         with self._lock:
             self._ensure_open()
