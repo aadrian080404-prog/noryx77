@@ -943,3 +943,13 @@ Remaining alternate paths:
 - Capability handlers registered directly on `ToolExecutor.capabilities` remain a distinct extension seam; each handler's metadata, effect class and invocation must be audited and no direct handler reference should escape the ToolExecutor boundary.
 
 This batch closes the hosted OperationalAgentFabric direct-run bypass and direct CapabilityBroker execution. It does not claim that all Python object references are sandboxed or that all arbitrary brain/handler implementations are side-effect-free.
+
+
+### 25.10 Native AgentFabric protected mode
+
+- `AgentFabric` now accepts an explicit `protected_dispatch` flag. When enabled, its generic `dispatch` method rejects before selecting or invoking `AgentCore.run`, with `agent_fabric_requires_canonical_worker_dispatch`.
+- A regression test replaces the agent's `run` method with a side-effect recorder and confirms that protected mode rejects with zero calls.
+- This is intentional: `AgentFabric.dispatch` currently receives only a principal label, generic `AgentInput`, and skill name. It does not carry the full authenticated user proof, exact ActionSpec, policy revision, recovery epoch, worker envelope or provider operation identity needed to construct a canonical privileged dispatch. It must not synthesize those authorities from request fields.
+- Legacy mode remains for computation-only/compatibility use. It is not a protected effect execution path. The current HYPERSYNTH production composition uses `OperationalAgentFabric` for selection/admission and `CanonicalWorkerAdapter` for execution; it does not rely on generic `AgentFabric.dispatch`.
+
+The direct `AgentCore.run` method remains a generic cognition API. Its `brain.act` plugin is not mechanically sandboxed by Python's type system; therefore it must not be supplied with privileged effect handles in a protected deployment. Full enforcement requires process/capability isolation or typed action proposals routed to the canonical worker boundary, not a boolean callback.
