@@ -27,17 +27,26 @@ class ControlPlaneStatus:
 class Noryx7ControlPlane:
     """Security/control-plane composition root with fail-closed recovery flow."""
 
-    def __init__(self, *, supply_chain: SupplyChainVerifier, personality: ApollonianPersonality | None = None) -> None:
+    def __init__(
+        self, *, supply_chain: SupplyChainVerifier,
+        personality: ApollonianPersonality | None = None,
+        recovery_controller: RecoveryController | None = None,
+        defense_controller: DefenseController | None = None,
+    ) -> None:
         if not isinstance(supply_chain, SupplyChainVerifier):
             raise TypeError("supply_chain_must_be_verifier")
         if personality is not None and not isinstance(personality, ApollonianPersonality):
             raise TypeError("personality_must_be_ApollonianPersonality")
+        if recovery_controller is not None and type(recovery_controller) is not RecoveryController:
+            raise TypeError("invalid_shared_recovery_controller")
+        if defense_controller is not None and type(defense_controller) is not DefenseController:
+            raise TypeError("invalid_shared_defense_controller")
         self.supply_chain = supply_chain
         self.personality = personality
         self.events = SecurityEventBus()
-        self.recovery = RecoveryController()
+        self.recovery = recovery_controller or RecoveryController()
         self.adversarial = AdversarialEngine()
-        self.defense = DefenseController()
+        self.defense = defense_controller or DefenseController()
         self.defense.trust_component("core")
         self._transition_lock = RLock()
         self._observation_failures = 0
