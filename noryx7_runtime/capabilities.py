@@ -61,5 +61,7 @@ class CapabilityBroker:
         return matches[0]
 
     def execute(self, envelope: ActionEnvelope) -> object:
-        capability = self.resolve(envelope)
-        return capability.handler(envelope)
+        # Capability discovery is deliberately separate from effect authority.
+        # All effectful execution must be routed through ToolExecutor/ActionGate;
+        # direct broker invocation has no authenticated admission context.
+        raise PermissionError("capability_execution_requires_canonical_action_gate")
