@@ -74,6 +74,7 @@ class OperationalNORYXRuntime(NORYXRuntime):
         self.agent_fabric = OperationalAgentFabric(
             self.router, self.verifier, audit=self.audit,
             qualification_registry=qualification_registry,
+            protected_dispatch=True,
         )
         self.hypersynth.kernel.planner = Planner(
             max_steps=self.limits.max_actions_per_task,
