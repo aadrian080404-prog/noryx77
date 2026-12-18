@@ -228,13 +228,18 @@ def test_runtime_repairs_memory_projection_from_encrypted_state_journal(tmp_path
 
 def test_protected_profile_rejects_offline_commit_without_independent_semantic_evidence(tmp_path):
     from core.skill_qualification import SkillQualificationRegistry
+    from core.recovery import RecoveryController
 
     provider = InMemoryKeyProvider({"offline-1": b"K" * 32})
     cipher = AuthenticatedCipher(provider)
     qualifications = SkillQualificationRegistry(
         sqlite_path=str(tmp_path / "protected-qualifications.sqlite3"),
     )
+    recovery = RecoveryController(
+        sqlite_path=str(tmp_path / "protected-recovery.sqlite3"),
+    )
     runtime = NORYXRuntime(
+        recovery_controller=recovery,
         state_journal_path=str(tmp_path / "protected-state.sqlite3"),
         state_journal_cipher=cipher,
         state_journal_key_id="offline-1",
@@ -273,4 +278,5 @@ def test_protected_profile_rejects_offline_commit_without_independent_semantic_e
         assert len(runtime.state) == 0
     finally:
         runtime.close()
+        recovery.close()
         qualifications.close()
