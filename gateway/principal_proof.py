@@ -457,6 +457,8 @@ class PrincipalProofAuthority:
         challenge_ttl_seconds: int = 120,
         max_pending_challenges: int = 10000,
         max_pending_challenges_per_principal: int = 32,
+        max_challenges_per_key_window: int = 8,
+        challenge_rate_window_seconds: int = 60,
         sqlite_path: str | None = None,
     ) -> None:
         if type(registry) is not PrincipalKeyRegistry:
@@ -472,9 +474,16 @@ class PrincipalProofAuthority:
         if (type(max_pending_challenges_per_principal) is not int
                 or max_pending_challenges_per_principal < 1):
             raise ValueError("invalid_principal_challenge_capacity")
+        if type(max_challenges_per_key_window) is not int or not 1 <= max_challenges_per_key_window <= 1000:
+            raise ValueError("invalid_key_challenge_rate_limit")
+        if type(challenge_rate_window_seconds) is not int or not 1 <= challenge_rate_window_seconds <= 3600:
+            raise ValueError("invalid_challenge_rate_window")
         self._ttl = challenge_ttl_seconds
         self._capacity = max_pending_challenges
         self._principal_capacity = max_pending_challenges_per_principal
+        self._key_rate_limit = max_challenges_per_key_window
+        self._key_rate_window = challenge_rate_window_seconds
+        self._key_issue_windows: dict[str, tuple[int, int]] = {}
         if sqlite_path is not None:
             _durable_sqlite_path(sqlite_path, "durable_principal_challenge_path")
         self._pending: dict[str, PrincipalChallenge] = {}
@@ -494,6 +503,10 @@ class PrincipalProofAuthority:
                 "audience TEXT NOT NULL, method TEXT NOT NULL, target TEXT NOT NULL, "
                 "body_sha256 TEXT NOT NULL, issued_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, "
                 "statement BLOB NOT NULL)"
+            )
+            self._db.execute(
+                "CREATE TABLE IF NOT EXISTS principal_challenge_rate ("
+                "key_id TEXT PRIMARY KEY, window_start INTEGER NOT NULL, issue_count INTEGER NOT NULL)"
             )
 
     @property
@@ -565,6 +578,59 @@ class PrincipalProofAuthority:
             payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
         ).encode("utf-8")
 
+    def _consume_key_issue_quota(self, key_id: str, now: int) -> None:
+        """Atomically bound challenge issuance for one enrolled key.
+
+        SQLite mode serializes quota updates across authority instances.
+        A wall-clock rollback fails closed rather than reopening the window.
+        """
+        if self._db is None:
+            current = self._key_issue_windows.get(key_id)
+            if current is None:
+                self._key_issue_windows[key_id] = (now, 1)
+                return
+            window_start, issue_count = current
+            if now < window_start:
+                raise PermissionError("principal_challenge_rate_clock_rollback")
+            if now >= window_start + self._key_rate_window:
+                self._key_issue_windows[key_id] = (now, 1)
+                return
+            if issue_count >= self._key_rate_limit:
+                raise PermissionError("principal_challenge_rate_limited")
+            self._key_issue_windows[key_id] = (window_start, issue_count + 1)
+            return
+
+        row = self._db.execute(
+            "SELECT window_start,issue_count FROM principal_challenge_rate WHERE key_id=?",
+            (key_id,),
+        ).fetchone()
+        if row is None:
+            self._db.execute(
+                "INSERT INTO principal_challenge_rate VALUES (?,?,1)", (key_id, now),
+            )
+            return
+        if (
+            type(row) is not tuple or len(row) != 2
+            or type(row[0]) is not int or type(row[1]) is not int
+            or row[0] <= 0 or row[1] < 1
+        ):
+            raise RuntimeError("persisted_principal_challenge_rate_malformed")
+        window_start, issue_count = row
+        if now < window_start:
+            raise PermissionError("principal_challenge_rate_clock_rollback")
+        if now >= window_start + self._key_rate_window:
+            self._db.execute(
+                "UPDATE principal_challenge_rate SET window_start=?,issue_count=1 WHERE key_id=?",
+                (now, key_id),
+            )
+            return
+        if issue_count >= self._key_rate_limit:
+            raise PermissionError("principal_challenge_rate_limited")
+        self._db.execute(
+            "UPDATE principal_challenge_rate SET issue_count=? WHERE key_id=?",
+            (issue_count + 1, key_id),
+        )
+
     def issue_challenge(
         self, *, key_id: str, key_version: int, method: str, target: str,
         body: bytes, session_client_id: str | None = None,
@@ -587,27 +653,27 @@ class PrincipalProofAuthority:
             raise ValueError("request_body_must_be_bytes")
         if session_client_id is not None:
             _text(session_client_id, "session_client_id")
-        issued_at = int(time.time())
         record = self._registry.get_active(key_id, key_version)
-        expires_at = issued_at + self._ttl
-        challenge_id = secrets.token_urlsafe(24)
-        nonce = secrets.token_urlsafe(32)
-        digest = hashlib.sha256(body).hexdigest()
-        statement = self._statement(
-            challenge_id=challenge_id, nonce=nonce,
-            principal_id=record.principal_id, key_id=key_id,
-            key_version=key_version, session_client_id=session_client_id,
-            audience=self._audience, method=method, target=target,
-            body_sha256=digest, issued_at=issued_at, expires_at=expires_at,
-        )
-        challenge = PrincipalChallenge(
-            challenge_id, nonce, record.principal_id, key_id, key_version,
-            session_client_id, self._audience, method, target, digest,
-            issued_at, expires_at, statement,
-        )
         with self._lock:
             if self._closed:
                 raise RuntimeError("principal_proof_authority_closed")
+            issued_at = int(time.time())
+            expires_at = issued_at + self._ttl
+            challenge_id = secrets.token_urlsafe(24)
+            nonce = secrets.token_urlsafe(32)
+            digest = hashlib.sha256(body).hexdigest()
+            statement = self._statement(
+                challenge_id=challenge_id, nonce=nonce,
+                principal_id=record.principal_id, key_id=key_id,
+                key_version=key_version, session_client_id=session_client_id,
+                audience=self._audience, method=method, target=target,
+                body_sha256=digest, issued_at=issued_at, expires_at=expires_at,
+            )
+            challenge = PrincipalChallenge(
+                challenge_id, nonce, record.principal_id, key_id, key_version,
+                session_client_id, self._audience, method, target, digest,
+                issued_at, expires_at, statement,
+            )
             if self._db is None:
                 self._prune(issued_at)
                 if len(self._pending) >= self._capacity:
@@ -618,6 +684,7 @@ class PrincipalProofAuthority:
                 )
                 if principal_count >= self._principal_capacity:
                     raise PermissionError("principal_challenge_principal_capacity_exceeded")
+                self._consume_key_issue_quota(key_id, issued_at)
                 self._pending[challenge_id] = challenge
             else:
                 self._db.execute("BEGIN IMMEDIATE")
@@ -636,6 +703,7 @@ class PrincipalProofAuthority:
                     ).fetchone()[0]
                     if principal_count >= self._principal_capacity:
                         raise PermissionError("principal_challenge_principal_capacity_exceeded")
+                    self._consume_key_issue_quota(key_id, issued_at)
                     self._db.execute(
                         "INSERT INTO principal_challenges VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                         (challenge.challenge_id, challenge.nonce, challenge.principal_id,

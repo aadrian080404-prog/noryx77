@@ -60,7 +60,7 @@ The client may generate a key pair locally, but the server must not trust it unt
 
 ## Additional challenge endpoint abuse boundary
 
-The inspected challenge endpoint requires a key ID/version that resolves to an active pre-enrolled public key and stores bounded, expiring, single-use challenges. The source path does not show per-source or per-key request throttling at the HTTP handler. This does not prove that the deployed reverse proxy has no rate limiting, but the application boundary should add and test bounded issuance controls so a caller cannot cheaply consume the pending-challenge capacity for a known key. Controls should be durable or deployment-enforced, keyed to a meaningful abuse boundary, and must not weaken single-use semantics.
+The challenge authority now adds a bounded per-enrolled-key issuance window (default: 8 challenges per 60 seconds), stored transactionally in SQLite for cross-instance consistency; in-memory mode uses a process-local bound. Clock rollback fails closed. This limits exhaustion by repeated requests against one enrolled key, but it does not replace source/IP rate limiting at the reverse proxy or edge, which must be configured and verified separately.
 
 ## Required Android implementation and acceptance gates
 
@@ -82,6 +82,10 @@ The inspected challenge endpoint requires a key ID/version that resolves to an a
 - **W06:** signature verification proves possession of an enrolled key for the bound request, not semantic correctness of task output.
 - **W08:** HTTPS transport is required; application egress policy does not prove OS-level network enforcement.
 - **W10/W11:** authority governance and federation of enrollment/revocation remain open.
+
+## Subsequent implementation note — challenge issuance controls
+
+After the audit snapshot, `PrincipalProofAuthority` gained a per-key issuance window. The durable SQLite path shares the quota across authority instances, and the in-memory path is process-local. This defense-in-depth bound does not replace reverse-proxy/source-based throttling. Its CI status must be read from the exact latest PR head.
 
 ## Verification snapshot at audit time
 

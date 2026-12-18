@@ -967,3 +967,64 @@ def test_authority_signed_revocation_is_durable_across_registry_restart(tmp_path
     with pytest.raises(PermissionError, match="principal_key_not_active"):
         restarted.get_active(record.key_id, record.key_version)
     restarted.close()
+
+
+
+def test_challenge_issuance_is_rate_limited_per_key_and_window(monkeypatch):
+    monkeypatch.setattr("gateway.principal_proof.time.time", lambda: 1000)
+    _, _, authority = setup_authority()
+    authority._key_rate_limit = 2
+    issue(authority)
+    issue(authority)
+    with pytest.raises(PermissionError, match="principal_challenge_rate_limited"):
+        issue(authority)
+    monkeypatch.setattr("gateway.principal_proof.time.time", lambda: 1060)
+    renewed = issue(authority)
+    assert renewed.issued_at == 1060
+
+
+def test_durable_challenge_rate_limit_is_shared_across_authority_instances(tmp_path, monkeypatch):
+    monkeypatch.setattr("gateway.principal_proof.time.time", lambda: 2000)
+    private = Ed25519PrivateKey.generate()
+    public = private.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    registry = PrincipalKeyRegistry(
+        sqlite_path=str(tmp_path / "principal-rate-registry.sqlite"),
+    )
+    registry.register(PrincipalKeyRecord(
+        "principal:alice", "device-key-shared", 1, public, "admin-enrollment-1",
+    ))
+    database = str(tmp_path / "principal-rate-challenges.sqlite")
+    first = PrincipalProofAuthority(
+        registry, audience="noryx7-gateway", sqlite_path=database,
+        max_challenges_per_key_window=2,
+    )
+    second = PrincipalProofAuthority(
+        registry, audience="noryx7-gateway", sqlite_path=database,
+        max_challenges_per_key_window=2,
+    )
+    try:
+        for authority in (first, second):
+            authority.issue_challenge(
+                key_id="device-key-shared", key_version=1, method="POST",
+                target="/v1/session", body=b"{}", session_client_id="browser",
+            )
+        with pytest.raises(PermissionError, match="principal_challenge_rate_limited"):
+            first.issue_challenge(
+                key_id="device-key-shared", key_version=1, method="POST",
+                target="/v1/session", body=b"{}", session_client_id="browser",
+            )
+    finally:
+        first.close()
+        second.close()
+        registry.close()
+
+
+def test_challenge_rate_limiter_fails_closed_on_wall_clock_rollback(monkeypatch):
+    monkeypatch.setattr("gateway.principal_proof.time.time", lambda: 3000)
+    _, _, authority = setup_authority()
+    issue(authority)
+    monkeypatch.setattr("gateway.principal_proof.time.time", lambda: 2999)
+    with pytest.raises(PermissionError, match="principal_challenge_rate_clock_rollback"):
+        issue(authority)
