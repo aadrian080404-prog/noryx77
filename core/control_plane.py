@@ -55,6 +55,15 @@ class Noryx7ControlPlane:
     def _restore_defense_mode_from_recovery(self) -> None:
         """Rehydrate the volatile defense mode from the durable recovery authority."""
         state = self.recovery.state
+        # A crash can interrupt the multi-step incident transition. On restart,
+        # advance any intermediate incident state to the strict trusted-only
+        # boundary before permitting an explicit recovery ceremony.
+        if state is RecoveryState.INCIDENT:
+            self.recovery.lockdown()
+            state = self.recovery.state
+        if state is RecoveryState.LOCKDOWN:
+            self.recovery.trusted_only()
+            state = self.recovery.state
         expected = {
             RecoveryState.NORMAL: DefenseMode.NORMAL,
             RecoveryState.INCIDENT: DefenseMode.LOCKDOWN,
