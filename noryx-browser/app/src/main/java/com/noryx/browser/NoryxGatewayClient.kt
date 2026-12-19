@@ -1,6 +1,5 @@
 package com.noryx.browser
 
-import android.util.Base64
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -12,6 +11,63 @@ internal interface PrincipalProofSigner {
     val keyId: String
     val keyVersion: Int
     fun sign(statement: ByteArray): ByteArray
+}
+
+
+/** Small strict Base64 codec so protocol tests do not depend on Android framework stubs. */
+private object GatewayBase64 {
+    private const val ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+    fun encodeStandard(bytes: ByteArray): String {
+        val out = StringBuilder(((bytes.size + 2) / 3) * 4)
+        var i = 0
+        while (i < bytes.size) {
+            val a = bytes[i].toInt() and 0xff
+            val hasB = i + 1 < bytes.size
+            val hasC = i + 2 < bytes.size
+            val b = if (hasB) bytes[i + 1].toInt() and 0xff else 0
+            val c = if (hasC) bytes[i + 2].toInt() and 0xff else 0
+            out.append(ALPHABET[a ushr 2])
+            out.append(ALPHABET[((a and 0x03) shl 4) or (b ushr 4)])
+            out.append(if (hasB) ALPHABET[((b and 0x0f) shl 2) or (c ushr 6)] else '=')
+            out.append(if (hasC) ALPHABET[c and 0x3f] else '=')
+            i += 3
+        }
+        return out.toString()
+    }
+
+    fun encodeUrlNoPadding(bytes: ByteArray): String =
+        encodeStandard(bytes).trimEnd('=').replace('+', '-').replace('/', '_')
+
+    fun decodeStandard(value: String): ByteArray {
+        if (value.isEmpty() || value.length % 4 != 0) throw IllegalArgumentException("invalid_base64")
+        val padding = when {
+            value.endsWith("==") -> 2
+            value.endsWith("=") -> 1
+            else -> 0
+        }
+        val payloadEnd = value.length - padding
+        if (value.substring(0, payloadEnd).any { ALPHABET.indexOf(it) < 0 } ||
+            value.substring(payloadEnd).any { it != '=' }
+        ) throw IllegalArgumentException("invalid_base64")
+        val out = ByteArray((value.length / 4) * 3 - padding)
+        var output = 0
+        var i = 0
+        while (i < value.length) {
+            val c0 = ALPHABET.indexOf(value[i])
+            val c1 = ALPHABET.indexOf(value[i + 1])
+            val c2 = if (value[i + 2] == '=') 0 else ALPHABET.indexOf(value[i + 2])
+            val c3 = if (value[i + 3] == '=') 0 else ALPHABET.indexOf(value[i + 3])
+            if (c0 < 0 || c1 < 0 || c2 < 0 || c3 < 0) throw IllegalArgumentException("invalid_base64")
+            val triple = (c0 shl 18) or (c1 shl 12) or (c2 shl 6) or c3
+            if (output < out.size) out[output++] = (triple ushr 16).toByte()
+            if (output < out.size) out[output++] = (triple ushr 8).toByte()
+            if (output < out.size) out[output++] = triple.toByte()
+            i += 4
+        }
+        if (encodeStandard(out) != value) throw IllegalArgumentException("noncanonical_base64")
+        return out
+    }
 }
 
 class NoryxGatewayClient internal constructor(
@@ -58,7 +114,7 @@ class NoryxGatewayClient internal constructor(
         // proof-bearing session request use these same bytes without re-encoding.
         val sessionBytes = JSONObject().put("client_id", clientId)
             .toString().toByteArray(Charsets.UTF_8)
-        val sessionBodyB64 = Base64.encodeToString(sessionBytes, Base64.NO_WRAP)
+        val sessionBodyB64 = GatewayBase64.encodeStandard(sessionBytes)
         val challengeBody = JSONObject()
             .put("key_id", signer.keyId)
             .put("key_version", signer.keyVersion)
@@ -109,9 +165,7 @@ class NoryxGatewayClient internal constructor(
             sessionToken = null
             throw GatewayException("gateway_proof_signature_invalid")
         }
-        val signatureHeader = Base64.encodeToString(
-            signature, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING,
-        )
+        val signatureHeader = GatewayBase64.encodeUrlNoPadding(signature)
         val proofHeaders = mapOf(
             "X-NORYX7-Challenge-ID" to challengeId,
             "X-NORYX7-Signature" to signatureHeader,
@@ -141,11 +195,11 @@ class NoryxGatewayClient internal constructor(
 
     private fun decodeCanonicalBase64(value: String, error: String): ByteArray {
         val decoded = try {
-            Base64.decode(value, Base64.DEFAULT)
+            GatewayBase64.decodeStandard(value)
         } catch (_: IllegalArgumentException) {
             throw GatewayException(error)
         }
-        if (Base64.encodeToString(decoded, Base64.NO_WRAP) != value) {
+        if (GatewayBase64.encodeStandard(decoded) != value) {
             throw GatewayException(error)
         }
         return decoded
