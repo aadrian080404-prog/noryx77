@@ -37,18 +37,30 @@ class ProviderRouter:
         return len(self._providers)
 
     def register(self, provider: Provider) -> None:
+        if type(provider) is not Provider:
+            raise TypeError("provider_type_invalid")
         if (
-            not isinstance(provider.name, str)
+            type(provider.name) is not str
             or not provider.name.strip()
+            or type(provider.capabilities) is not frozenset
             or not provider.capabilities
+            or any(type(capability) is not str or not capability.strip() for capability in provider.capabilities)
             or not callable(provider.handler)
+            or type(provider.supports_idempotency_key) is not bool
             or type(provider.effect_class) is not str
             or provider.effect_class not in self.EFFECT_CLASSES
             or type(provider.contract_version) is not str
             or not provider.contract_version.strip()
-            or len(provider.contract_version.encode("utf-8")) > 64
+            or len(provider.contract_version.encode("utf-8", errors="strict")) > 64
         ):
             raise ValueError("provider_contract_invalid")
+        try:
+            if len(provider.name.encode("utf-8", errors="strict")) > 128:
+                raise ValueError("provider_contract_invalid")
+            if any(len(capability.encode("utf-8", errors="strict")) > 128 for capability in provider.capabilities):
+                raise ValueError("provider_contract_invalid")
+        except UnicodeEncodeError:
+            raise ValueError("provider_contract_invalid") from None
         if any(existing.name == provider.name for existing in self._providers):
             raise ValueError("provider_already_registered")
         self._providers.append(provider)
