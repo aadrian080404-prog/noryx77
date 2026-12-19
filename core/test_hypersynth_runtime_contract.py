@@ -1,3 +1,4 @@
+import pytest
 import unittest
 
 from .contracts import TaskSpec, VerificationResult
@@ -59,3 +60,18 @@ class RuntimeResultContractTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_hypersynth_runtime_rejects_recovery_controller_subclasses():
+    from .recovery import RecoveryController
+
+    class ForgedRecovery(RecoveryController):
+        def require_normal(self, expected_epoch=None):
+            return None
+
+        def snapshot(self):
+            from .recovery import RecoveryState
+            return (RecoveryState.NORMAL, 0)
+
+    with pytest.raises(TypeError, match="invalid_recovery_controller"):
+        HypersynthRuntime(recovery=ForgedRecovery())
