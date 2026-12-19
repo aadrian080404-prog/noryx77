@@ -380,10 +380,7 @@ class CanonicalWorkerAdapter:
 
     def __init__(self, action_gate, *, tool_executor=None, recovery=None, identity_registry=None):
         from .identity import IdentityRegistry
-        from .recovery import RecoveryController
 
-        if recovery is not None and type(recovery) is not RecoveryController:
-            raise ValueError("invalid_worker_recovery_authority")
         if identity_registry is not None and type(identity_registry) is not IdentityRegistry:
             raise ValueError("invalid_worker_identity_registry")
         self.action_gate = action_gate
@@ -451,7 +448,8 @@ class CanonicalWorkerAdapter:
                 return WorkerStepExecution(None, VerificationResult(False, "identity", "worker_authenticated_principal_not_trusted"))
             # A caller-supplied epoch is only a claim. Strict mode requires the
             # live recovery authority that can fence dispatch and state changes.
-            if self.recovery is None:
+            from .recovery import RecoveryController
+            if type(self.recovery) is not RecoveryController:
                 return WorkerStepExecution(None, VerificationResult(False, "recovery", "worker_recovery_authority_required"))
             try:
                 self.recovery.require_normal(expected_epoch=execution_envelope.recovery_epoch)
