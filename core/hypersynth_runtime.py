@@ -32,10 +32,10 @@ class HypersynthRuntime:
         self.limits = limits or RuntimeLimits()
         self.clock = clock or time.monotonic
         self.policy = PolicyEngine()
-        self.recovery = recovery or RecoveryController()
+        self.recovery = recovery if recovery is not None else RecoveryController()
         if qualification_registry is not None and not isinstance(qualification_registry, SkillQualificationRegistry): raise TypeError("invalid_skill_qualification_registry")
         self.operational_fabric = OperationalAgentFabric(self.router, self.verifier, audit=self.audit, qualification_registry=qualification_registry, protected_dispatch=True) if qualification_registry is not None else None
-        if not isinstance(self.recovery, RecoveryController): raise TypeError("invalid_recovery_controller")
+        if type(self.recovery) is not RecoveryController: raise TypeError("invalid_recovery_controller")
         self.identity_registry = getattr(self.router, "identity_registry", None)
         from .identity import IdentityRegistry
         if type(require_worker_envelope) is not bool:
