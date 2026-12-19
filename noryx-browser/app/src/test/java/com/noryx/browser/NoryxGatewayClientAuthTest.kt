@@ -148,6 +148,138 @@ class NoryxGatewayClientAuthTest {
         assertEquals("gateway_verification_stage_missing", executeError(missingStage))
     }
 
+    @Test
+    fun proofPairingSignsExactChallengeAndSendsBoundHeadersWithoutBootstrap() {
+        val expectedSessionBody = """{"client_id":"noryx-browser-android"}"""
+        val sessionBytes = expectedSessionBody.toByteArray(Charsets.UTF_8)
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(sessionBytes).joinToString("") { "%02x".format(it) }
+        val statement = "proof-statement".toByteArray(Charsets.UTF_8)
+        val statementB64 = java.util.Base64.getEncoder().encodeToString(statement)
+        var signed: ByteArray? = null
+        val signer = object : PrincipalProofSigner {
+            override val keyId = "android-install-7"
+            override val keyVersion = 3
+            override fun sign(statement: ByteArray): ByteArray {
+                signed = statement.copyOf()
+                return ByteArray(64) { 1 }
+            }
+        }
+        val transport = object : NoryxGatewayClient.Transport {
+            override fun request(
+                method: String,
+                path: String,
+                body: String,
+                bearerToken: String?,
+            ): NoryxGatewayClient.Response {
+                assertEquals("POST", method)
+                assertEquals("/v1/session/challenge", path)
+                assertEquals(null, bearerToken)
+                val challengeRequest = org.json.JSONObject(body)
+                assertEquals("android-install-7", challengeRequest.getString("key_id"))
+                assertEquals(3, challengeRequest.getInt("key_version"))
+                assertEquals(
+                    expectedSessionBody,
+                    String(
+                        java.util.Base64.getDecoder().decode(
+                            challengeRequest.getString("session_body_b64"),
+                        ),
+                        Charsets.UTF_8,
+                    ),
+                )
+                return NoryxGatewayClient.Response(
+                    200,
+                    """{"status":"challenge_issued","challenge_id":"challenge-7","statement_b64":"$statementB64","expires_at":${System.currentTimeMillis() / 1000L + 60},"body_sha256":"$digest"}""",
+                )
+            }
+
+            override fun requestWithHeaders(
+                method: String,
+                path: String,
+                body: String,
+                bearerToken: String?,
+                headers: Map<String, String>,
+            ): NoryxGatewayClient.Response {
+                assertEquals("POST", method)
+                assertEquals("/v1/session", path)
+                assertEquals(expectedSessionBody, body)
+                assertEquals(null, bearerToken)
+                assertEquals("challenge-7", headers["X-NORYX7-Challenge-ID"])
+                assertEquals(
+                    java.util.Base64.getUrlEncoder().withoutPadding()
+                        .encodeToString(ByteArray(64) { 1 }),
+                    headers["X-NORYX7-Signature"],
+                )
+                return NoryxGatewayClient.Response(
+                    200,
+                    """{"session_token":"proof-session","authenticated":true,"client_id":"noryx-browser-android"}""",
+                )
+            }
+        }
+        val client = NoryxGatewayClient(
+            baseUrl = "https://gateway.example.invalid",
+            bootstrapToken = "",
+            clientId = "noryx-browser-android",
+            transport = transport,
+            proofSigner = signer,
+        )
+
+        val result = client.authenticate()
+
+        assertTrue(result.authenticated)
+        assertEquals("noryx-browser-android", result.clientId)
+        assertTrue(statement.contentEquals(signed))
+    }
+
+    @Test
+    fun proofPairingRejectsChallengeBodyDigestMismatchBeforeSigningOrSession() {
+        var signCalls = 0
+        var sessionCalls = 0
+        val signer = object : PrincipalProofSigner {
+            override val keyId = "android-install-8"
+            override val keyVersion = 1
+            override fun sign(statement: ByteArray): ByteArray {
+                signCalls += 1
+                return ByteArray(64)
+            }
+        }
+        val transport = object : NoryxGatewayClient.Transport {
+            override fun request(
+                method: String,
+                path: String,
+                body: String,
+                bearerToken: String?,
+            ): NoryxGatewayClient.Response = NoryxGatewayClient.Response(
+                200,
+                """{"status":"challenge_issued","challenge_id":"challenge-8","statement_b64":"cHJvb2Y=","expires_at":${System.currentTimeMillis() / 1000L + 60},"body_sha256":"${"0".repeat(64)}"}""",
+            )
+
+            override fun requestWithHeaders(
+                method: String,
+                path: String,
+                body: String,
+                bearerToken: String?,
+                headers: Map<String, String>,
+            ): NoryxGatewayClient.Response {
+                sessionCalls += 1
+                return NoryxGatewayClient.Response(200, "{}")
+            }
+        }
+        val client = NoryxGatewayClient(
+            baseUrl = "https://gateway.example.invalid",
+            bootstrapToken = "legacy-token-must-not-be-used",
+            clientId = "noryx-browser-android",
+            transport = transport,
+            proofSigner = signer,
+        )
+        val error = org.junit.Assert.assertThrows(
+            NoryxGatewayClient.GatewayException::class.java,
+        ) { client.authenticate() }
+        assertEquals("gateway_challenge_body_digest_mismatch", error.message)
+        assertEquals(0, signCalls)
+        assertEquals(0, sessionCalls)
+    }
+
     private fun executeError(responseBody: String): String {
         val sessionBytes = """{"client_id":"noryx-browser-android"}""".toByteArray(Charsets.UTF_8)
         val digest = java.security.MessageDigest.getInstance("SHA-256")
