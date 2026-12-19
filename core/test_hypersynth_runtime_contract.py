@@ -92,3 +92,12 @@ def test_hypersynth_kernel_rejects_recovery_controller_subclasses_directly():
     runtime = HypersynthRuntime()
     with pytest.raises(TypeError, match="invalid_recovery_controller"):
         Hypersynth(runtime.verifier, runtime.router, recovery=ForgedRecovery())
+
+
+def test_hypersynth_runtime_preserves_empty_memory_store_instance():
+    from .memory import MemoryStore
+
+    memory = MemoryStore()
+    runtime = HypersynthRuntime(memory=memory)
+    assert runtime.memory is memory
+    assert runtime.kernel.memory is memory
