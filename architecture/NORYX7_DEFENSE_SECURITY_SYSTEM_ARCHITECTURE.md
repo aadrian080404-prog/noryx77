@@ -1097,7 +1097,7 @@ The callback injection has been removed. Protected `OperationalAgentFabric.dispa
 
 ### 25.26 Recovery authority type binding is exact at runtime boundaries — 2026-12-20
 
-`SecurityBoundary`, `HypersynthRuntime` and `CanonicalWorkerAdapter` now reject RecoveryController subclasses or unrelated objects at construction. A subclass could override `snapshot()` / `require_normal()` and forge NORMAL state or ignore epoch fencing. The runtime also distinguishes an explicitly supplied controller from `None`, rather than using truthiness to silently replace a falsey controller. Regression tests exercise forged RecoveryController subclasses. This narrows polymorphic substitution; it does not protect against hostile monkey-patching or object mutation inside the trusted Python process.
+`SecurityBoundary` and `HypersynthRuntime` reject RecoveryController subclasses or unrelated objects at construction. `Hypersynth` applies the same exact-type check, while `CanonicalWorkerAdapter` requires an exact RecoveryController specifically when strict WorkerExecutionEnvelope dispatch is requested; its compatibility/test-only path retains duck-typed recovery adapters. A subclass could override `snapshot()` / `require_normal()` and forge NORMAL state or ignore epoch fencing. The runtime also distinguishes an explicitly supplied controller from `None`, rather than using truthiness to silently replace a falsey controller. Regression tests exercise forged RecoveryController subclasses. This narrows polymorphic substitution; it does not protect against hostile monkey-patching or object mutation inside the trusted Python process.
 
 
 ### 25.27 AgentMesh routing contract validation is exact and bounded — 2026-12-20
