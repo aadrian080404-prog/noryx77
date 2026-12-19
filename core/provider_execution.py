@@ -123,7 +123,7 @@ class ProviderExecutionGateway:
         if not callable(authorize):
             raise TypeError("provider_authorizer_required")
 
-        provider = self.router.resolve(capability)
+        provider = self.router._provider_for_dispatch(capability)
         effect_class = provider.effect_class
         if effect_class == "unknown":
             if self.require_explicit_effect_class or self.operation_ledger is not None:
