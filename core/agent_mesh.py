@@ -40,8 +40,25 @@ class AgentMesh:
         self._next_by_role: dict[AgentRole, int] = {}
         self._lock = RLock()
 
+    @staticmethod
+    def _valid_text(value: object, *, max_bytes: int) -> bool:
+        if type(value) is not str or not value.strip():
+            return False
+        try:
+            return len(value.encode("utf-8", errors="strict")) <= max_bytes
+        except UnicodeEncodeError:
+            return False
+
     def register(self, node: AgentNode) -> None:
-        if not isinstance(node, AgentNode) or not isinstance(node.agent_id, str) or not node.agent_id.strip():
+        if (
+            type(node) is not AgentNode
+            or not self._valid_text(node.agent_id, max_bytes=128)
+            or type(node.role) is not AgentRole
+            or (
+                node.personality_id is not None
+                and not self._valid_text(node.personality_id, max_bytes=128)
+            )
+        ):
             raise ValueError("invalid_or_duplicate_agent")
         with self._lock:
             if node.agent_id in self._nodes:
@@ -49,7 +66,12 @@ class AgentMesh:
             self._nodes[node.agent_id] = node
 
     def route(self, task: AgentTask) -> AgentNode:
-        if not isinstance(task, AgentTask):
+        if (
+            type(task) is not AgentTask
+            or not self._valid_text(task.task_id, max_bytes=128)
+            or not self._valid_text(task.objective, max_bytes=2048)
+            or type(task.required_role) is not AgentRole
+        ):
             raise ValueError("invalid_agent_task")
         with self._lock:
             candidates = tuple(sorted(
