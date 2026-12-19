@@ -118,7 +118,7 @@ class NORYXRuntime:
             raise TypeError("invalid_shared_recovery_controller")
         self.verifier = VerificationEngine()
         self.policy = PolicyEngine()
-        self.recovery = recovery_controller or RecoveryController()
+        self.recovery = recovery_controller if recovery_controller is not None else RecoveryController()
         self.security = SecurityBoundary(self.policy, self.verifier, recovery=self.recovery)
         self.action_gate = ActionGate(self.policy, self.security, self.limits)
         if memory_store_path is None and memory_store_key_lifecycle is not None:
