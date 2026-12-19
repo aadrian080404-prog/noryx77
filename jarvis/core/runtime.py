@@ -28,7 +28,7 @@ class JarvisRuntime:
     def __init__(
         self, *, orchestrator=None, registry=None, audit=None, state_store=None,
         recovery=None, provider_operation_ledger: ProviderOperationLedger | None = None,
-        require_explicit_provider_effect_class: bool = False,
+        require_explicit_provider_effect_class: bool = True,
     ):
         self.orchestrator = orchestrator or JarvisOrchestrator(policy=Policy()); self.audit = audit or AuditLog(); self.state = state_store or JarvisStateStore(); self.recovery = recovery or RecoveryController()
 
