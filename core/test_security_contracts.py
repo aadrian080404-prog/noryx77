@@ -8,6 +8,7 @@ from .identity import AgentIdentityAuthority, IdentityRegistry
 from .limits import RuntimeLimits
 from .policy import PolicyEngine
 from .security import SecurityBoundary
+from .recovery import RecoveryState
 from .verification import VerificationEngine
 
 
@@ -259,3 +260,17 @@ class TaskContractTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_security_boundary_rejects_recovery_controller_subclasses(self):
+        from .recovery import RecoveryController
+
+        class ForgedRecovery(RecoveryController):
+            def require_normal(self, expected_epoch=None):
+                return None
+
+            def snapshot(self):
+                return (RecoveryState.NORMAL, 0)
+
+        with self.assertRaisesRegex(TypeError, "invalid_recovery_controller"):
+            SecurityBoundary(PolicyEngine(), VerificationEngine(), ForgedRecovery())
