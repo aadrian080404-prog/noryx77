@@ -7,7 +7,7 @@ import java.net.URL
 import java.security.MessageDigest
 
 /** Supplies an authority-enrolled per-install Ed25519 key. Enrollment is not performed by this interface. */
-internal interface PrincipalProofSigner {
+interface PrincipalProofSigner {
     val keyId: String
     val keyVersion: Int
     fun sign(statement: ByteArray): ByteArray
@@ -102,8 +102,9 @@ class NoryxGatewayClient internal constructor(
                 (BuildConfig.DEBUG && baseUrl.startsWith("http://"))
         ) { "gateway_https_required" }
         require(clientId.isNotBlank()) { "gateway_client_id_required" }
+        sessionToken = null
         val signer = proofSigner ?: throw GatewayException("gateway_proof_pairing_required")
-        if (signer.keyId.isBlank() || signer.keyVersion < 1) {
+        if (signer.keyId.isBlank() || signer.keyId.toByteArray(Charsets.UTF_8).size > 1024 || signer.keyVersion < 1) {
             throw GatewayException("gateway_proof_signing_key_invalid")
         }
 
@@ -147,7 +148,9 @@ class NoryxGatewayClient internal constructor(
             sessionToken = null
             throw GatewayException("gateway_challenge_body_digest_mismatch")
         }
-        if (expiry.toLong() <= System.currentTimeMillis() / 1000L) {
+        if (expiry.toDouble() != expiry.toLong().toDouble() ||
+            expiry.toLong() <= System.currentTimeMillis() / 1000L
+        ) {
             sessionToken = null
             throw GatewayException("gateway_challenge_expired")
         }
