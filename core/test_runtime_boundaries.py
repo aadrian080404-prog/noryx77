@@ -88,6 +88,8 @@ class RuntimeBoundaryTests(unittest.TestCase):
                 runtime = NORYXRuntime(**config)
                 try:
                     self.assertTrue(runtime.hypersynth.kernel.require_worker_envelope)
+                    self.assertIs(runtime.hypersynth.memory, runtime.memory)
+                    self.assertIs(runtime.hypersynth.kernel.memory, runtime.memory)
                     self.assertTrue(runtime.memory.persistent)
                     self.assertTrue(runtime.state_journal.encrypted)
                 finally:
