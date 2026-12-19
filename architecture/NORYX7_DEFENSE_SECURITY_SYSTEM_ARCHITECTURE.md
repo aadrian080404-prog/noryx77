@@ -1004,3 +1004,11 @@ The source audit also confirmed that `ProviderExecutionGateway` is a distinct Pr
 Its explicit-effect-class mode, durable ledger, stable operation IDs, pre-dispatch authorization rechecks and indeterminate-outcome fencing provide useful local controls. However, the default compatibility mode still permits providers with effect class `unknown`, and the gateway's authorization callback is a trusted composition input rather than a cryptographically authenticated principal proof.
 
 Consequently this gateway is not evidence that every provider entrypoint is unified with the canonical HYPERSYNTH → ActionGate → provider path. It must remain isolated from privileged production composition until it is either bound to the same canonical admission/recovery authority or redesigned with a typed authenticated dispatch contract. Existing gateway tests exercise its own ledger semantics; they do not prove that the callback is safe or that the gateway is used by the operational runtime.
+
+
+
+### 25.16 CapabilityAdapter reconciled with metadata-only broker resolution
+
+The first metadata-only broker change exposed a dependent call site: `CapabilityAdapter.execute` still read `capability.handler`. CI caught this immediately in four tests (one adapter test and three RuntimeEngine adapter tests). The adapter now resolves public metadata, then obtains the callable through the broker's private `_handler_for_dispatch` method and fails closed if no callable is available.
+
+The fix preserves the intended boundary: public discovery never returns an executable reference, while the trusted runtime adapter retains the dispatch capability it needs. It does not turn the Python private method into a sandbox. The adapter must remain inside the trusted runtime composition, and the `RuntimeEngine` identity-bound profile must be enabled wherever this adapter is used for privileged effects. Compatibility-mode RuntimeEngine execution remains a separate, less restrictive profile.
