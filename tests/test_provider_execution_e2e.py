@@ -47,6 +47,7 @@ def test_jarvis_provider_router_to_execution_fabric_to_provider_and_state():
             name="deterministic-provider",
             capabilities=frozenset({"chat"}),
             handler=external_provider,
+            effect_class="pure",
         )
     )
     runtime.grant("user", "provider_execute", "provider:chat")
@@ -141,8 +142,8 @@ def test_jarvis_provider_generic_failure_does_not_retry_secondary():
         return {"provider_reply": parameters["payload"]["message"]}
 
     runtime = JarvisRuntime()
-    runtime.register_provider(Provider("primary", frozenset({"chat"}), primary))
-    runtime.register_provider(Provider("secondary", frozenset({"chat"}), secondary))
+    runtime.register_provider(Provider("primary", frozenset({"chat"}), primary, effect_class="pure"))
+    runtime.register_provider(Provider("secondary", frozenset({"chat"}), secondary, effect_class="pure"))
     runtime.grant("user", "provider_execute", "provider:chat")
 
     request_id = "provider-runtime-indeterminate-001"
