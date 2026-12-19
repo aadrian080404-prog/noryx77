@@ -1,18 +1,23 @@
 from core.provider_router import Provider, ProviderRouter
+from core.provider_execution import ProviderExecutionGateway
 from core.job_supervisor import JobSupervisor, JobStatus
 from core.device_fabric import Device, DeviceFabric
 from core.multimodal import MediaRef, Modality, MultimodalInput
 from core.tool_protocol import ToolRegistry, ToolSpec
 
-def test_provider_router_does_not_infer_safe_failover_from_generic_exception():
-    r = ProviderRouter()
-    secondary_calls = []
-    r.register(Provider("bad", frozenset({"chat"}), lambda _: (_ for _ in ()).throw(RuntimeError())))
-    r.register(Provider("good", frozenset({"chat"}), lambda x: secondary_calls.append(x) or x["ok"]))
+def test_provider_gateway_does_not_infer_safe_failover_from_generic_exception():
+    gateway = ProviderExecutionGateway()
+    calls = []
+    gateway.register(Provider("bad", frozenset({"chat"}), lambda _: calls.append("bad") or (_ for _ in ()).throw(RuntimeError("provider_failed")), effect_class="pure"))
+    gateway.register(Provider("good", frozenset({"chat"}), lambda x: calls.append("good") or x["ok"], effect_class="pure"))
     import pytest
-    with pytest.raises(RuntimeError):
-        r.execute("chat", {"ok": 7})
-    assert secondary_calls == []
+    with pytest.raises(RuntimeError, match="provider_failed"):
+        gateway.execute(
+            "chat", {"ok": 7}, principal_id="test-principal",
+            logical_target="provider:chat", authorize_capability="provider_execute",
+            authorize=lambda *_: True,
+        )
+    assert calls == ["bad"]
 
 def test_job_supervisor_bounded_retry():
     s=JobSupervisor(max_attempts=2); s.submit("j")
