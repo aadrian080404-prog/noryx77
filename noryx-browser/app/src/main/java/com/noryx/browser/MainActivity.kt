@@ -135,7 +135,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun createGatewayClient(): NoryxGatewayClient = NoryxGatewayClient(
         baseUrl = getString(R.string.noryx_gateway_url),
-        bootstrapToken = getString(R.string.noryx_gateway_bootstrap_token),
         clientId = getString(R.string.noryx_gateway_client_id),
     )
 
