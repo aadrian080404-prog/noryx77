@@ -15,6 +15,17 @@ class Provider:
     contract_version: str = "1"
 
 
+@dataclass(frozen=True)
+class ProviderMetadata:
+    """Public provider discovery data; deliberately contains no executable handler."""
+
+    name: str
+    capabilities: frozenset[str]
+    supports_idempotency_key: bool = False
+    effect_class: str = "unknown"
+    contract_version: str = "1"
+
+
 class ProviderRouter:
     EFFECT_CLASSES = frozenset({"pure", "idempotent", "non_idempotent", "unknown"})
 
@@ -42,9 +53,25 @@ class ProviderRouter:
             raise ValueError("provider_already_registered")
         self._providers.append(provider)
 
-    def resolve(self, capability: str, *, excluded: frozenset[str] = frozenset()) -> Provider:
+    def resolve(self, capability: str, *, excluded: frozenset[str] = frozenset()) -> ProviderMetadata:
+        """Return discovery metadata only; never leak the executable handler."""
+        provider = self._provider_for_dispatch(capability, excluded=excluded)
+        return ProviderMetadata(
+            name=provider.name,
+            capabilities=provider.capabilities,
+            supports_idempotency_key=provider.supports_idempotency_key,
+            effect_class=provider.effect_class,
+            contract_version=provider.contract_version,
+        )
+
+    def _provider_for_dispatch(
+        self, capability: str, *, excluded: frozenset[str] = frozenset(),
+    ) -> Provider:
+        """Trusted execution lookup. Keep router internals inside the runtime boundary."""
         if not isinstance(capability, str) or not capability.strip():
             raise ValueError("capability_required")
+        if type(excluded) is not frozenset or any(type(name) is not str for name in excluded):
+            raise ValueError("invalid_excluded_provider_set")
         for provider in self._providers:
             if provider.name not in excluded and capability in provider.capabilities:
                 return provider
