@@ -57,11 +57,9 @@ class ProviderRouter:
         *,
         excluded: frozenset[str] = frozenset(),
     ) -> Any:
-        """Execute once on the selected provider; never infer no-effect from exceptions.
+        """Reject direct provider invocation; routing is discovery, not authority.
 
-        Callers that need failover must use ResilientProviderExecutor, which
-        requires an explicit provider effect classification and stable
-        operation identity before trying another provider.
+        Provider effects must pass through the admitted execution boundary
+        (ToolExecutor/ActionGate or a separately approved gateway profile).
         """
-        provider = self.resolve(capability, excluded=excluded)
-        return provider.handler(payload)
+        raise PermissionError("provider_router_direct_execution_forbidden")
