@@ -36,3 +36,34 @@ def test_mesh_rejects_duplicate_and_missing_role():
         mesh.register(node)
     with pytest.raises(LookupError, match="no_authorized_agent"):
         mesh.route(AgentTask("task-2", "secure", AgentRole.SECURITY))
+
+
+def test_mesh_rejects_subclassed_or_malformed_node_contracts():
+    class DerivedNode(AgentNode):
+        pass
+
+    mesh = AgentMesh()
+    with pytest.raises(ValueError, match="invalid_or_duplicate_agent"):
+        mesh.register(DerivedNode("derived", AgentRole.RESEARCH))
+    with pytest.raises(ValueError, match="invalid_or_duplicate_agent"):
+        mesh.register(AgentNode("bad-\ud800", AgentRole.RESEARCH))
+    with pytest.raises(ValueError, match="invalid_or_duplicate_agent"):
+        mesh.register(AgentNode("agent", "research"))
+    with pytest.raises(ValueError, match="invalid_or_duplicate_agent"):
+        mesh.register(AgentNode("agent", AgentRole.RESEARCH, personality_id="x" * 129))
+
+
+def test_mesh_rejects_subclassed_or_malformed_task_before_cursor_advance():
+    class DerivedTask(AgentTask):
+        pass
+
+    mesh = AgentMesh()
+    mesh.register(AgentNode("agent-a", AgentRole.RESEARCH))
+    mesh.register(AgentNode("agent-b", AgentRole.RESEARCH))
+    with pytest.raises(ValueError, match="invalid_agent_task"):
+        mesh.route(DerivedTask("derived", "research", AgentRole.RESEARCH))
+    with pytest.raises(ValueError, match="invalid_agent_task"):
+        mesh.route(AgentTask("bad-\ud800", "research", AgentRole.RESEARCH))
+    with pytest.raises(ValueError, match="invalid_agent_task"):
+        mesh.route(AgentTask("task", "research", "research"))
+    assert mesh.route(AgentTask("valid", "research", AgentRole.RESEARCH)).agent_id == "agent-a"
