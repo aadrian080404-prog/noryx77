@@ -33,7 +33,10 @@ class CapabilityAdapter:
         if not envelope.execution_id or not envelope.principal_id:
             raise PermissionError("missing execution identity")
         capability = self._broker.resolve(envelope)
-        return capability.handler(envelope)
+        handler = self._broker._handler_for_dispatch(capability.name)
+        if not callable(handler):
+            raise PermissionError("capability_handler_unavailable")
+        return handler(envelope)
 
 
 class ConnectedNetworkPlatform(Protocol):
