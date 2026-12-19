@@ -22,11 +22,11 @@ class SecurityBoundary:
     def __init__(self, policy, verifier, recovery=None):
         if policy is None or verifier is None:
             raise ValueError("policy and verifier are required")
-        if recovery is not None and not isinstance(recovery, RecoveryController):
+        if recovery is not None and type(recovery) is not RecoveryController:
             raise TypeError("invalid_recovery_controller")
         self.policy = policy
         self.verifier = verifier
-        self.recovery = recovery or RecoveryController()
+        self.recovery = recovery if recovery is not None else RecoveryController()
 
     def inspect(self, action: ActionSpec) -> SecurityDecision:
         if not isinstance(action, ActionSpec) or not action.is_well_formed():
