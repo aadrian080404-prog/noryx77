@@ -1087,3 +1087,14 @@ The provider boundary now rejects Provider subclasses and mutable capability col
 ### 25.24 Protected AgentCore binding is atomic with registration — 2026-12-20
 
 The protected AgentCore flag is now bound under the AgentCore lock, and `run()` checks it under that same lock before entering the cognition/action loop. AgentFabric publishes the protected binding only after duplicate/capacity checks pass and while holding its registration lock. This prevents a concurrent direct `run()` from racing past protected registration and avoids mutating an agent when registration fails. It remains an in-process guard; process isolation is still required against hostile code holding the brain or object internals.
+
+
+### 25.25 Protected OperationalAgentFabric rejects arbitrary dispatch callbacks — 2026-12-20
+
+The protected convenience dispatch previously accepted any caller-supplied Python callable as `worker_dispatch`. Although the default composition left it unset, supplying a callable did not prove that it constructed a complete ActionSpec, WorkerExecutionEnvelope, authenticated principal, qualification snapshot, live recovery binding, capability metadata and canonical ActionGate request. A callback could simply invoke `selected.run()` or perform arbitrary effects.
+
+The callback injection has been removed. Protected `OperationalAgentFabric.dispatch()` now always fails closed with `canonical_worker_adapter_unavailable`; the normal HYPERSYNTH path continues to use its explicit canonical worker flow where the full execution context exists. The status field reports no generic callback as a configured canonical worker. Tests verify the protected convenience route neither invokes the selected agent nor any former callback.
+
+### 25.26 Recovery authority type binding is exact at runtime boundaries — 2026-12-20
+
+`SecurityBoundary`, `HypersynthRuntime` and `CanonicalWorkerAdapter` now reject RecoveryController subclasses or unrelated objects at construction. A subclass could override `snapshot()` / `require_normal()` and forge NORMAL state or ignore epoch fencing. The runtime also distinguishes an explicitly supplied controller from `None`, rather than using truthiness to silently replace a falsey controller. Regression tests exercise forged RecoveryController subclasses. This narrows polymorphic substitution; it does not protect against hostile monkey-patching or object mutation inside the trusted Python process.
