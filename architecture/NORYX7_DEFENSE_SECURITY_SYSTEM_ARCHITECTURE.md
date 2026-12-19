@@ -1117,3 +1117,8 @@ The in-process `MemoryStore` now applies exact record and metadata types consist
 ### 25.30 Runtime preserves the explicitly supplied recovery authority — 2026-12-20
 
 `NORYXRuntime` now distinguishes `None` from an explicitly supplied recovery controller rather than selecting a default controller through truthiness. This prevents a falsey but valid exact controller from being silently replaced and keeps the same authority reference shared with SecurityBoundary. Regression coverage verifies object identity through runtime composition.
+
+
+### 25.31 Gateway composition preserves explicitly supplied runtime dependencies — 2026-12-20
+
+The HTTP gateway and browser runtime adapter previously selected defaults with Python truthiness (`runtime_adapter or RuntimeAdapter()`, `runtime or OperationalNORYXRuntime()`). A valid injected runtime that evaluated false could therefore be silently replaced by a different runtime, breaking the intended identity, recovery and policy authority composition. Both constructors now distinguish explicit `None` from supplied instances. Regression tests exercise falsey runtime and adapter objects. This is dependency-composition correctness, not a substitute for validating the injected runtime's security posture.
