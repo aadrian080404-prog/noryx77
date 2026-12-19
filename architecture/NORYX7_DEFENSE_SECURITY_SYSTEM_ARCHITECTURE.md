@@ -1060,3 +1060,12 @@ The JARVIS composition now binds its ProviderExecutionGateway to a private in-pr
 Pure-provider calls now also emit a bounded ProviderAttempt observation after successful execution. This is a trace receipt only: it is not an external-effect receipt and does not create or imply a durable operation-ledger record. Effectful providers still require their explicit effect class, stable operation identity and durable ledger. The local HTTP end-to-end fixture explicitly declares its test provider pure, rather than relying on the now-strict default unknown classification.
 
 The marker is an in-process composition guard, not a process/OS sandbox. Python code with unrestricted introspection in the same interpreter remains inside the trusted boundary. This change fences the public JARVIS gateway entry point in the intended composition; it does not prove that the callback itself is cryptographically authenticated or that provider-side effects can be cancelled after dispatch.
+
+
+### 25.21 ProviderRouter public resolution is metadata-only — 2026-12-20
+
+A further handler-reference escape remained after direct `ProviderRouter.execute()` was disabled: public `resolve()` returned the complete `Provider` record, including its callable handler. Since `ProviderExecutionGateway.router` is reachable from the gateway object, code could resolve a capability and invoke that handler without entering the gateway, its ActionGate marker, recovery checks, effect-class policy or operation ledger.
+
+The public resolution contract now returns immutable `ProviderMetadata` containing provider name, capabilities, idempotency support, effect class and contract version, but no handler reference. The trusted `ProviderExecutionGateway` and `ResilientProviderExecutor` dispatch paths use the separate private `_provider_for_dispatch()` lookup. Regression tests assert public metadata has no callable handler and that lookup itself causes no provider side effect.
+
+This is API-level reference confinement, not a Python sandbox. Underscore-prefixed methods and object internals remain reachable to hostile code in the same interpreter. The router, gateway and provider handlers must remain inside the trusted runtime boundary; untrusted plugins require process/OS isolation. This change closes the ordinary public-resolution leak, not every possible same-process reference escape.
