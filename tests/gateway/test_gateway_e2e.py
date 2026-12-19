@@ -575,3 +575,17 @@ def test_gateway_holds_principal_revocation_lease_through_runtime_dispatch(tmp_p
         release_dispatch.set()
         authority.close()
         other_registry.close()
+
+
+def test_gateway_preserves_explicit_falsey_runtime_adapter():
+    class FalseyAdapter(RuntimeAdapter):
+        def __bool__(self):
+            return False
+
+    adapter = FalseyAdapter(FakeRuntime())
+    gateway = NoryxGateway(
+        runtime_adapter=adapter,
+        bootstrap_token="bootstrap-test",
+        signing_secret="signing-test",
+    )
+    assert gateway.runtime is adapter
