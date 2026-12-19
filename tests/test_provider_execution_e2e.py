@@ -283,3 +283,25 @@ def test_jarvis_runtime_shares_recovery_authority_and_fences_legacy_executor():
             authorize=lambda *_: True,
         )
     assert calls == []
+
+
+def test_jarvis_provider_gateway_rejects_direct_dispatch_before_provider_call():
+    calls = []
+    runtime = JarvisRuntime()
+    runtime.register_provider(
+        Provider(
+            name="deterministic-provider",
+            capabilities=frozenset({"chat"}),
+            handler=lambda parameters: calls.append(parameters),
+            effect_class="pure",
+        )
+    )
+
+    import pytest
+    with pytest.raises(PermissionError, match="provider_gateway_requires_canonical_dispatch"):
+        runtime.provider_execution.execute(
+            "chat", {"message": "must-not-run"},
+            principal_id="user", logical_target="provider:chat",
+            authorize_capability="provider_execute", authorize=lambda *_: True,
+        )
+    assert calls == []
