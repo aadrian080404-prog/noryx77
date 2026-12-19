@@ -194,13 +194,13 @@ def test_browser_adapter_rejects_misreported_uncommitted_commit_state():
 
 
 def test_browser_adapter_preserves_explicit_falsey_runtime():
-    runtime = FakeRuntime()
-    runtime.__class__.__bool__ = lambda self: False
-    try:
-        adapter = RuntimeAdapter(runtime)
-        assert adapter.runtime is runtime
-        result = adapter.execute(client_id="client-falsey", text="hello", execution_id="exec-falsey")
-        assert result["status"] == "completed"
-        assert runtime.last_session_client_id == "client-falsey"
-    finally:
-        del runtime.__class__.__bool__
+    class FalseyRuntime(FakeRuntime):
+        def __bool__(self):
+            return False
+
+    runtime = FalseyRuntime()
+    adapter = RuntimeAdapter(runtime)
+    assert adapter.runtime is runtime
+    result = adapter.execute(client_id="client-falsey", text="hello", execution_id="exec-falsey")
+    assert result["status"] == "completed"
+    assert runtime.last_session_client_id == "client-falsey"
