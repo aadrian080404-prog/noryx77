@@ -38,7 +38,7 @@ class MemoryBoundaryTests(unittest.TestCase):
         store = MemoryStore()
         with self.assertRaisesRegex(ValueError, "valid memory item"):
             store.put(MemoryItem("bad-\ud800", "A"))
-        with self.assertRaisesRegex(ValueError, "valid memory item"):
+        with self.assertRaisesRegex(ValueError, "invalid memory execution identity"):
             store.put(MemoryItem("ok", "A", execution_id="bad-\ud800"))
         self.assertEqual(len(store), 0)
 
