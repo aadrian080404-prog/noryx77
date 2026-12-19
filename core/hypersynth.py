@@ -43,17 +43,17 @@ class Hypersynth:
         if isinstance(max_agents, bool) or not isinstance(max_agents, int) or max_agents < 1: raise ValueError("max_agents must be a positive integer")
         self.verifier, self.router, self.max_steps, self.max_agents = verifier, router, max_steps, max_agents
         bounded_steps = max_steps  # plan-step budget is independent of the participating-agent pool
-        self.planner = planner or Planner(max_steps=bounded_steps)
-        self.decomposer = decomposer or TaskDecomposer()
-        self.context_manager = context_manager or ContextManager(memory=memory)
+        self.planner = planner if planner is not None else Planner(max_steps=bounded_steps)
+        self.decomposer = decomposer if decomposer is not None else TaskDecomposer()
+        self.context_manager = context_manager if context_manager is not None else ContextManager(memory=memory)
         if action_gate is None:
             policy = PolicyEngine()
             security = SecurityBoundary(policy, verifier)
             action_gate = ActionGate(policy, security, RuntimeLimits(max_actions_per_task=bounded_steps))
         if not isinstance(action_gate, ActionGate): raise ValueError("invalid_action_gate")
         self.action_gate = action_gate
-        self.audit = audit or AuditLog()
-        self.supervisor = supervisor or AgentSupervisor(router, verifier, audit=self.audit)
+        self.audit = audit if audit is not None else AuditLog()
+        self.supervisor = supervisor if supervisor is not None else AgentSupervisor(router, verifier, audit=self.audit)
         if operational_fabric is not None and not isinstance(operational_fabric, OperationalAgentFabric): raise TypeError("invalid_operational_agent_fabric")
         self.operational_fabric = operational_fabric
         if type(require_worker_envelope) is not bool:
@@ -66,10 +66,10 @@ class Hypersynth:
         self.require_worker_envelope = require_worker_envelope
         self.principal_registry = principal_registry
         self.memory = memory
-        self.hypothesis_engine = hypothesis_engine or HypothesisEngine()
-        self.simulator = simulator or InternalSimulator()
-        self.cross_checker = cross_checker or CrossChecker()
-        self.metacognition = metacognition or MetacognitionEngine()
+        self.hypothesis_engine = hypothesis_engine if hypothesis_engine is not None else HypothesisEngine()
+        self.simulator = simulator if simulator is not None else InternalSimulator()
+        self.cross_checker = cross_checker if cross_checker is not None else CrossChecker()
+        self.metacognition = metacognition if metacognition is not None else MetacognitionEngine()
         if recovery is not None and type(recovery) is not RecoveryController:
             raise TypeError("invalid_recovery_controller")
         self.recovery = recovery
@@ -78,9 +78,9 @@ class Hypersynth:
             self.action_gate, tool_executor=tool_executor, recovery=recovery,
             identity_registry=getattr(router, "identity_registry", None),
         )
-        self.universal_intelligence = universal_intelligence or UniversalIntelligenceFabric()
+        self.universal_intelligence = universal_intelligence if universal_intelligence is not None else UniversalIntelligenceFabric()
         if not isinstance(self.universal_intelligence, UniversalIntelligenceFabric): raise TypeError("invalid_universal_intelligence_fabric")
-        self.subtask_uif_router = subtask_uif_router or SubtaskUIFRouter(self.universal_intelligence)
+        self.subtask_uif_router = subtask_uif_router if subtask_uif_router is not None else SubtaskUIFRouter(self.universal_intelligence)
         if not isinstance(self.subtask_uif_router, SubtaskUIFRouter): raise TypeError("invalid_subtask_uif_router")
 
     @staticmethod
