@@ -1098,3 +1098,8 @@ The callback injection has been removed. Protected `OperationalAgentFabric.dispa
 ### 25.26 Recovery authority type binding is exact at runtime boundaries — 2026-12-20
 
 `SecurityBoundary`, `HypersynthRuntime` and `CanonicalWorkerAdapter` now reject RecoveryController subclasses or unrelated objects at construction. A subclass could override `snapshot()` / `require_normal()` and forge NORMAL state or ignore epoch fencing. The runtime also distinguishes an explicitly supplied controller from `None`, rather than using truthiness to silently replace a falsey controller. Regression tests exercise forged RecoveryController subclasses. This narrows polymorphic substitution; it does not protect against hostile monkey-patching or object mutation inside the trusted Python process.
+
+
+### 25.27 AgentMesh routing contract validation is exact and bounded — 2026-12-20
+
+AgentMesh is a selector, not an authority or executor. Its public boundary now accepts only exact `AgentNode` and `AgentTask` records, exact `AgentRole` values, and bounded UTF-8 identifiers/objectives. It rejects derived records, string lookalikes for enum values, malformed Unicode and oversized metadata before touching routing cursors. The route result remains metadata-only and cannot itself execute an agent. Tests confirm malformed requests do not advance round-robin selection.
