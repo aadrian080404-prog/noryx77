@@ -1108,3 +1108,12 @@ AgentMesh is a selector, not an authority or executor. Its public boundary now a
 ### 25.28 Direct Hypersynth construction enforces the same recovery authority type — 2026-12-20
 
 The composition facade and SecurityBoundary already rejected RecoveryController subclasses, but direct construction of the lower-level `Hypersynth` kernel still accepted them through an `isinstance` check. Because the kernel owns the recovery reference used by the canonical worker adapter and run-level epoch checks, direct construction must enforce the same exact authority type. The kernel now rejects subclasses before publishing its worker adapter; regression coverage exercises direct kernel construction as well as the facade. This closes a lower-level constructor inconsistency, not same-process mutation of a valid controller.
+
+
+### 25.29 Memory record validation rejects malformed identities and derived contracts — 2026-12-20
+
+The in-process `MemoryStore` now applies exact record and metadata types consistently with the encrypted persistence adapter. UTF-8 identifier checks reject malformed surrogate sequences as ordinary validation failures rather than leaking `UnicodeEncodeError`; derived `MemoryItem` records, noncanonical kind/source types, noncanonical numeric types and non-exact capacity values are rejected before publication. Batch and insert-if-absent paths use the same boundary checks. This is input-contract hardening; it does not make the volatile working-memory store durable. Protected profiles continue to require encrypted persistent memory.
+
+### 25.30 Runtime preserves the explicitly supplied recovery authority — 2026-12-20
+
+`NORYXRuntime` now distinguishes `None` from an explicitly supplied recovery controller rather than selecting a default controller through truthiness. This prevents a falsey but valid exact controller from being silently replaced and keeps the same authority reference shared with SecurityBoundary. Regression coverage verifies object identity through runtime composition.
