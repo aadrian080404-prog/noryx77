@@ -26,11 +26,11 @@ from .verifier_attestation import VerifierTrustStore
 class HypersynthRuntime:
     """Fail-closed facade owning HYPERSYNTH safety dependencies and context."""
     def __init__(self, verifier=None, router=None, planner=None, audit=None, limits=None, memory=None, clock=None, recovery=None, qualification_registry=None, require_worker_envelope=False, principal_registry=None, provider_executor=None, independent_verifier=None, independent_attestation_provider=None, verifier_trust_store=None):
-        self.audit = audit or AuditLog()
-        self.verifier = verifier or VerificationEngine()
-        self.router = router or ResourceRouter()
-        self.limits = limits or RuntimeLimits()
-        self.clock = clock or time.monotonic
+        self.audit = audit if audit is not None else AuditLog()
+        self.verifier = verifier if verifier is not None else VerificationEngine()
+        self.router = router if router is not None else ResourceRouter()
+        self.limits = limits if limits is not None else RuntimeLimits()
+        self.clock = clock if clock is not None else time.monotonic
         self.policy = PolicyEngine()
         self.recovery = recovery if recovery is not None else RecoveryController()
         if qualification_registry is not None and not isinstance(qualification_registry, SkillQualificationRegistry): raise TypeError("invalid_skill_qualification_registry")
@@ -64,7 +64,7 @@ class HypersynthRuntime:
             "agent_collaboration", self._execute_agent_collaboration,
             risk_class="normal", effect_class="pure",
         )
-        self.memory = memory or MemoryStore(max_items=self.limits.max_memory_items)
+        self.memory = memory if memory is not None else MemoryStore(max_items=self.limits.max_memory_items)
         self.kernel = Hypersynth(
             self.verifier, self.router, planner=planner, action_gate=self.action_gate,
             memory=self.memory, audit=self.audit, max_steps=self.limits.max_actions_per_task,
