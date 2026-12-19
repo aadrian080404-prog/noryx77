@@ -1051,3 +1051,12 @@ The compatibility executor is not the operational dispatch path and is permanent
 Regression coverage asserts object identity across all three recovery references and attempts direct execution through the retained compatibility executor with a permissive caller callback; the call must be denied with zero provider side effects.
 
 This closes a local composition split. It does not by itself establish distributed recovery fencing across devices, persistent epoch replication, or external provider cancellation after dispatch.
+
+
+### 25.20 JARVIS ProviderExecutionGateway canonical-entry fencing
+
+The JARVIS composition now binds its ProviderExecutionGateway to a private in-process dispatch marker at construction. The registered provider_execute capability handler supplies that marker only after the request has passed through the canonical ToolExecutor/ActionGate route. Direct calls to the bound gateway are rejected before provider resolution, authorization callbacks, ledger preparation or provider invocation. A regression test supplies a permissive callback directly and confirms zero provider side effects.
+
+Pure-provider calls now also emit a bounded ProviderAttempt observation after successful execution. This is a trace receipt only: it is not an external-effect receipt and does not create or imply a durable operation-ledger record. Effectful providers still require their explicit effect class, stable operation identity and durable ledger. The local HTTP end-to-end fixture explicitly declares its test provider pure, rather than relying on the now-strict default unknown classification.
+
+The marker is an in-process composition guard, not a process/OS sandbox. Python code with unrestricted introspection in the same interpreter remains inside the trusted boundary. This change fences the public JARVIS gateway entry point in the intended composition; it does not prove that the callback itself is cryptographically authenticated or that provider-side effects can be cancelled after dispatch.
