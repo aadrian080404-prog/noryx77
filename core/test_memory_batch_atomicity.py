@@ -168,3 +168,33 @@ def test_encrypted_memory_put_many_if_absent_serializes_two_runtime_connections(
     finally:
         first.close()
         second.close()
+
+
+def test_memory_batch_paths_reject_malformed_unicode_and_derived_records_atomically():
+    from dataclasses import dataclass
+
+    @dataclass(frozen=True)
+    class DerivedMemoryItem(MemoryItem):
+        pass
+
+    store = MemoryStore()
+    valid = MemoryItem("valid", "value", execution_id="batch")
+    malformed = MemoryItem("bad-\ud800", "value", execution_id="batch")
+    with pytest.raises(ValueError, match="valid memory item"):
+        store.put_many((valid, malformed))
+    assert len(store) == 0
+    with pytest.raises(ValueError, match="valid memory item"):
+        store.put_many_if_absent((valid, malformed))
+    assert len(store) == 0
+    with pytest.raises(ValueError, match="valid memory item"):
+        store.put_many((valid, DerivedMemoryItem("derived", "value")))
+    assert len(store) == 0
+    with pytest.raises(ValueError, match="valid memory item"):
+        store.put_many_if_absent((valid, DerivedMemoryItem("derived", "value")))
+    assert len(store) == 0
+
+
+def test_memory_list_rejects_noncanonical_kind_filter_without_type_error():
+    store = MemoryStore()
+    store.put(MemoryItem("item", "value"))
+    assert store.list(kind=[]) == ()
