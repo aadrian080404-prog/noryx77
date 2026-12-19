@@ -1103,3 +1103,8 @@ The callback injection has been removed. Protected `OperationalAgentFabric.dispa
 ### 25.27 AgentMesh routing contract validation is exact and bounded — 2026-12-20
 
 AgentMesh is a selector, not an authority or executor. Its public boundary now accepts only exact `AgentNode` and `AgentTask` records, exact `AgentRole` values, and bounded UTF-8 identifiers/objectives. It rejects derived records, string lookalikes for enum values, malformed Unicode and oversized metadata before touching routing cursors. The route result remains metadata-only and cannot itself execute an agent. Tests confirm malformed requests do not advance round-robin selection.
+
+
+### 25.28 Direct Hypersynth construction enforces the same recovery authority type — 2026-12-20
+
+The composition facade and SecurityBoundary already rejected RecoveryController subclasses, but direct construction of the lower-level `Hypersynth` kernel still accepted them through an `isinstance` check. Because the kernel owns the recovery reference used by the canonical worker adapter and run-level epoch checks, direct construction must enforce the same exact authority type. The kernel now rejects subclasses before publishing its worker adapter; regression coverage exercises direct kernel construction as well as the facade. This closes a lower-level constructor inconsistency, not same-process mutation of a valid controller.
