@@ -1122,3 +1122,10 @@ The in-process `MemoryStore` now applies exact record and metadata types consist
 ### 25.31 Gateway composition preserves explicitly supplied runtime dependencies — 2026-12-20
 
 The HTTP gateway and browser runtime adapter previously selected defaults with Python truthiness (`runtime_adapter or RuntimeAdapter()`, `runtime or OperationalNORYXRuntime()`). A valid injected runtime that evaluated false could therefore be silently replaced by a different runtime, breaking the intended identity, recovery and policy authority composition. Both constructors now distinguish explicit `None` from supplied instances. Regression tests exercise falsey runtime and adapter objects. This is dependency-composition correctness, not a substitute for validating the injected runtime's security posture.
+
+
+### 25.32 Runtime composition preserves falsey-but-valid dependencies — 2026-12-20
+
+A cross-layer audit found that constructors used Python truthiness to choose defaults for injected dependencies. This is unsafe for stateful objects that intentionally implement `__len__`: an empty `MemoryStore` evaluates false, so `HypersynthRuntime(memory=memory)` could silently replace the supplied store with a fresh volatile store. In a protected deployment, the outer runtime could report its encrypted persistent memory while the cognitive kernel actually wrote to a different in-process store.
+
+The runtime, HYPERSYNTH facade/kernel, and provider executor now select defaults only when the argument is explicitly `None`. This preserves exact injected object identity for memory, audit, verifier, router, limits, clock, planner, decomposer, supervisor, cognitive engines, UIF components and provider routing. Regression tests assert that an empty supplied MemoryStore remains the same object through HypersynthRuntime and its kernel, and the protected NORYXRuntime test asserts the encrypted memory store identity across all three layers. This closes a concrete composition mismatch; persistence, encryption, key lifecycle and commit atomicity remain separate gates.
