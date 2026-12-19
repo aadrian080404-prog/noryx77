@@ -75,3 +75,20 @@ def test_hypersynth_runtime_rejects_recovery_controller_subclasses():
 
     with pytest.raises(TypeError, match="invalid_recovery_controller"):
         HypersynthRuntime(recovery=ForgedRecovery())
+
+
+def test_hypersynth_kernel_rejects_recovery_controller_subclasses_directly():
+    from .hypersynth import Hypersynth
+    from .recovery import RecoveryController
+
+    class ForgedRecovery(RecoveryController):
+        def require_normal(self, expected_epoch=None):
+            return None
+
+        def snapshot(self):
+            from .recovery import RecoveryState
+            return (RecoveryState.NORMAL, 0)
+
+    runtime = HypersynthRuntime()
+    with pytest.raises(TypeError, match="invalid_recovery_controller"):
+        Hypersynth(runtime.verifier, runtime.router, recovery=ForgedRecovery())
