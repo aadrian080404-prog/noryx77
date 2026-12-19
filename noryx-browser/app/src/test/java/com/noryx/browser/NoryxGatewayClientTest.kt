@@ -10,7 +10,6 @@ class NoryxGatewayClientTest {
         var requests = 0
         val client = NoryxGatewayClient(
             baseUrl = "https://gateway.example",
-            bootstrapToken = "",
             clientId = "noryx-browser-android",
             transport = object : NoryxGatewayClient.Transport {
                 override fun request(
