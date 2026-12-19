@@ -1078,3 +1078,12 @@ The prior protected AgentFabric check rejected calls made through `AgentFabric.d
 When a binding is registered into an AgentFabric configured with `protected_dispatch=True`, the fabric now permanently binds that AgentCore to the protected profile. Its public `run()` method rejects with `agent_core_requires_canonical_worker_dispatch` before entering the cognition/action loop. Regression coverage verifies both the fabric-level dispatch denial and direct AgentCore denial, with zero calls to `brain.act()`.
 
 This does not make arbitrary Python brain plugins sandboxed: same-process code can still access object internals or invoke a separately retained brain reference. The protected AgentCore is therefore a fail-closed API guard, not an OS/process isolation boundary. The canonical protected execution route remains the separate typed worker path; no generic AgentCore fallback is introduced.
+
+
+### 25.23 Provider registration contract is immutable and bounded — 2026-12-20
+
+The provider boundary now rejects Provider subclasses and mutable capability collections at registration. Provider names and capability identifiers must be exact strings with bounded UTF-8 encodings; the capability collection must be an exact non-empty frozenset; idempotency support must be an exact boolean; and effect class / contract version remain explicitly validated. Malformed Unicode is normalized to the provider-contract rejection rather than leaking an encoding exception. This keeps public ProviderMetadata immutable and prevents a registered mutable capability collection from changing routing semantics after admission.
+
+### 25.24 Protected AgentCore binding is atomic with registration — 2026-12-20
+
+The protected AgentCore flag is now bound under the AgentCore lock, and `run()` checks it under that same lock before entering the cognition/action loop. AgentFabric publishes the protected binding only after duplicate/capacity checks pass and while holding its registration lock. This prevents a concurrent direct `run()` from racing past protected registration and avoids mutating an agent when registration fails. It remains an in-process guard; process isolation is still required against hostile code holding the brain or object internals.
