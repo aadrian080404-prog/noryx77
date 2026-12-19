@@ -1034,3 +1034,20 @@ The operational JARVIS composition now defaults `require_explicit_provider_effec
 Regression coverage now verifies that an unclassified provider is denied by a default-constructed JarvisRuntime without invoking its handler. Test-only deterministic providers used in pure-path scenarios declare that contract explicitly.
 
 This tightens the JARVIS provider composition; it does not yet convert the caller-supplied policy callback into an authenticated principal proof or bind the separate ProviderExecutionGateway to the same ActionGate marker as ToolExecutor.
+
+
+
+### 25.19 JARVIS recovery authority unified across the operational planes
+
+A composition-level audit found that `JarvisRuntime` owned a recovery controller for the outer request lifecycle, while `SecurityBoundary` silently created its own controller and `ProviderExecutionGateway` received no recovery controller. A recovery incident could therefore fence the JARVIS request wrapper without necessarily advancing the ActionGate security plane or the provider operation plane.
+
+The composition now injects the exact `JarvisRuntime.recovery` instance into:
+- `SecurityBoundary.recovery`, used by ActionGate;
+- `ProviderExecutionGateway.recovery_controller`, checked around provider dispatch and result admission;
+- the retained `provider_resilience` compatibility executor.
+
+The compatibility executor is not the operational dispatch path and is permanently bound to require the ActionGate dispatch marker; direct calls are denied before provider invocation. Provider registration remains mirrored for compatibility, but no direct effect authority is exposed through that executor.
+
+Regression coverage asserts object identity across all three recovery references and attempts direct execution through the retained compatibility executor with a permissive caller callback; the call must be denied with zero provider side effects.
+
+This closes a local composition split. It does not by itself establish distributed recovery fencing across devices, persistent epoch replication, or external provider cancellation after dispatch.
