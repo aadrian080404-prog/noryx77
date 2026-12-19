@@ -34,6 +34,35 @@ class MemoryBoundaryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             store.put(MemoryItem("a", "A", execution_id="x" * 257))
 
+    def test_memory_store_rejects_malformed_unicode_without_leaking_encoding_error(self):
+        store = MemoryStore()
+        with self.assertRaisesRegex(ValueError, "valid memory item"):
+            store.put(MemoryItem("bad-\\ud800", "A"))
+        with self.assertRaisesRegex(ValueError, "valid memory item"):
+            store.put(MemoryItem("ok", "A", execution_id="bad-\\ud800"))
+        self.assertEqual(len(store), 0)
+
+    def test_memory_store_rejects_derived_records_and_noncanonical_metadata(self):
+        from dataclasses import dataclass
+
+        @dataclass(frozen=True)
+        class DerivedMemoryItem(MemoryItem):
+            pass
+
+        store = MemoryStore()
+        with self.assertRaisesRegex(ValueError, "valid memory item"):
+            store.put(DerivedMemoryItem("derived", "A"))
+        with self.assertRaisesRegex(ValueError, "unsupported memory kind"):
+            store.put(MemoryItem("kind", "A", kind=object()))
+        with self.assertRaisesRegex(ValueError, "memory source must be text"):
+            store.put(MemoryItem("source", "A", source=object()))
+        self.assertEqual(len(store), 0)
+
+    def test_memory_store_requires_exact_positive_capacity(self):
+        for capacity in (True, 1.0, "10"):
+            with self.assertRaisesRegex(ValueError, "max_items"):
+                MemoryStore(max_items=capacity)
+
 
 if __name__ == "__main__":
     unittest.main()
