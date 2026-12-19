@@ -79,15 +79,15 @@ class AgentFabric:
                 raise ValueError("unknown agent skill")
         if not self._identities.is_trusted(binding.identity):
             raise PermissionError("agent identity is not trusted")
-        if self._protected_dispatch:
-            # The binding may still be used for selection/metadata, but its
-            # generic AgentCore.act() path must not remain callable directly.
-            binding.agent._bind_protected_dispatch()
         with self._lock:
             if binding.agent.agent_id in self._bindings:
                 raise ValueError("duplicate agent")
             if len(self._bindings) >= self._max_agents:
                 raise OverflowError("agent fabric capacity exceeded")
+            if self._protected_dispatch:
+                # Bind only after registration preconditions pass, and under
+                # the same lock as publication of the protected binding.
+                binding.agent._bind_protected_dispatch()
             self._bindings[binding.agent.agent_id] = binding
 
     def dispatch(
