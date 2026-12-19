@@ -79,6 +79,10 @@ class AgentFabric:
                 raise ValueError("unknown agent skill")
         if not self._identities.is_trusted(binding.identity):
             raise PermissionError("agent identity is not trusted")
+        if self._protected_dispatch:
+            # The binding may still be used for selection/metadata, but its
+            # generic AgentCore.act() path must not remain callable directly.
+            binding.agent._bind_protected_dispatch()
         with self._lock:
             if binding.agent.agent_id in self._bindings:
                 raise ValueError("duplicate agent")
