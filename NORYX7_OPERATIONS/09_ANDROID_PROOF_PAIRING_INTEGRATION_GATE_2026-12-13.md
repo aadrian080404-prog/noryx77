@@ -33,17 +33,17 @@ The current gateway exposes:
 
 The challenge is single-use, expires, and its SQLite-backed replay state is transactional when the durable proof authority profile is configured. The gateway refuses to enable this profile without a durable proof authority and protected worker-envelope runtime.
 
-## Android client remains unpaired
+## Android client state after the 2026-12-20 update
 
-The current `NoryxGatewayClient.authenticate()` still:
-- requires a non-empty bootstrap token;
-- sends `bootstrap_token` and `client_id` to `POST /v1/session`;
-- does not request `/v1/session/challenge`;
-- does not create or load a per-install Ed25519 key;
-- does not sign the challenge statement;
-- does not send the two proof headers.
+At the original 2026-12-13 audit snapshot, the Android client still attempted bootstrap authentication. That old client path has since been replaced by the proof-bound challenge client documented below.
 
-With the Release bootstrap token now empty, the current Android gateway feature cannot establish a session. This is a safe failure compared with embedding a production credential, but it is not a completed Android authentication integration. The current UI does not expose a real paired / unpaired / revoked device state.
+The current client:
+- does not send a bootstrap token and does not downgrade to bootstrap;
+- requires an injected `PrincipalProofSigner` for authentication;
+- sends the exact session body through the challenge and proof-bearing session requests;
+- remains unable to authenticate in the shipped app because no production signer implementation is wired into `MainActivity`.
+
+This is deliberately fail-closed. It is not yet a paired Android device, and the UI does not yet expose the full unpaired / pending / paired / expired / revoked lifecycle.
 
 ## Enrollment is a separate prerequisite
 
