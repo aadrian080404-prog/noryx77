@@ -380,7 +380,16 @@ class CanonicalWorkerAdapter:
 
     def __init__(self, action_gate, *, tool_executor=None, recovery=None, identity_registry=None):
         from .identity import IdentityRegistry
+        from .actions import ActionGate
+        from .tools import ToolExecutor
+        from .recovery import RecoveryController
 
+        if type(action_gate) is not ActionGate:
+            raise ValueError("invalid_worker_action_gate")
+        if tool_executor is not None and type(tool_executor) is not ToolExecutor:
+            raise ValueError("invalid_worker_tool_executor")
+        if recovery is not None and type(recovery) is not RecoveryController:
+            raise ValueError("invalid_worker_recovery_authority")
         if identity_registry is not None and type(identity_registry) is not IdentityRegistry:
             raise ValueError("invalid_worker_identity_registry")
         self.action_gate = action_gate
