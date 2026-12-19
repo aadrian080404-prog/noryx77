@@ -54,6 +54,7 @@ def test_full_jarvis_http_provider_path_reaches_commit_and_trace():
             name="http-provider",
             capabilities=frozenset({"chat"}),
             config=HttpProviderConfig(endpoint=endpoint, timeout_seconds=2.0, allow_insecure_http=True),
+            effect_class="pure",
         )
         runtime.grant("user", "provider_execute", "provider:chat")
 
