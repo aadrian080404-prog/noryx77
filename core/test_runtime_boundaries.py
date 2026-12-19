@@ -96,6 +96,24 @@ class RuntimeBoundaryTests(unittest.TestCase):
                 config["recovery_controller"].close()
                 registry.close()
 
+    def test_runtime_preserves_explicit_falsey_recovery_controller(self):
+        from .recovery import RecoveryController
+
+        original = RecoveryController.__bool__ if hasattr(RecoveryController, "__bool__") else None
+        RecoveryController.__bool__ = lambda self: False
+        controller = RecoveryController()
+        try:
+            runtime = NORYXRuntime(recovery_controller=controller)
+            self.assertIs(runtime.recovery, controller)
+            self.assertIs(runtime.security.recovery, controller)
+        finally:
+            runtime.close()
+            controller.close()
+            if original is None:
+                del RecoveryController.__bool__
+            else:
+                RecoveryController.__bool__ = original
+
     def test_normal_task_completes(self):
         task = TaskSpec("t1", "compute", "test objective", "input")
         result = self.runtime.run(task)
