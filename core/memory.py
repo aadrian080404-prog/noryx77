@@ -23,7 +23,7 @@ class MemoryStore:
     MAX_EXECUTION_ID_BYTES = 256
 
     def __init__(self, max_items: int = 10_000):
-        if isinstance(max_items, bool) or not isinstance(max_items, int) or max_items < 1:
+        if type(max_items) is not int or max_items < 1:
             raise ValueError("max_items must be a positive integer")
         self.max_items = max_items
         self._items: dict[str, MemoryItem] = {}
@@ -31,26 +31,34 @@ class MemoryStore:
 
     @classmethod
     def _valid_execution_id(cls, execution_id: str, *, allow_empty: bool = True) -> bool:
-        if not isinstance(execution_id, str):
+        if type(execution_id) is not str:
             return False
         if not allow_empty and not execution_id.strip():
             return False
-        return len(execution_id.encode("utf-8")) <= cls.MAX_EXECUTION_ID_BYTES
+        try:
+            return len(execution_id.encode("utf-8", errors="strict")) <= cls.MAX_EXECUTION_ID_BYTES
+        except UnicodeEncodeError:
+            return False
 
     @classmethod
     def _valid_memory_id(cls, memory_id: str) -> bool:
-        return isinstance(memory_id, str) and bool(memory_id) and len(memory_id.encode("utf-8")) <= cls.MAX_MEMORY_ID_BYTES
+        if type(memory_id) is not str or not memory_id:
+            return False
+        try:
+            return len(memory_id.encode("utf-8", errors="strict")) <= cls.MAX_MEMORY_ID_BYTES
+        except UnicodeEncodeError:
+            return False
 
     def put(self, item: MemoryItem) -> None:
-        if not isinstance(item, MemoryItem) or not self._valid_memory_id(item.memory_id):
+        if type(item) is not MemoryItem or not self._valid_memory_id(item.memory_id):
             raise ValueError("valid memory item with memory_id required")
-        if item.kind not in self.VALID_KINDS:
+        if type(item.kind) is not str or item.kind not in self.VALID_KINDS:
             raise ValueError("unsupported memory kind")
-        if not isinstance(item.source, str):
+        if type(item.source) is not str:
             raise ValueError("memory source must be text")
         if not self._valid_execution_id(item.execution_id):
             raise ValueError("invalid memory execution identity")
-        if isinstance(item.importance, bool) or not isinstance(item.importance, (int, float)):
+        if type(item.importance) not in (int, float):
             raise ValueError("memory importance must be numeric")
         if not isfinite(float(item.importance)) or not 0.0 <= float(item.importance) <= 1.0:
             raise ValueError("memory importance must be between 0 and 1")
