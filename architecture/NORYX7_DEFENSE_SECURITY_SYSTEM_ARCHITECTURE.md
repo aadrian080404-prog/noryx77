@@ -1069,3 +1069,12 @@ A further handler-reference escape remained after direct `ProviderRouter.execute
 The public resolution contract now returns immutable `ProviderMetadata` containing provider name, capabilities, idempotency support, effect class and contract version, but no handler reference. The trusted `ProviderExecutionGateway` and `ResilientProviderExecutor` dispatch paths use the separate private `_provider_for_dispatch()` lookup. Regression tests assert public metadata has no callable handler and that lookup itself causes no provider side effect.
 
 This is API-level reference confinement, not a Python sandbox. Underscore-prefixed methods and object internals remain reachable to hostile code in the same interpreter. The router, gateway and provider handlers must remain inside the trusted runtime boundary; untrusted plugins require process/OS isolation. This change closes the ordinary public-resolution leak, not every possible same-process reference escape.
+
+
+### 25.22 Protected AgentFabric also fences direct AgentCore.run — 2026-12-20
+
+The prior protected AgentFabric check rejected calls made through `AgentFabric.dispatch()`, but registration still retained a generic `AgentCore.run()` object reference. A caller holding that AgentCore could invoke `brain.act()` directly, bypassing the protected-fabric rejection.
+
+When a binding is registered into an AgentFabric configured with `protected_dispatch=True`, the fabric now permanently binds that AgentCore to the protected profile. Its public `run()` method rejects with `agent_core_requires_canonical_worker_dispatch` before entering the cognition/action loop. Regression coverage verifies both the fabric-level dispatch denial and direct AgentCore denial, with zero calls to `brain.act()`.
+
+This does not make arbitrary Python brain plugins sandboxed: same-process code can still access object internals or invoke a separately retained brain reference. The protected AgentCore is therefore a fail-closed API guard, not an OS/process isolation boundary. The canonical protected execution route remains the separate typed worker path; no generic AgentCore fallback is introduced.
