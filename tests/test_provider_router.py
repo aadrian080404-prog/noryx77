@@ -34,3 +34,30 @@ def test_router_resolve_honors_excluded_provider_without_executing():
     selected = router.resolve("chat", excluded=frozenset({"primary"}))
     assert selected.name == "secondary"
     assert calls == []
+
+
+def test_router_public_resolution_exposes_metadata_not_provider_handler():
+    calls = []
+    router = ProviderRouter()
+    router.register(Provider("primary", frozenset({"chat"}), lambda payload: calls.append(payload)))
+
+    selected = router.resolve("chat")
+    assert selected.name == "primary"
+    assert selected.capabilities == frozenset({"chat"})
+    assert selected.effect_class == "unknown"
+    assert not hasattr(selected, "handler")
+    assert not callable(selected)
+    assert calls == []
+
+
+def test_router_internal_dispatch_lookup_is_separate_from_public_resolution():
+    calls = []
+    router = ProviderRouter()
+    handler = lambda payload: calls.append(payload) or {"ok": True}
+    router.register(Provider("primary", frozenset({"chat"}), handler))
+
+    metadata = router.resolve("chat")
+    provider = router._provider_for_dispatch("chat")
+    assert metadata.name == provider.name
+    assert provider.handler is handler
+    assert calls == []
