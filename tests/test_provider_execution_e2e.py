@@ -258,3 +258,28 @@ def test_jarvis_provider_operation_identity_length_prefix_prevents_delimiter_col
     second = JarvisRuntimeBridge._provider_operation_id("a", "b\x00c")
     assert first != second
     assert first == JarvisRuntimeBridge._provider_operation_id("a\x00b", "c")
+
+
+
+def test_jarvis_runtime_shares_recovery_authority_and_fences_legacy_executor():
+    import pytest
+
+    calls = []
+    runtime = JarvisRuntime()
+    assert runtime.core_security.recovery is runtime.recovery
+    assert runtime.provider_execution.recovery_controller is runtime.recovery
+    assert runtime.provider_resilience.recovery_controller is runtime.recovery
+    runtime.register_provider(
+        Provider("legacy-surface", frozenset({"chat"}), lambda payload: calls.append(payload), effect_class="pure")
+    )
+
+    with pytest.raises(
+        PermissionError,
+        match="provider_dispatch_requires_action_gate",
+    ):
+        runtime.provider_resilience.execute(
+            "chat", {}, principal_id="principal",
+            logical_target="provider:chat",
+            authorize=lambda *_: True,
+        )
+    assert calls == []
