@@ -70,6 +70,8 @@ class Hypersynth:
         self.simulator = simulator or InternalSimulator()
         self.cross_checker = cross_checker or CrossChecker()
         self.metacognition = metacognition or MetacognitionEngine()
+        if recovery is not None and type(recovery) is not RecoveryController:
+            raise TypeError("invalid_recovery_controller")
         self.recovery = recovery
         self.tool_executor = tool_executor
         self.worker_adapter = CanonicalWorkerAdapter(
@@ -80,7 +82,6 @@ class Hypersynth:
         if not isinstance(self.universal_intelligence, UniversalIntelligenceFabric): raise TypeError("invalid_universal_intelligence_fabric")
         self.subtask_uif_router = subtask_uif_router or SubtaskUIFRouter(self.universal_intelligence)
         if not isinstance(self.subtask_uif_router, SubtaskUIFRouter): raise TypeError("invalid_subtask_uif_router")
-        if self.recovery is not None and not isinstance(self.recovery, RecoveryController): raise TypeError("invalid_recovery_controller")
 
     @staticmethod
     def _require_strict_worker_provider_evidence(tool_executor, effect_class: str) -> None:
