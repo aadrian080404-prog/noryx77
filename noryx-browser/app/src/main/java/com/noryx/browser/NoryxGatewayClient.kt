@@ -72,21 +72,18 @@ private object GatewayBase64 {
 
 class NoryxGatewayClient internal constructor(
     private val baseUrl: String,
-    private val bootstrapToken: String,
     private val clientId: String,
     private val transport: Transport,
     private val proofSigner: PrincipalProofSigner? = null,
 ) {
     constructor(
         baseUrl: String,
-        bootstrapToken: String,
         clientId: String,
         connectTimeoutMs: Int = 5000,
         readTimeoutMs: Int = 30000,
         proofSigner: PrincipalProofSigner? = null,
     ) : this(
         baseUrl = baseUrl,
-        bootstrapToken = bootstrapToken,
         clientId = clientId,
         transport = HttpUrlConnectionTransport(
             baseUrl = baseUrl,
