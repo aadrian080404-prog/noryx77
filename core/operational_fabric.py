@@ -35,6 +35,11 @@ class OperationalAgentFabric:
         self._next_by_skill: dict[str, int] = {}
         self._lock = RLock()
 
+    @property
+    def worker_dispatch(self):
+        """Compatibility evidence only; protected dispatch has no callback slot."""
+        return None
+
     def available(self) -> tuple[str, ...]:
         return tuple(self.router.available())
 
