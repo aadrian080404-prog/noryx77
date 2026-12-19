@@ -130,4 +130,4 @@ At PR head `04bfe5c17da3819cf3f591aa240957633a7c40a8`, all six Actions workflows
 - Runner Smoke: succeeded.
 - Source Secrecy: succeeded.
 
-This evidence belongs only to `04bfe5c17da3819cf3f591aa240957633a7c40a8`. The Android proof-client commits and documentation updates made afterwards culminate in current PR head `b8b70fe604fa5bdfcc145dbbf61b8aa99d6e4b89`; no workflow runs or commit statuses were returned for that newer exact head at the latest check. Therefore the new Kotlin implementation and its tests are **not yet CI-verified**. The earlier green run is a baseline, not evidence for the newer code.
+This evidence belongs only to `04bfe5c17da3819cf3f591aa240957633a7c40a8`. The Android proof-client commits and this evidence note are newer than that verified baseline. No workflow runs or commit statuses were returned for the current PR head at the latest check. Therefore the new Kotlin implementation and its tests are **not yet CI-verified**. The earlier green run is a baseline, not evidence for the newer code.
