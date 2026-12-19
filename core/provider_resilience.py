@@ -90,7 +90,7 @@ class ResilientProviderExecutor:
             raise TypeError("invalid_provider_operation_ledger")
         if recovery_controller is not None and type(recovery_controller) is not RecoveryController:
             raise TypeError("invalid_recovery_controller")
-        self.router = router or ProviderRouter()
+        self.router = router if router is not None else ProviderRouter()
         self.max_attempts = max_attempts
         self.operation_ledger = operation_ledger
         self.recovery_controller = recovery_controller
