@@ -18,7 +18,7 @@ from noryx7_runtime.engine import RuntimeEngine
 from core.system_fabric import CanonicalSystemFabric
 from core.execution_trace import ExecutionTrace
 from core.provider_router import Provider
-from core.provider_execution import ProviderExecutionGateway
+from core.provider_execution import ProviderExecutionGateway, _JARVIS_PROVIDER_GATEWAY_AUTHORITY
 from core.provider_resilience import ResilientProviderExecutor
 from core.provider_operation_ledger import ProviderOperationLedger
 from core.http_provider import HttpProviderConfig, build_http_provider
@@ -82,6 +82,7 @@ class JarvisRuntime:
             require_explicit_effect_class=require_explicit_provider_effect_class,
             recovery_controller=self.recovery,
         )
+        self.provider_execution._bind_canonical_dispatch()
         # Retained only as a registration/compatibility surface. It is not the
         # operational dispatch path and therefore cannot be invoked directly.
         self.provider_resilience = ResilientProviderExecutor(
@@ -161,6 +162,7 @@ class JarvisRuntime:
             authorize_capability="provider_execute",
             authorize=self.orchestrator.policy.authorize,
             operation_id=step.parameters.get("__jarvis_operation_id"),
+            _dispatch_authority=_JARVIS_PROVIDER_GATEWAY_AUTHORITY,
         )
         return {
             "provider": result.provider,
