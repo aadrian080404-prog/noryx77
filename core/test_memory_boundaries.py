@@ -37,9 +37,9 @@ class MemoryBoundaryTests(unittest.TestCase):
     def test_memory_store_rejects_malformed_unicode_without_leaking_encoding_error(self):
         store = MemoryStore()
         with self.assertRaisesRegex(ValueError, "valid memory item"):
-            store.put(MemoryItem("bad-\\ud800", "A"))
+            store.put(MemoryItem("bad-\ud800", "A"))
         with self.assertRaisesRegex(ValueError, "valid memory item"):
-            store.put(MemoryItem("ok", "A", execution_id="bad-\\ud800"))
+            store.put(MemoryItem("ok", "A", execution_id="bad-\ud800"))
         self.assertEqual(len(store), 0)
 
     def test_memory_store_rejects_derived_records_and_noncanonical_metadata(self):
