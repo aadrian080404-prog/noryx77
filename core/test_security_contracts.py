@@ -248,20 +248,6 @@ class SecurityContractTests(unittest.TestCase):
         self.assertEqual(decision.verification.reason, "security_evaluation_failure")
 
 
-class TaskContractTests(unittest.TestCase):
-    def test_invalid_risk_is_rejected(self):
-        task = TaskSpec("t", "research", "objective", "input", risk_class="unknown")
-        self.assertFalse(VerificationEngine().verify_task(task).valid)
-
-    def test_empty_required_fields_are_rejected(self):
-        task = TaskSpec("", "research", "objective", "input")
-        self.assertFalse(VerificationEngine().verify_task(task).valid)
-
-
-if __name__ == "__main__":
-    unittest.main()
-
-
     def test_security_boundary_rejects_recovery_controller_subclasses(self):
         from .recovery import RecoveryController
 
@@ -274,3 +260,17 @@ if __name__ == "__main__":
 
         with self.assertRaisesRegex(TypeError, "invalid_recovery_controller"):
             SecurityBoundary(PolicyEngine(), VerificationEngine(), ForgedRecovery())
+
+
+class TaskContractTests(unittest.TestCase):
+    def test_invalid_risk_is_rejected(self):
+        task = TaskSpec("t", "research", "objective", "input", risk_class="unknown")
+        self.assertFalse(VerificationEngine().verify_task(task).valid)
+
+    def test_empty_required_fields_are_rejected(self):
+        task = TaskSpec("", "research", "objective", "input")
+        self.assertFalse(VerificationEngine().verify_task(task).valid)
+
+
+if __name__ == "__main__":
+    unittest.main()
