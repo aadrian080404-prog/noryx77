@@ -223,11 +223,11 @@ def test_jarvis_effectful_provider_uses_gateway_ledger_and_request_stable_id(tmp
     ledger.close()
 
 
-def test_jarvis_strict_provider_profile_rejects_unknown_effect_before_dispatch():
+def test_jarvis_default_provider_profile_rejects_unknown_effect_before_dispatch():
     from core.provider_router import Provider
 
     calls = []
-    runtime = JarvisRuntime(require_explicit_provider_effect_class=True)
+    runtime = JarvisRuntime()
     runtime.register_provider(
         Provider("legacy", frozenset({"chat"}), lambda p: calls.append(p))
     )
