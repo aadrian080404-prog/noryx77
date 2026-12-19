@@ -40,5 +40,22 @@ class RuntimeResultContractTests(unittest.TestCase):
         self.assertEqual(result["verification"].reason, "malformed_kernel_result")
 
 
+    def test_independent_verifier_is_injected_into_canonical_uif(self):
+        def independent_verifier(task, assessments):
+            return VerificationResult(
+                True, "independent_semantic_verification", "external_test_verifier",
+            )
+
+        runtime = HypersynthRuntime(independent_verifier=independent_verifier)
+        self.assertIs(
+            runtime.kernel.universal_intelligence.independent_verifier,
+            independent_verifier,
+        )
+
+    def test_invalid_independent_verifier_is_rejected_at_composition_root(self):
+        with self.assertRaises(TypeError):
+            HypersynthRuntime(independent_verifier=object())
+
+
 if __name__ == "__main__":
     unittest.main()

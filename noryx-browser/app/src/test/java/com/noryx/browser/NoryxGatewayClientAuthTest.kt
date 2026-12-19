@@ -1,0 +1,179 @@
+package com.noryx.browser
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class NoryxGatewayClientAuthTest {
+    @Test
+    fun blankReleaseBootstrapFailsClosedBeforeAnyNetworkRequest() {
+        val requests = mutableListOf<String>()
+        val transport = object : NoryxGatewayClient.Transport {
+            override fun request(
+                method: String,
+                path: String,
+                body: String,
+                bearerToken: String?,
+            ): NoryxGatewayClient.Response {
+                requests += "$method $path"
+                return NoryxGatewayClient.Response(200, """{"session_token":"must-not-be-issued"}""")
+            }
+        }
+        val client = NoryxGatewayClient(
+            baseUrl = "https://gateway.example.invalid",
+            bootstrapToken = "",
+            clientId = "noryx-browser-android",
+            transport = transport,
+        )
+
+        val error = org.junit.Assert.assertThrows(
+            NoryxGatewayClient.GatewayException::class.java,
+        ) {
+            client.authenticate()
+        }
+
+        assertEquals("gateway_proof_pairing_required", error.message)
+        assertTrue("unpaired client must not make a bootstrap request", requests.isEmpty())
+    }
+
+    @Test
+    fun executeCannotSilentlyDowngradeWhenDeviceIsUnpaired() {
+        val requests = mutableListOf<String>()
+        val transport = object : NoryxGatewayClient.Transport {
+            override fun request(
+                method: String,
+                path: String,
+                body: String,
+                bearerToken: String?,
+            ): NoryxGatewayClient.Response {
+                requests += "$method $path"
+                return NoryxGatewayClient.Response(200, """{"session_token":"must-not-be-issued"}""")
+            }
+        }
+        val client = NoryxGatewayClient(
+            baseUrl = "https://gateway.example.invalid",
+            bootstrapToken = " ",
+            clientId = "noryx-browser-android",
+            transport = transport,
+        )
+
+        val error = org.junit.Assert.assertThrows(
+            NoryxGatewayClient.GatewayException::class.java,
+        ) {
+            client.execute("run a task")
+        }
+
+        assertEquals("gateway_proof_pairing_required", error.message)
+        assertTrue("execution must stop before authentication or dispatch", requests.isEmpty())
+    }
+
+    @Test
+    fun gatewayAuthenticationDoesNotFollowCrossOriginRedirects() {
+        val redirectTarget = java.net.ServerSocket(0).apply { soTimeout = 300 }
+        val gateway = java.net.ServerSocket(0)
+        val serverFailure = java.util.concurrent.atomic.AtomicReference<Throwable?>(null)
+        val server = Thread {
+            try {
+                gateway.accept().use { socket ->
+                    val reader = socket.getInputStream().bufferedReader(Charsets.US_ASCII)
+                    while (reader.readLine()?.isNotEmpty() == true) {
+                        // Consume request headers only; the client has already written its body.
+                    }
+                    val response = (
+                        "HTTP/1.1 302 Found\r\n" +
+                            "Location: http://127.0.0.1:${redirectTarget.localPort}/capture\r\n" +
+                            "Content-Length: 0\r\n" +
+                            "Connection: close\r\n\r\n"
+                        ).toByteArray(Charsets.US_ASCII)
+                    socket.getOutputStream().apply {
+                        write(response)
+                        flush()
+                    }
+                }
+            } catch (error: Throwable) {
+                serverFailure.set(error)
+            }
+        }
+        server.start()
+
+        try {
+            val transport = NoryxGatewayClient.HttpUrlConnectionTransport(
+                baseUrl = "http://127.0.0.1:${gateway.localPort}",
+                connectTimeoutMs = 1000,
+                readTimeoutMs = 1000,
+            )
+            val response = transport.request(
+                "POST",
+                "/v1/session",
+                """{"bootstrap_token":"debug-only-token","client_id":"noryx-browser-android"}""",
+                "sensitive-test-bearer-token",
+            )
+
+            assertEquals(302, response.code)
+            server.join(2000)
+            assertFalse("origin server should finish", server.isAlive)
+            assertEquals(null, serverFailure.get())
+
+            val followedRedirect = try {
+                redirectTarget.accept().use { true }
+            } catch (_: java.net.SocketTimeoutException) {
+                false
+            }
+            assertFalse("authenticated request must not be forwarded to redirect target", followedRedirect)
+        } finally {
+            gateway.close()
+            redirectTarget.close()
+            server.join(2000)
+        }
+    }
+
+    @Test
+    fun executeRejectsResponseBoundToDifferentExecutionId() {
+        val body = """{"status":"completed","task_id":"task-1","execution_id":"other-execution","result":"answer","verification":{"valid":true,"stage":"runtime_results"}}"""
+        assertEquals("gateway_execution_identity_mismatch", executeError(body))
+    }
+
+    @Test
+    fun executeDoesNotCoerceStringVerificationBoolean() {
+        val body = """{"status":"completed","task_id":"task-1","execution_id":"expected","result":"answer","verification":{"valid":"true","stage":"runtime_results"}}"""
+        assertEquals("gateway_result_unverified", executeError(body))
+    }
+
+    @Test
+    fun executeRejectsMissingTaskIdentityAndVerificationStage() {
+        val missingIdentity = """{"status":"completed","execution_id":"expected","result":"answer","verification":{"valid":true,"stage":"runtime_results"}}"""
+        val missingStage = """{"status":"completed","task_id":"task-1","execution_id":"expected","result":"answer","verification":{"valid":true,"stage":" "}}"""
+        assertEquals("gateway_execution_identity_missing", executeError(missingIdentity))
+        assertEquals("gateway_verification_stage_missing", executeError(missingStage))
+    }
+
+    private fun executeError(responseBody: String): String {
+        val transport = object : NoryxGatewayClient.Transport {
+            override fun request(
+                method: String,
+                path: String,
+                body: String,
+                bearerToken: String?,
+            ): NoryxGatewayClient.Response = when (path) {
+                "/v1/session" -> NoryxGatewayClient.Response(
+                    200,
+                    """{"session_token":"test-session","authenticated":true,"client_id":"noryx-browser-android"}""",
+                )
+                "/v1/execute" -> NoryxGatewayClient.Response(200, responseBody)
+                else -> throw AssertionError("unexpected gateway path: $path")
+            }
+        }
+        val client = NoryxGatewayClient(
+            baseUrl = "https://gateway.example.invalid",
+            bootstrapToken = "test-bootstrap",
+            clientId = "noryx-browser-android",
+            transport = transport,
+        )
+        return org.junit.Assert.assertThrows(
+            NoryxGatewayClient.GatewayException::class.java,
+        ) {
+            client.execute("test task", executionId = "expected")
+        }.message.orEmpty()
+    }
+}

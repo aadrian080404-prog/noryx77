@@ -105,7 +105,7 @@ class StateJournal:
     def _append_verified(self, attestation: Attestation, trusted_public_key: bytes | None) -> JournalEntry:
         if trusted_public_key is not None and attestation.agent_key_fingerprint != hashlib.sha256(trusted_public_key).hexdigest(): raise PermissionError("attestation key fingerprint is not trusted")
         if self._require_signatures:
-            try: valid = bool(self._verifier.verify(attestation, attestation.signature))
+            try: valid = self._verifier.verify(attestation, attestation.signature) is True
             except Exception as exc: raise PermissionError("invalid attestation signature") from exc
             if not valid: raise PermissionError("invalid attestation signature")
         if self._runtime_id is not None and attestation.runtime_id != self._runtime_id: raise PermissionError("attestation runtime identity mismatch")

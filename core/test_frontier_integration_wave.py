@@ -26,14 +26,14 @@ class FrontierIntegrationWaveTests(unittest.TestCase):
 
     def test_web_capability_rejects_cleartext(self):
         runtime = HypersynthRuntime()
-        handler = runtime.tool_executor.capabilities.resolve("web_research")
+        handler = runtime.tool_executor.capabilities._handler_for_dispatch("web_research")
         with self.assertRaises(ValueError):
             handler("http://example.com", {})
 
     def test_external_providers_fail_closed(self):
         runtime = HypersynthRuntime()
         for name in ("payments", "flights", "insurance"):
-            handler = runtime.tool_executor.capabilities.resolve(name)
+            handler = runtime.tool_executor.capabilities._handler_for_dispatch(name)
             with self.assertRaises(RuntimeError):
                 handler("operation", {})
 

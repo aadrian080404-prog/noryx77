@@ -123,6 +123,7 @@ class OfflineSyncQueue:
             raise ValueError("invalid_max_items")
         self._cipher, self._max_items = cipher, max_items
         self._records: dict[str, SyncEnvelope] = {}
+        self._statuses: dict[str, str] = {}
         self._sequence = 0
         self._lock = threading.RLock()
 
@@ -148,7 +149,47 @@ class OfflineSyncQueue:
             self._sequence += 1
             envelope = SyncEnvelope(execution, ciphertext, _digest(ciphertext), self._sequence)
             self._records[execution.execution_id] = envelope
+            self._statuses[execution.execution_id] = "prepared"
             return envelope
+
+    def mark_committed(self, execution_id: str) -> None:
+        _bounded(execution_id, "execution_id")
+        with self._lock:
+            if execution_id not in self._records:
+                raise KeyError(execution_id)
+            self._statuses[execution_id] = "committed"
+
+    def discard_prepared(self, execution_id: str) -> None:
+        _bounded(execution_id, "execution_id")
+        with self._lock:
+            if self._statuses.get(execution_id) == "prepared":
+                self._records.pop(execution_id, None)
+                self._statuses.pop(execution_id, None)
+
+    def prepared_execution_ids(self) -> tuple[str, ...]:
+        with self._lock:
+            return tuple(
+                execution_id for execution_id, status in self._statuses.items()
+                if status == "prepared"
+            )
+
+    def reconcile(self, *, committed: set[str], not_committed: set[str]) -> dict[str, int]:
+        if type(committed) is not set or type(not_committed) is not set or committed & not_committed:
+            raise ValueError("invalid_offline_reconciliation_sets")
+        promoted = discarded = 0
+        with self._lock:
+            for execution_id in committed:
+                _bounded(execution_id, "execution_id")
+                if self._statuses.get(execution_id) == "prepared":
+                    self._statuses[execution_id] = "committed"
+                    promoted += 1
+            for execution_id in not_committed:
+                _bounded(execution_id, "execution_id")
+                if self._statuses.get(execution_id) == "prepared":
+                    self._records.pop(execution_id, None)
+                    self._statuses.pop(execution_id, None)
+                    discarded += 1
+        return {"promoted": promoted, "discarded": discarded}
 
     def decrypt(self, execution_id: str) -> bytes:
         _bounded(execution_id, "execution_id")
@@ -164,11 +205,17 @@ class OfflineSyncQueue:
 
     def acknowledge(self, execution_id: str) -> None:
         with self._lock:
-            self._records.pop(_bounded(execution_id, "execution_id"), None)
+            execution_id = _bounded(execution_id, "execution_id")
+            if self._statuses.get(execution_id) == "committed":
+                self._records.pop(execution_id, None)
+                self._statuses.pop(execution_id, None)
 
     def snapshot(self) -> tuple[SyncEnvelope, ...]:
         with self._lock:
-            return tuple(self._records.values())
+            return tuple(
+                envelope for execution_id, envelope in self._records.items()
+                if self._statuses.get(execution_id) == "committed"
+            )
 
     def __len__(self) -> int:
         with self._lock:
@@ -182,14 +229,19 @@ class OfflineRuntime:
                  cipher: OfflineCipher, clock: Callable[[], int],
                  snapshot_authenticator: Callable[[OfflineSnapshot], bool],
                  max_snapshot_age: int = MAX_SNAPSHOT_AGE,
-                 monotonic_anchor: MonotonicAnchorLike | None = None) -> None:
+                 monotonic_anchor: MonotonicAnchorLike | None = None,
+                 queue_path: str | None = None) -> None:
         if not callable(snapshot_authenticator) or not callable(clock):
             raise TypeError("offline_authenticator_and_clock_required")
         if isinstance(max_snapshot_age, bool) or not isinstance(max_snapshot_age, int) or max_snapshot_age < 0:
             raise ValueError("invalid_max_snapshot_age")
         self._recovery, self._policy, self._verifier = recovery, policy, verifier
         self._clock, self._snapshot_authenticator = clock, snapshot_authenticator
-        self._queue = OfflineSyncQueue(cipher)
+        if queue_path is None:
+            self._queue = OfflineSyncQueue(cipher)
+        else:
+            from .durable_offline_queue import DurableOfflineSyncQueue
+            self._queue = DurableOfflineSyncQueue(queue_path, cipher)
         self._snapshot: OfflineSnapshot | None = None
         self._state = OfflineState.ONLINE
         self._lock = threading.RLock()
@@ -214,6 +266,36 @@ class OfflineRuntime:
     @property
     def queue(self) -> OfflineSyncQueue:
         return self._queue
+
+    def close(self) -> None:
+        close_queue = getattr(self._queue, "close", None)
+        if callable(close_queue):
+            close_queue()
+
+    def reconcile_with_state(self, state_store) -> dict[str, int]:
+        # Serialize reconciliation against admission. Otherwise a live operation
+        # could be mistaken for an abandoned PREPARED record before its commit.
+        with self._lock:
+            if self._state == OfflineState.EXECUTING:
+                raise RuntimeError("offline_reconciliation_during_execution")
+            list_commits = getattr(state_store, "list_commits", None)
+            prepared_ids = getattr(self._queue, "prepared_execution_ids", None)
+            reconcile = getattr(self._queue, "reconcile", None)
+            if not callable(list_commits) or not callable(prepared_ids) or not callable(reconcile):
+                raise RuntimeError("offline_state_reconciliation_contract_required")
+            commits = list_commits()
+            if type(commits) not in (tuple, list):
+                raise RuntimeError("offline_state_commit_snapshot_invalid")
+            committed_ids = set()
+            for item in commits:
+                execution_id = getattr(item, "execution_id", None)
+                if type(execution_id) is not str or not execution_id:
+                    raise RuntimeError("offline_state_commit_identity_invalid")
+                committed_ids.add(execution_id)
+            prepared = set(prepared_ids())
+            committed = prepared & committed_ids
+            not_committed = prepared - committed_ids
+            return reconcile(committed=committed, not_committed=not_committed)
 
     def install_snapshot(self, snapshot: OfflineSnapshot) -> None:
         if not self._authenticated_snapshot(snapshot):
@@ -279,9 +361,11 @@ class OfflineRuntime:
             raise ValueError("provide_exactly_one_result_source")
         epoch = self._admit(execution, payload)
         envelope = None
+        commit_attempted = False
         try:
             envelope = self._queue.enqueue(execution, payload)
             def critical() -> None:
+                nonlocal commit_attempted
                 produced = execute() if execute is not None else result
                 try:
                     verified = self._verifier.verify(produced)
@@ -289,11 +373,15 @@ class OfflineRuntime:
                     verified = False
                 if verified is not True:
                     raise OfflineDeniedError("offline_result_unverified")
+                commit_attempted = True
                 commit(execution, produced)  # type: ignore[arg-type]
+                self._queue.mark_committed(execution.execution_id)
             self._recovery.run_if_normal(critical, expected_epoch=epoch)
         except Exception:
-            if envelope is not None:
-                self._queue.acknowledge(execution.execution_id)
+            if envelope is not None and not commit_attempted:
+                discard_prepared = getattr(self._queue, "discard_prepared", None)
+                if callable(discard_prepared):
+                    discard_prepared(execution.execution_id)
             with self._lock:
                 self._state = OfflineState.RECOVERY
             raise

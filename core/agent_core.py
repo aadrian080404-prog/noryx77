@@ -75,7 +75,7 @@ class AgentCore:
                 results=[]
                 for step in plan.steps:
                     self._set_phase(AgentPhase.AUTHORIZING)
-                    if self.authorize is not None and not self.authorize(step,context): raise PermissionError("agent_action_denied")
+                    if self.authorize is not None and self.authorize(step,context) is not True: raise PermissionError("agent_action_denied")
                     self._set_phase(AgentPhase.ACTING); result=self.brain.act(step,context)
                     self._set_phase(AgentPhase.OBSERVING); self._set_phase(AgentPhase.VERIFYING)
                     if not self.brain.verify(step,result,context): raise PermissionError("agent_result_unverified")

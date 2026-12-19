@@ -9,6 +9,9 @@ on:
 permissions:
   contents: read
 
+# Do not cancel the full Foundation gate when a newer commit is pushed
+# to the same PR branch. A documentation-only update must not erase the
+# Android/build result for the source commit it supersedes.
 concurrency:
   group: noryx7-foundation-${{ github.ref }}
   cancel-in-progress: false
@@ -45,7 +48,30 @@ jobs:
           python -m pytest core noryx7_runtime ecosystem jarvis tests -q 2>&1 | tee test-output.txt
       - name: Verify NORYX Browser
         working-directory: noryx-browser
-        run: gradle test assembleDebug --no-daemon
+        shell: bash
+        run: |
+          # Maven Central can rate-limit bursty hosted-runner dependency downloads.
+          # Retry only transient repository throttling/5xx responses; real build,
+          # compilation and test failures remain immediate failures.
+          set +e
+          for attempt in 1 2 3; do
+            log_file="$(mktemp)"
+            gradle test assembleDebug --no-daemon 2>&1 | tee "$log_file"
+            status=${PIPESTATUS[0]}
+            if [ "$status" -eq 0 ]; then
+              rm -f "$log_file"
+              exit 0
+            fi
+            if ! grep -Eqi 'status code 429|too many requests|status code 5[0-9][0-9]|HTTP 5[0-9][0-9]' "$log_file"; then
+              rm -f "$log_file"
+              exit "$status"
+            fi
+            rm -f "$log_file"
+            if [ "$attempt" -lt 3 ]; then
+              sleep $((attempt * 20))
+            fi
+          done
+          exit 1
       - name: Publish verification summary
         if: always()
         shell: bash

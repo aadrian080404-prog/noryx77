@@ -21,14 +21,24 @@ def _snapshot(principal: str, issued_at: int = 100) -> OfflineSnapshot:
     return OfflineSnapshot(**body, integrity_digest=hashlib.sha256(canonical).hexdigest())
 
 
-def _runtime() -> NORYXRuntime:
-    runtime = NORYXRuntime()
+def _runtime(queue_path: str | None = None) -> NORYXRuntime:
     provider = InMemoryKeyProvider({"offline-1": b"K" * 32})
+    cipher = AuthenticatedCipher(provider)
+    runtime = NORYXRuntime(
+        state_journal_path=(queue_path + ".state.sqlite3") if queue_path else None,
+        state_journal_cipher=cipher if queue_path else None,
+        state_journal_key_id="offline-1" if queue_path else None,
+        state_journal_require_encryption=bool(queue_path),
+        memory_store_path=(queue_path + ".memory.sqlite3") if queue_path else None,
+        memory_store_cipher=cipher if queue_path else None,
+        memory_store_key_id="offline-1" if queue_path else None,
+    )
     runtime.configure_offline(
-        cipher=AuthenticatedCipher(provider),
+        cipher=cipher,
         key_id="offline-1",
         snapshot_authenticator=lambda snapshot: snapshot.snapshot_id == "snap-1",
         clock=lambda: 100,
+        queue_path=queue_path,
     )
     return runtime
 
@@ -43,6 +53,10 @@ def test_runtime_offline_uses_shared_policy_verification_recovery_and_state():
     assert result["status"] == "completed"
     assert result["state_commit"].verification_stage == "runtime_result"
     assert result["state_commit"].state.status == "committed"
+    assert result["state_commit"].state.confidence == 0.0
+    assert result["state_commit"].state.verification_results == [
+        {"stage": "runtime_result", "valid": True, "reason": "output_present"}
+    ]
     assert result["sync_envelope"].ciphertext != b""
     assert runtime.offline is not None
     assert runtime.offline.state.value == "sync_pending"
@@ -68,3 +82,201 @@ def test_runtime_offline_does_not_commit_unverified_result():
     assert result["status"] == "rejected"
     assert len(runtime.state) == 0
     assert len(runtime.offline.queue) == 0
+
+
+
+def test_runtime_offline_durable_queue_survives_runtime_restart(tmp_path):
+    queue_path = str(tmp_path / "offline-outbox.sqlite3")
+    runtime = _runtime(queue_path)
+    runtime.install_offline_snapshot(_snapshot("exec-1"))
+    task = TaskSpec("task-1", "local-analysis", "analyze", {"x": 1}, execution_id="exec-1")
+
+    result = runtime.run_offline(task, capability="compute_local", local_executor=lambda task: "local-result")
+    assert result["status"] == "completed"
+    assert len(runtime.offline.queue.snapshot()) == 1
+    runtime.close()
+
+    reopened = _runtime(queue_path)
+    pending = reopened.offline.queue.snapshot()
+    assert len(pending) == 1
+    assert pending[0].execution.execution_id == "exec-1"
+    assert reopened.offline.queue.decrypt("exec-1") != b""
+    reopened.close()
+
+
+
+def test_runtime_reconciles_prepared_queue_records_against_state_store(tmp_path):
+    queue_path = str(tmp_path / "offline-reconcile.sqlite3")
+    runtime = _runtime(queue_path)
+    runtime.install_offline_snapshot(_snapshot("exec-1"))
+    from core.offline import OfflineExecution
+
+    payload = b"prepared"
+    execution = OfflineExecution(
+        "exec-1", "exec-1", "local-analysis", "compute_local",
+        hashlib.sha256(payload).hexdigest(), "0",
+    )
+    runtime.offline.queue.enqueue(execution, payload)
+
+    result = runtime.reconcile_offline_queue()
+    assert result == {"promoted": 0, "discarded": 1}
+    assert len(runtime.offline.queue) == 0
+    runtime.close()
+
+
+
+def test_runtime_offline_durable_queue_requires_encrypted_state_journal(tmp_path):
+    import pytest
+
+    provider = InMemoryKeyProvider({"offline-1": b"K" * 32})
+    cipher = AuthenticatedCipher(provider)
+    runtime = NORYXRuntime()
+    with pytest.raises(ValueError, match="requires_state_journal"):
+        runtime.configure_offline(
+            cipher=cipher, key_id="offline-1",
+            snapshot_authenticator=lambda snapshot: True,
+            clock=lambda: 100,
+            queue_path=str(tmp_path / "outbox.sqlite3"),
+        )
+
+    plaintext_runtime = NORYXRuntime(state_journal_path=str(tmp_path / "plain-state.sqlite3"))
+    with pytest.raises(ValueError, match="requires_encrypted_state_journal"):
+        plaintext_runtime.configure_offline(
+            cipher=cipher, key_id="offline-1",
+            snapshot_authenticator=lambda snapshot: True,
+            clock=lambda: 100,
+            queue_path=str(tmp_path / "outbox-plain.sqlite3"),
+        )
+    plaintext_runtime.close()
+
+
+def test_runtime_offline_reconciliation_rejects_active_execution(tmp_path):
+    import pytest
+    from core.offline import OfflineState
+
+    runtime = _runtime(str(tmp_path / "active-outbox.sqlite3"))
+    runtime.offline._state = OfflineState.EXECUTING
+    with pytest.raises(RuntimeError, match="during_execution"):
+        runtime.reconcile_offline_queue()
+    runtime.close()
+
+
+def test_runtime_recovers_commit_between_state_journal_and_outbox_marker(tmp_path):
+    queue_path = str(tmp_path / "commit-gap-outbox.sqlite3")
+    runtime = _runtime(queue_path)
+    runtime.install_offline_snapshot(_snapshot("exec-1"))
+    task = TaskSpec("task-1", "local-analysis", "analyze", {"x": 1}, execution_id="exec-1")
+
+    def fail_marker(_execution_id):
+        raise RuntimeError("outbox_marker_unavailable")
+
+    runtime.offline.queue.mark_committed = fail_marker
+    result = runtime.run_offline(
+        task, capability="compute_local",
+        local_executor=lambda task: "committed-before-marker",
+    )
+    assert result["status"] == "rejected"
+    assert runtime.state.get("exec-1") is not None
+    assert runtime.offline.queue.prepared_execution_ids() == ("exec-1",)
+    runtime.close()
+
+    reopened = _runtime(queue_path)
+    assert reopened.state.get("exec-1") is not None
+    recovered = reopened.reconcile_offline_queue()
+    assert recovered == {"promoted": 1, "discarded": 0}
+    assert [item.execution.execution_id for item in reopened.offline.queue.snapshot()] == ["exec-1"]
+    reopened.close()
+
+
+
+def test_runtime_repairs_memory_projection_from_encrypted_state_journal(tmp_path):
+    queue_path = str(tmp_path / "memory-repair-outbox.sqlite3")
+    runtime = _runtime(queue_path)
+    runtime.install_offline_snapshot(_snapshot("exec-1"))
+
+    def fail_memory_projection(_items):
+        raise OSError("memory_projection_unavailable")
+
+    runtime.memory.put_many = fail_memory_projection
+    task = TaskSpec("task-1", "local-analysis", "analyze", {"x": 1}, execution_id="exec-1")
+    result = runtime.run_offline(
+        task, capability="compute_local",
+        local_executor=lambda task: "journal-authoritative-result",
+    )
+    assert result["status"] == "completed"
+    assert result["memory_persisted"] is False
+    assert runtime.state.get("exec-1") is not None
+    runtime.close()
+
+    reopened = _runtime(queue_path)
+    assert len(reopened.memory) == 0
+    repaired = reopened.reconcile_committed_memory()
+    assert repaired == {
+        "commits_checked": 1,
+        "commits_complete": 0,
+        "records_repaired": 2,
+    }
+    assert len(reopened.memory) == 2
+    assert reopened.reconcile_committed_memory() == {
+        "commits_checked": 1,
+        "commits_complete": 1,
+        "records_repaired": 0,
+    }
+    reopened.close()
+
+
+
+def test_protected_profile_rejects_offline_commit_without_independent_semantic_evidence(tmp_path):
+    from core.skill_qualification import SkillQualificationRegistry
+    from core.recovery import RecoveryController
+
+    provider = InMemoryKeyProvider({"offline-1": b"K" * 32})
+    cipher = AuthenticatedCipher(provider)
+    qualifications = SkillQualificationRegistry(
+        sqlite_path=str(tmp_path / "protected-qualifications.sqlite3"),
+    )
+    recovery = RecoveryController(
+        sqlite_path=str(tmp_path / "protected-recovery.sqlite3"),
+    )
+    runtime = NORYXRuntime(
+        recovery_controller=recovery,
+        state_journal_path=str(tmp_path / "protected-state.sqlite3"),
+        state_journal_cipher=cipher,
+        state_journal_key_id="offline-1",
+        state_journal_require_encryption=True,
+        memory_store_path=str(tmp_path / "protected-memory.sqlite3"),
+        memory_store_cipher=cipher,
+        memory_store_key_id="offline-1",
+        require_persistent_memory=True,
+        qualification_registry=qualifications,
+        independent_verifier=lambda task, assessments: None,
+        require_worker_envelope=True,
+    )
+    try:
+        runtime.configure_offline(
+            cipher=cipher,
+            key_id="offline-1",
+            snapshot_authenticator=lambda snapshot: snapshot.snapshot_id == "snap-1",
+            clock=lambda: 100,
+        )
+        runtime.install_offline_snapshot(_snapshot("exec-protected"))
+        task = TaskSpec(
+            "task-protected", "local-analysis", "analyze", {"x": 1},
+            execution_id="exec-protected",
+        )
+        calls = []
+        result = runtime.run_offline(
+            task, capability="compute_local",
+            local_executor=lambda received: calls.append(received) or "local-result",
+        )
+
+        assert result["status"] == "rejected"
+        assert result["reason"] == (
+            "protected_profile_offline_execution_requires_independent_semantic_evidence"
+        )
+        assert calls == []
+        assert len(runtime.state) == 0
+    finally:
+        runtime.close()
+        recovery.close()
+        qualifications.close()

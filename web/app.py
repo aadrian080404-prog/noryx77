@@ -9,7 +9,6 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse, Response
 from pydantic import BaseModel
 
-from core.contracts import TaskSpec
 from core.operational_runtime import OperationalNORYXRuntime
 from gateway.auth import SessionError
 from gateway.server import NoryxGateway
@@ -78,9 +77,12 @@ def sitemap(request: Request):
 def health():
     runtime = get_runtime()
     statuses = runtime.heartbeat_agents()
+    posture_reader = getattr(runtime, "security_posture", None)
+    posture = posture_reader() if callable(posture_reader) else {}
     return {
         "status": "healthy" if runtime.agent_runtime.online else "degraded",
         "service": "noryx7",
+        "security_posture": posture,
         "agents": [{"agent_id": item.agent_id, "role": item.role, "state": item.state} for item in statuses],
     }
 
@@ -133,37 +135,43 @@ def gateway_execute(request: GatewayExecuteRequest, http_request: Request):
 
 
 @app.post("/api/chat")
-def chat(request: ChatRequest):
+def chat(request: ChatRequest, http_request: Request):
+    """Compatibility endpoint routed through the authenticated gateway only."""
     message = request.message.strip()
     if not message:
         raise HTTPException(status_code=400, detail="message must not be empty")
+    authorization = http_request.headers.get("Authorization", "")
+    if not authorization.startswith("Bearer ") or not authorization[7:].strip():
+        raise HTTPException(status_code=401, detail="authorization_required")
     execution_id = f"api-exec-{uuid.uuid4().hex}"
-    task = TaskSpec(task_id=f"api-task-{uuid.uuid4().hex}", task_type="chat", objective=message, input=message, risk_class="normal", execution_id=execution_id)
     try:
-        runtime = get_runtime()
-        runtime.heartbeat_agents()
-        result = runtime.run_hypersynth(task)
-        if not isinstance(result, dict):
-            raise RuntimeError("malformed_runtime_result")
-        if result.get("status") != "completed":
-            verification = result.get("verification")
-            reason = result.get("reason") or "noryx7_execution_rejected"
-            if verification is not None:
-                reason = getattr(verification, "reason", None) or reason
-            raise HTTPException(status_code=502, detail=reason)
+        result = get_gateway().execute(
+            session_token=authorization[7:],
+            text=message,
+            execution_id=execution_id,
+        )
+        if type(result) is not dict or result.get("status") not in {"completed", "completed_uncommitted"}:
+            raise HTTPException(status_code=502, detail="noryx7_execution_rejected")
         response = result.get("result")
-        if not isinstance(response, str) or not response.strip():
-            raise RuntimeError("empty_noryx7_response")
-        verification = result.get("verification")
+        if type(response) is not str or not response.strip():
+            raise HTTPException(status_code=502, detail="noryx7_response_invalid")
         return {
             "response": response,
+            "status": result.get("status"),
+            "commit_state": result.get("commit_state", "not_reported"),
             "task_id": result.get("task_id"),
             "execution_id": result.get("execution_id"),
-            "verification": verification.__dict__ if hasattr(verification, "__dict__") else verification,
-            "orchestration_stage": result.get("orchestration_stage"),
-            "agent_runtime": [{"agent_id": item.agent_id, "role": item.role, "state": item.state} for item in runtime.agent_runtime.status()],
+            "verification": result.get("verification"),
+            "orchestration_stage": "authenticated_gateway",
+            "agent_runtime": [],
         }
     except HTTPException:
         raise
+    except SessionError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+        raise HTTPException(status_code=502, detail="gateway_runtime_failure") from exc

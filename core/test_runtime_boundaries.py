@@ -15,6 +15,87 @@ class RuntimeBoundaryTests(unittest.TestCase):
     def setUp(self):
         self.runtime = NORYXRuntime()
 
+    def test_core_protected_profile_cannot_bypass_durable_configuration_gate(self):
+        import tempfile
+        from pathlib import Path
+        from .skill_qualification import SkillQualificationRegistry
+
+        with self.assertRaisesRegex(
+            ValueError, "qualification_registry_required_for_protected_profile",
+        ):
+            NORYXRuntime(require_worker_envelope=True)
+
+        with tempfile.TemporaryDirectory() as directory:
+            qualifications = SkillQualificationRegistry(
+                sqlite_path=str(Path(directory) / "qualifications.sqlite"),
+            )
+            try:
+                with self.assertRaisesRegex(
+                    ValueError, "persistent_encrypted_memory_required_for_protected_profile",
+                ):
+                    NORYXRuntime(
+                        qualification_registry=qualifications,
+                        require_worker_envelope=True,
+                    )
+            finally:
+                qualifications.close()
+
+        from .crypto import AuthenticatedCipher, InMemoryKeyProvider
+        from .recovery import RecoveryController
+
+        def protected_config(directory):
+            return {
+                "recovery_controller": RecoveryController(
+                    sqlite_path=str(Path(directory) / "recovery.sqlite"),
+                ),
+                "qualification_registry": SkillQualificationRegistry(
+                    sqlite_path=str(Path(directory) / "qualifications.sqlite"),
+                ),
+                "memory_store_path": str(Path(directory) / "memory.sqlite"),
+                "memory_store_cipher": AuthenticatedCipher(
+                    InMemoryKeyProvider({"memory-key": b"m" * 32}),
+                ),
+                "memory_store_key_id": "memory-key",
+                "require_persistent_memory": True,
+                "state_journal_path": str(Path(directory) / "journal.sqlite"),
+                "state_journal_cipher": AuthenticatedCipher(
+                    InMemoryKeyProvider({"journal-key": b"j" * 32}),
+                ),
+                "state_journal_key_id": "journal-key",
+                "state_journal_require_encryption": True,
+                "independent_verifier": lambda task, assessments: None,
+                "require_worker_envelope": True,
+            }
+
+        with tempfile.TemporaryDirectory() as directory:
+            config = protected_config(directory)
+            registry = config["qualification_registry"]
+            try:
+                without_journal_cipher = dict(config)
+                without_journal_cipher["state_journal_cipher"] = None
+                with self.assertRaisesRegex(
+                    ValueError, "encrypted_durable_state_journal_required_for_protected_profile",
+                ):
+                    NORYXRuntime(**without_journal_cipher)
+
+                without_verifier = dict(config)
+                without_verifier["independent_verifier"] = None
+                with self.assertRaisesRegex(
+                    ValueError, "independent_verifier_required_for_protected_profile",
+                ):
+                    NORYXRuntime(**without_verifier)
+
+                runtime = NORYXRuntime(**config)
+                try:
+                    self.assertTrue(runtime.hypersynth.kernel.require_worker_envelope)
+                    self.assertTrue(runtime.memory.persistent)
+                    self.assertTrue(runtime.state_journal.encrypted)
+                finally:
+                    runtime.close()
+            finally:
+                config["recovery_controller"].close()
+                registry.close()
+
     def test_normal_task_completes(self):
         task = TaskSpec("t1", "compute", "test objective", "input")
         result = self.runtime.run(task)
@@ -150,12 +231,48 @@ class RuntimeBoundaryTests(unittest.TestCase):
 
     def test_top_level_runtime_exposes_bounded_hypersynth_mode(self):
         result = self.runtime.run_hypersynth(TaskSpec("hs1", "compute", "test objective", "input"))
-        self.assertEqual(result["status"], "completed"); self.assertTrue(result["results"]); self.assertTrue(result["results"][-1].verification.valid); self.assertIn("hypersynth_start", [event["event"] for event in result["audit"]])
+        self.assertEqual(result["status"], "completed_uncommitted"); self.assertTrue(result["results"]); self.assertTrue(result["results"][-1].verification.valid); self.assertIn("hypersynth_start", [event["event"] for event in result["audit"]])
 
     def test_top_level_hypersynth_mode_uses_runtime_limits(self):
         runtime = NORYXRuntime(RuntimeLimits(max_input_chars=3))
         result = runtime.run_hypersynth(TaskSpec("hs2", "compute", "objective", "abcd"))
         self.assertEqual(result["status"], "rejected"); self.assertEqual(result["verification"].reason, "input_limit_exceeded")
+
+
+    def test_top_level_runtime_injects_provider_executor_into_canonical_tool_path(self):
+        import os
+        import tempfile
+        from .provider_operation_ledger import ProviderOperationLedger
+        from .provider_resilience import ResilientProviderExecutor
+
+        with tempfile.TemporaryDirectory() as directory:
+            ledger = ProviderOperationLedger(os.path.join(directory, "provider.sqlite"))
+            executor = ResilientProviderExecutor(operation_ledger=ledger)
+            runtime = NORYXRuntime(provider_executor=executor)
+            try:
+                self.assertIs(runtime.hypersynth.tool_executor.provider_executor, executor)
+                self.assertIs(runtime.tool_executor, runtime.hypersynth.tool_executor)
+                self.assertIs(runtime.hypersynth.kernel.tool_executor, runtime.hypersynth.tool_executor)
+            finally:
+                runtime.close()
+                ledger.close()
+
+
+    def test_top_level_runtime_injects_independent_verifier_into_uif(self):
+        def independent_verifier(task, assessments):
+            return VerificationResult(
+                True, "independent_semantic_verification", "external_test_verifier",
+            )
+
+        runtime = NORYXRuntime(independent_verifier=independent_verifier)
+        self.assertIs(
+            runtime.hypersynth.kernel.universal_intelligence.independent_verifier,
+            independent_verifier,
+        )
+        self.assertIs(
+            runtime.hypersynth.kernel.subtask_uif_router.fabric.independent_verifier,
+            independent_verifier,
+        )
 
 
 if __name__ == "__main__":

@@ -40,3 +40,76 @@ def test_recovery_state_blocks_hypersynth_execution_before_cognition():
     result = runtime.run_hypersynth(task, _context())
     assert result["status"] == "rejected"
     assert result["reason"] == "recovery_state_denies_execution"
+
+
+def test_recovery_transition_after_aggregate_verification_blocks_final_state_commit(monkeypatch):
+    from core.contracts import TaskSpec
+
+    runtime = NORYXRuntime()
+    task = TaskSpec(
+        "recovery-commit-fence-task",
+        "compute",
+        "produce a deterministic verified result",
+        "bounded input",
+        verification_requirements=("agent_result",),
+        execution_id="recovery-commit-fence-execution",
+    )
+    committed = []
+    original_commit = runtime.state.commit
+
+    def observe_commit(*args, **kwargs):
+        committed.append((args, kwargs))
+        return original_commit(*args, **kwargs)
+
+    monkeypatch.setattr(runtime.state, "commit", observe_commit)
+    original_aggregate = runtime.verifier.verify_agent_results
+
+    def incident_after_aggregate(*args, **kwargs):
+        result = original_aggregate(*args, **kwargs)
+        runtime.recovery.incident()
+        return result
+
+    monkeypatch.setattr(runtime.verifier, "verify_agent_results", incident_after_aggregate)
+
+    result = runtime.run(task)
+
+    assert result["status"] == "rejected"
+    assert result["reason"] == "state_commit_failed"
+    assert committed == []
+    assert len(runtime.state) == 0
+
+def test_identity_revocation_after_aggregate_verification_blocks_final_state_commit(monkeypatch):
+    from core.contracts import TaskSpec
+
+    runtime = NORYXRuntime()
+    task = TaskSpec(
+        "identity-commit-fence-task",
+        "compute",
+        "produce a deterministic verified result",
+        "bounded input",
+        verification_requirements=("agent_result",),
+        execution_id="identity-commit-fence-execution",
+    )
+    committed = []
+    original_commit = runtime.state.commit
+
+    def observe_commit(*args, **kwargs):
+        committed.append((args, kwargs))
+        return original_commit(*args, **kwargs)
+
+    monkeypatch.setattr(runtime.state, "commit", observe_commit)
+    original_aggregate = runtime.verifier.verify_agent_results
+
+    def revoke_after_aggregate(*args, **kwargs):
+        result = original_aggregate(*args, **kwargs)
+        runtime.identity_registry.revoke("deterministic")
+        return result
+
+    monkeypatch.setattr(runtime.verifier, "verify_agent_results", revoke_after_aggregate)
+
+    result = runtime.run(task)
+
+    assert result["status"] == "rejected"
+    assert result["reason"] == "state_commit_failed"
+    assert committed == []
+    assert len(runtime.state) == 0

@@ -17,6 +17,7 @@ class FakeOperationalRuntime:
     online = True
 
     def __init__(self):
+        self.session_client_ids = []
         self.agents = (
             FakeAgent("noryx7-llm", "primary"),
             FakeAgent("noryx7-secondary", "secondary"),
@@ -25,7 +26,8 @@ class FakeOperationalRuntime:
     def heartbeat_agents(self):
         return self.agents
 
-    def run_hypersynth(self, task):
+    def run_hypersynth(self, task, *, session_client_id=None):
+        self.session_client_ids.append(session_client_id)
         return {
             "status": "completed",
             "task_id": task.task_id,
@@ -78,6 +80,7 @@ def test_hosted_gateway_http_e2e(monkeypatch):
     assert payload["execution_id"] == "browser-e2e-001"
     assert payload["result"] == "NORYX7 HOSTED: hello from hosted browser"
     assert payload["verification"]["valid"] is True
+    assert runtime.session_client_ids == ["noryx-browser-android"]
 
 
 def test_hosted_gateway_rejects_missing_authorization(monkeypatch):
