@@ -22,7 +22,6 @@ class NoryxGatewayClientAuthTest {
         }
         val client = NoryxGatewayClient(
             baseUrl = "https://gateway.example.invalid",
-            bootstrapToken = "",
             clientId = "noryx-browser-android",
             transport = transport,
         )
@@ -53,7 +52,6 @@ class NoryxGatewayClientAuthTest {
         }
         val client = NoryxGatewayClient(
             baseUrl = "https://gateway.example.invalid",
-            bootstrapToken = " ",
             clientId = "noryx-browser-android",
             transport = transport,
         )
@@ -218,7 +216,6 @@ class NoryxGatewayClientAuthTest {
         }
         val client = NoryxGatewayClient(
             baseUrl = "https://gateway.example.invalid",
-            bootstrapToken = "",
             clientId = "noryx-browser-android",
             transport = transport,
             proofSigner = signer,
@@ -267,7 +264,6 @@ class NoryxGatewayClientAuthTest {
         }
         val client = NoryxGatewayClient(
             baseUrl = "https://gateway.example.invalid",
-            bootstrapToken = "legacy-token-must-not-be-used",
             clientId = "noryx-browser-android",
             transport = transport,
             proofSigner = signer,
@@ -310,7 +306,6 @@ class NoryxGatewayClientAuthTest {
         }
         val client = NoryxGatewayClient(
             baseUrl = "https://gateway.example.invalid",
-            bootstrapToken = "",
             clientId = "noryx-browser-android",
             transport = transport,
             proofSigner = signer,
