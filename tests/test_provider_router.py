@@ -80,3 +80,12 @@ def test_router_rejects_mutable_or_derived_provider_contracts():
     with pytest.raises(ValueError, match="provider_contract_invalid"):
         router.register(Provider("bad-idempotency", frozenset({"chat"}), lambda _payload: None,
                                  supports_idempotency_key=1))
+
+
+def test_router_rejects_malformed_unicode_provider_metadata():
+    router = ProviderRouter()
+    with pytest.raises(ValueError, match="provider_contract_invalid"):
+        router.register(Provider("bad-name-\ud800", frozenset({"chat"}), lambda _payload: None))
+    with pytest.raises(ValueError, match="provider_contract_invalid"):
+        router.register(Provider("valid", frozenset({"chat"}), lambda _payload: None,
+                                 contract_version="bad-\ud800"))
