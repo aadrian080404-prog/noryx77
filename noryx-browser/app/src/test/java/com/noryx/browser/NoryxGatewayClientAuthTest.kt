@@ -149,6 +149,9 @@ class NoryxGatewayClientAuthTest {
     }
 
     private fun executeError(responseBody: String): String {
+        val sessionBytes = """{"client_id":"noryx-browser-android"}""".toByteArray(Charsets.UTF_8)
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(sessionBytes).joinToString("") { "%02x".format(it) }
         val transport = object : NoryxGatewayClient.Transport {
             override fun request(
                 method: String,
@@ -156,6 +159,10 @@ class NoryxGatewayClientAuthTest {
                 body: String,
                 bearerToken: String?,
             ): NoryxGatewayClient.Response = when (path) {
+                "/v1/session/challenge" -> NoryxGatewayClient.Response(
+                    200,
+                    """{"status":"challenge_issued","challenge_id":"challenge-1","statement_b64":"c2lnbmVk","expires_at":${System.currentTimeMillis() / 1000L + 60},"body_sha256":"$digest"}""",
+                )
                 "/v1/session" -> NoryxGatewayClient.Response(
                     200,
                     """{"session_token":"test-session","authenticated":true,"client_id":"noryx-browser-android"}""",
@@ -164,11 +171,17 @@ class NoryxGatewayClientAuthTest {
                 else -> throw AssertionError("unexpected gateway path: $path")
             }
         }
+        val signer = object : PrincipalProofSigner {
+            override val keyId = "android-install-1"
+            override val keyVersion = 1
+            override fun sign(statement: ByteArray): ByteArray = ByteArray(64) { 7 }
+        }
         val client = NoryxGatewayClient(
             baseUrl = "https://gateway.example.invalid",
-            bootstrapToken = "test-bootstrap",
+            bootstrapToken = "",
             clientId = "noryx-browser-android",
             transport = transport,
+            proofSigner = signer,
         )
         return org.junit.Assert.assertThrows(
             NoryxGatewayClient.GatewayException::class.java,
