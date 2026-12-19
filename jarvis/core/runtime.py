@@ -38,6 +38,7 @@ class JarvisRuntime:
         self.core_security = SecurityBoundary(
             self.core_policy,
             self.core_verifier,
+            recovery=self.recovery,
         )
 
         # Canonical JARVIS execution identity and authorization authority.
@@ -79,11 +80,15 @@ class JarvisRuntime:
         self.provider_execution = ProviderExecutionGateway(
             operation_ledger=provider_operation_ledger,
             require_explicit_effect_class=require_explicit_provider_effect_class,
+            recovery_controller=self.recovery,
         )
-        # Retained as a compatibility surface; dispatch below uses the gateway.
+        # Retained only as a registration/compatibility surface. It is not the
+        # operational dispatch path and therefore cannot be invoked directly.
         self.provider_resilience = ResilientProviderExecutor(
             operation_ledger=provider_operation_ledger,
+            recovery_controller=self.recovery,
         )
+        self.provider_resilience._bind_action_gate_dispatch()
         self.registry.register("provider_execute", self._execute_provider_capability)
         self.runtime_engine = RuntimeEngine()
         self.execution_traces: dict[str, ExecutionTrace] = {}
