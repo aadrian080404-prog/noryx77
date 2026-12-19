@@ -102,3 +102,18 @@ A successful static secret scan is not proof that a client-side value is secret 
 ## Decision
 
 Do not reintroduce a Release bootstrap token, do not treat `client_id` as a principal, and do not implement a client-side trust bypass. The next safe code wave is the explicit enrollment contract followed by Android Keystore-backed proof signing and end-to-end gateway tests. Until those prerequisites exist, the browser gateway must report itself as unpaired and unavailable rather than silently authenticating under a weaker identity mode.
+
+
+## 2026-12-20 implementation update — Android challenge client
+
+The Android gateway client now has a proof-bound protocol path instead of a bootstrap-token authentication path:
+
+- The client constructs the exact UTF-8 session body once and Base64-encodes those same bytes into `POST /v1/session/challenge`.
+- It submits the enrolled `key_id` and monotonic `key_version`, validates the challenge response, checks the body SHA-256 against the exact session bytes, checks expiry, and decodes the signed statement using canonical Base64.
+- A `PrincipalProofSigner` interface signs the exact server-provided statement. The resulting 64-byte Ed25519 signature is sent as URL-safe unpadded Base64 in `X-NORYX7-Signature`, alongside `X-NORYX7-Challenge-ID`.
+- The same original session bytes are sent unchanged to `POST /v1/session`; the client accepts a session only when the response explicitly reports `authenticated: true` and the expected client ID.
+- The HTTP transport applies proof headers only to the session request and continues to disable redirects. A failed challenge, digest, signature or session exchange clears the cached session and does not fall back to bootstrap.
+- The Android app no longer reads or passes the bootstrap token into the client. A client without a configured proof signer fails before making a network request.
+- JVM tests now cover exact challenge-body binding, exact statement signing, proof-header construction, and rejection of a mismatched body digest before signing or session issuance.
+
+**Important boundary:** this is the Android proof-protocol client, not a completed Android enrollment or device-pairing implementation. No production `PrincipalProofSigner` backed by Android Keystore is wired into `MainActivity`; the app therefore remains safely unpaired and cannot yet authenticate. The authority-controlled enrollment ceremony, per-install key lifecycle, Android-version/algorithm support testing, pairing-state UI, and end-to-end deployment verification remain required. CI for the exact latest branch head must pass before these new tests are treated as verified.
