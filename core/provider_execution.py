@@ -16,6 +16,11 @@ from core.provider_resilience import ResilientProviderExecutor, ProviderAttempt
 from core.recovery import RecoveryController, RecoveryState
 
 
+# In-process capability marker supplied only by JarvisRuntime's registered
+# ToolExecutor handler after canonical ActionGate admission.
+_JARVIS_PROVIDER_GATEWAY_AUTHORITY = object()
+
+
 @dataclass(frozen=True)
 class ProviderExecutionResult:
     provider: str
@@ -69,6 +74,11 @@ class ProviderExecutionGateway:
             recovery_controller=recovery_controller,
         )
         self._providers: dict[str, Provider] = {}
+        self._require_canonical_dispatch = False
+
+    def _bind_canonical_dispatch(self) -> None:
+        """Require the JARVIS composition's post-ActionGate dispatch marker."""
+        self._require_canonical_dispatch = True
 
     def register(self, provider: Provider) -> None:
         self.router.register(provider)
@@ -87,7 +97,10 @@ class ProviderExecutionGateway:
         authorize_capability: str,
         authorize: Callable[[str, str, str], bool],
         operation_id: str | None = None,
+        _dispatch_authority=None,
     ) -> ProviderExecutionResult:
+        if self._require_canonical_dispatch and _dispatch_authority is not _JARVIS_PROVIDER_GATEWAY_AUTHORITY:
+            raise PermissionError("provider_gateway_requires_canonical_dispatch")
         if type(principal_id) is not str or not principal_id.strip():
             raise PermissionError("provider_principal_required")
         if type(capability) is not str or not capability.strip():
