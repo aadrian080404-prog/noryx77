@@ -61,7 +61,7 @@ class NORYXRuntime:
         require_worker_envelope: bool = False,
         recovery_controller: RecoveryController | None = None,
     ):
-        self.limits = limits or RuntimeLimits()
+        self.limits = limits if limits is not None else RuntimeLimits()
         if type(require_worker_envelope) is not bool:
             raise ValueError("invalid_worker_envelope_policy")
         self.require_worker_envelope = require_worker_envelope
