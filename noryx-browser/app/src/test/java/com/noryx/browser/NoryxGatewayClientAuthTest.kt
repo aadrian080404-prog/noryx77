@@ -228,7 +228,7 @@ class NoryxGatewayClientAuthTest {
 
         assertTrue(result.authenticated)
         assertEquals("noryx-browser-android", result.clientId)
-        assertTrue(statement.contentEquals(signed))
+        assertTrue(signed?.let { statement.contentEquals(it) } == true)
     }
 
     @Test
