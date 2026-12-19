@@ -986,3 +986,21 @@ When ToolExecutor binds a ResilientProviderExecutor:
 - the provider executor remains bound to require the ActionGate dispatch marker.
 
 Tests assert both automatic shared-instance injection and rejection of split recovery authorities. This closes a local composition inconsistency; distributed fencing across nodes and provider-side cancellation/reconciliation remain separate work.
+
+
+
+### 25.14 CapabilityBroker resolution no longer exposes handlers
+
+A source audit of the separate `noryx7_runtime` broker found that `CapabilityBroker.execute` already denied direct execution, but `CapabilityBroker.resolve` still returned the full `Capability` object, including its callable `handler`. A caller could therefore bypass the denied method by invoking `broker.resolve(envelope).handler(envelope)`.
+
+The public resolution contract now returns immutable `CapabilityMetadata(name, action_types)` only. Handler lookup is kept behind the broker's private runtime lookup and is not included in the public resolution result. Tests verify metadata-only resolution, absence of a handler attribute, no handler invocation during lookup, stable concurrent reads, and direct-execution denial before side effects.
+
+This is API-level reference confinement, not isolation from hostile code in the same Python interpreter. The broker and any private handler lookup must remain inside a trusted process boundary; untrusted plugins must not receive broker internals.
+
+### 25.15 ProviderExecutionGateway remains a separate compatibility boundary
+
+The source audit also confirmed that `ProviderExecutionGateway` is a distinct ProviderRouter → ExecutionFabric path. It accepts a caller-supplied authorization callback and owns a separate `ResilientProviderExecutor`; it is not automatically bound to the `ToolExecutor` ActionGate marker or to the operational runtime's recovery instance.
+
+Its explicit-effect-class mode, durable ledger, stable operation IDs, pre-dispatch authorization rechecks and indeterminate-outcome fencing provide useful local controls. However, the default compatibility mode still permits providers with effect class `unknown`, and the gateway's authorization callback is a trusted composition input rather than a cryptographically authenticated principal proof.
+
+Consequently this gateway is not evidence that every provider entrypoint is unified with the canonical HYPERSYNTH → ActionGate → provider path. It must remain isolated from privileged production composition until it is either bound to the same canonical admission/recovery authority or redesigned with a typed authenticated dispatch contract. Existing gateway tests exercise its own ledger semantics; they do not prove that the callback is safe or that the gateway is used by the operational runtime.
