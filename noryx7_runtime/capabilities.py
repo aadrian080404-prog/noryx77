@@ -30,8 +30,15 @@ class Capability:
         return action_type in self.action_types
 
 
+@dataclass(frozen=True)
+class CapabilityMetadata:
+    """Public discovery record; deliberately contains no executable handler."""
+    name: str
+    action_types: frozenset[str]
+
+
 class CapabilityBroker:
-    """Resolve an action to one immutable, explicitly registered capability."""
+    """Resolve actions to public metadata without leaking executable references."""
 
     def __init__(self, capabilities: Mapping[str, Capability] | None = None) -> None:
         self._lock = RLock()
@@ -47,7 +54,7 @@ class CapabilityBroker:
                 raise ValueError("capability already registered")
             self._capabilities[capability.name] = capability
 
-    def resolve(self, envelope: ActionEnvelope) -> Capability:
+    def resolve(self, envelope: ActionEnvelope) -> CapabilityMetadata:
         if not isinstance(envelope, ActionEnvelope):
             raise TypeError("envelope must be an ActionEnvelope")
         if not envelope.execution_id or not envelope.principal_id:
@@ -58,7 +65,16 @@ class CapabilityBroker:
             matches = tuple(c for c in self._capabilities.values() if c.supports(envelope.action_type))
         if len(matches) != 1:
             raise LookupError("capability resolution failed")
-        return matches[0]
+        capability = matches[0]
+        return CapabilityMetadata(capability.name, capability.action_types)
+
+    def _handler_for_dispatch(self, name: str) -> CapabilityHandler | None:
+        """Private runtime lookup; handler references must never be returned by resolve."""
+        if type(name) is not str:
+            return None
+        with self._lock:
+            capability = self._capabilities.get(name)
+            return None if capability is None else capability.handler
 
     def execute(self, envelope: ActionEnvelope) -> object:
         # Capability discovery is deliberately separate from effect authority.
