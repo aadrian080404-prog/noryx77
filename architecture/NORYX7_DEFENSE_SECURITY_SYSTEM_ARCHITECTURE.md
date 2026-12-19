@@ -1022,3 +1022,15 @@ The provider-plane audit found that `ProviderRouter` still exposed `execute()`, 
 `ProviderRouter.execute()` now fails closed with `provider_router_direct_execution_forbidden`. The router remains a discovery/selection component through `resolve()`; it does not possess effect authority. Regression tests assert denial before any primary or secondary provider handler is called, and confirm that exclusion-based provider resolution remains side-effect-free.
 
 This removes one direct invocation route; it does not unify the separate `ProviderExecutionGateway` with `ToolExecutor`/ActionGate. The gateway's caller-supplied authorization callback and compatibility profile remain separately audited integration gaps.
+
+
+
+### 25.18 JARVIS operational composition defaults to explicit provider effect classes
+
+The lower-level `ProviderExecutionGateway` retains an explicit compatibility option for legacy callers, but the operational `JarvisRuntime` previously defaulted to that permissive profile. A provider with `effect_class="unknown"` could therefore be invoked without the explicit effect contract required by the strict gateway mode.
+
+The operational JARVIS composition now defaults `require_explicit_provider_effect_class=True`. Unknown-effect providers are rejected before invocation. Providers must be declared `pure`, `idempotent` or `non_idempotent`; effectful providers additionally require the durable operation ledger and stable operation identity enforced by the gateway. Compatibility mode remains an explicit opt-out at runtime construction, not the default.
+
+Regression coverage now verifies that an unclassified provider is denied by a default-constructed JarvisRuntime without invoking its handler. Test-only deterministic providers used in pure-path scenarios declare that contract explicitly.
+
+This tightens the JARVIS provider composition; it does not yet convert the caller-supplied policy callback into an authenticated principal proof or bind the separate ProviderExecutionGateway to the same ActionGate marker as ToolExecutor.
