@@ -159,7 +159,7 @@ class MemoryStore:
                 raise RuntimeError("memory isolation failure") from exc
 
     def list(self, kind: str | None = None, *, execution_id: str | None = None):
-        if kind is not None and kind not in self.VALID_KINDS:
+        if kind is not None and (type(kind) is not str or kind not in self.VALID_KINDS):
             return ()
         if execution_id is not None and not self._valid_execution_id(execution_id, allow_empty=False):
             return ()
