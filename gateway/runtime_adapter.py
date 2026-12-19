@@ -17,7 +17,7 @@ class RuntimeAdapter:
     """Translate a session-bound browser request; client_id is a label, not a principal."""
 
     def __init__(self, runtime: OperationalNORYXRuntime | None = None):
-        self.runtime = runtime or OperationalNORYXRuntime()
+        self.runtime = runtime if runtime is not None else OperationalNORYXRuntime()
 
     @property
     def protected_profile_enabled(self) -> bool:
