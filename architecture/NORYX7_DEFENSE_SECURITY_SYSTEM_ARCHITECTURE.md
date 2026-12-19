@@ -1012,3 +1012,13 @@ Consequently this gateway is not evidence that every provider entrypoint is unif
 The first metadata-only broker change exposed a dependent call site: `CapabilityAdapter.execute` still read `capability.handler`. CI caught this immediately in four tests (one adapter test and three RuntimeEngine adapter tests). The adapter now resolves public metadata, then obtains the callable through the broker's private `_handler_for_dispatch` method and fails closed if no callable is available.
 
 The fix preserves the intended boundary: public discovery never returns an executable reference, while the trusted runtime adapter retains the dispatch capability it needs. It does not turn the Python private method into a sandbox. The adapter must remain inside the trusted runtime composition, and the `RuntimeEngine` identity-bound profile must be enabled wherever this adapter is used for privileged effects. Compatibility-mode RuntimeEngine execution remains a separate, less restrictive profile.
+
+
+
+### 25.17 ProviderRouter direct invocation removed
+
+The provider-plane audit found that `ProviderRouter` still exposed `execute()`, which resolved a provider and invoked its handler directly. That bypassed the ledger, recovery epoch checks, authorization rechecks and effect-class handling implemented by `ResilientProviderExecutor` and the higher execution gateways.
+
+`ProviderRouter.execute()` now fails closed with `provider_router_direct_execution_forbidden`. The router remains a discovery/selection component through `resolve()`; it does not possess effect authority. Regression tests assert denial before any primary or secondary provider handler is called, and confirm that exclusion-based provider resolution remains side-effect-free.
+
+This removes one direct invocation route; it does not unify the separate `ProviderExecutionGateway` with `ToolExecutor`/ActionGate. The gateway's caller-supplied authorization callback and compatibility profile remain separately audited integration gaps.
