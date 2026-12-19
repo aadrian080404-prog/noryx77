@@ -188,8 +188,12 @@ class ProviderExecutionGateway:
             # Pure calls have no side-effect ledger, but their output must not
             # be admitted if Recovery changed while the provider was running.
             self.recovery_controller.require_normal(expected_epoch=recovery_epoch)
+        # Pure calls do not use the external-effect ledger, but still emit a
+        # bounded execution receipt so the outer trace can prove which provider
+        # actually ran. This is an execution observation, not an effect receipt.
         return ProviderExecutionResult(
             provider=provider.name,
             capability=capability,
             output=output,
+            attempts=(ProviderAttempt(provider.name, 1, True, None),),
         )
