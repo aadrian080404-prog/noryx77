@@ -117,3 +117,17 @@ The Android gateway client now has a proof-bound protocol path instead of a boot
 - JVM tests now cover exact challenge-body binding, exact statement signing, proof-header construction, and rejection of a mismatched body digest before signing or session issuance.
 
 **Important boundary:** this is the Android proof-protocol client, not a completed Android enrollment or device-pairing implementation. No production `PrincipalProofSigner` backed by Android Keystore is wired into `MainActivity`; the app therefore remains safely unpaired and cannot yet authenticate. The authority-controlled enrollment ceremony, per-install key lifecycle, Android-version/algorithm support testing, pairing-state UI, and end-to-end deployment verification remain required. CI for the exact latest branch head must pass before these new tests are treated as verified.
+
+
+## Exact-head CI evidence and verification boundary — 2026-12-19
+
+At PR head `04bfe5c17da3819cf3f591aa240957633a7c40a8`, all six Actions workflows completed successfully:
+
+- NORYX7 tests: **1,792 passed, 34 subtests passed**.
+- NORYX7 Core Verification: **1,792 passed, 34 subtests passed**.
+- NORYX7 Foundation Verification: **1,792 passed** and Android Gradle verification **BUILD SUCCESSFUL**.
+- JARVIS Polyglot: Python **36 passed**; Rust and Go jobs succeeded.
+- Runner Smoke: succeeded.
+- Source Secrecy: succeeded.
+
+This evidence belongs only to `04bfe5c17da3819cf3f591aa240957633a7c40a8`. The Android proof-client commits and documentation updates made afterwards culminate in current PR head `b8b70fe604fa5bdfcc145dbbf61b8aa99d6e4b89`; no workflow runs or commit statuses were returned for that newer exact head at the latest check. Therefore the new Kotlin implementation and its tests are **not yet CI-verified**. The earlier green run is a baseline, not evidence for the newer code.
