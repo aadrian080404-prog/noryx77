@@ -1,4 +1,5 @@
 import hashlib
+import pytest
 
 from core.agents import Agent
 from core.contracts import AgentResult, TaskSpec
@@ -251,25 +252,14 @@ def test_protected_dispatch_rejects_arbitrary_worker_callback():
     selected = fabric.router.get("agent-a")
     direct_calls = []
     selected.run = lambda *args, **kwargs: direct_calls.append(True)
-    worker_calls = []
 
     def untrusted_callback(agent, task, qualification_snapshot):
-        worker_calls.append(True)
-        raise AssertionError("arbitrary callback must never be invoked")
+        raise AssertionError("arbitrary callback must never be accepted")
 
-    protected = OperationalAgentFabric(
-        fabric.router, verifier, qualification_registry=qualifications,
-        protected_dispatch=True,
-    )
-    task = TaskSpec(
-        "task-protected-callback", "research", "analyze evidence", "data",
-        execution_id="exec-protected-callback",
-    )
-    result, check = protected.dispatch(task)
-
-    assert result is None and not check.valid
-    assert check.reason == "canonical_worker_adapter_unavailable"
-    assert worker_calls == []
+    with pytest.raises(TypeError):
+        OperationalAgentFabric(
+            fabric.router, verifier, qualification_registry=qualifications,
+            protected_dispatch=True, worker_dispatch=untrusted_callback,
+        )
     assert direct_calls == []
-
 
