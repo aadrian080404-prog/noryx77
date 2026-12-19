@@ -54,7 +54,8 @@ class AgentCore:
         self._protected_dispatch = False
     def _bind_protected_dispatch(self) -> None:
         """Permanently disable generic act() execution after protected-fabric admission."""
-        self._protected_dispatch = True
+        with self._lock:
+            self._protected_dispatch = True
     @property
     def phase(self)->AgentPhase:
         with self._lock:return self._phase
@@ -69,9 +70,9 @@ class AgentCore:
             if self._phase is not AgentPhase.FAILED: raise ValueError("agent_not_failed")
             self._phase=AgentPhase.IDLE; self._last_failure=None
     def run(self,request:AgentInput)->AgentResponse:
-        if self._protected_dispatch:
-            raise PermissionError("agent_core_requires_canonical_worker_dispatch")
         with self._lock:
+            if self._protected_dispatch:
+                raise PermissionError("agent_core_requires_canonical_worker_dispatch")
             if self._phase is AgentPhase.FAILED: raise RuntimeError("agent_failed_requires_reset")
             if self._phase is not AgentPhase.IDLE: raise RuntimeError("agent_busy")
             try:
