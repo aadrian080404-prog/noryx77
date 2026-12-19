@@ -26,7 +26,7 @@ class NoryxGateway:
         bootstrap_token = bootstrap_token if bootstrap_token is not None else os.environ.get("NORYX_GATEWAY_BOOTSTRAP_TOKEN", "")
         signing_secret = signing_secret if signing_secret is not None else os.environ.get("NORYX_GATEWAY_SIGNING_SECRET", "")
         self.auth = SessionAuthority(bootstrap_token=bootstrap_token, signing_secret=signing_secret)
-        self.runtime = runtime_adapter or RuntimeAdapter()
+        self.runtime = runtime_adapter if runtime_adapter is not None else RuntimeAdapter()
         if principal_proof_authority is not None:
             from .principal_proof import PrincipalProofAuthority
             if (
