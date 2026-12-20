@@ -8,6 +8,8 @@ import json
 import threading
 from typing import Callable, Protocol, TypeVar
 
+from .offline_receipt import OfflineSyncAcknowledgement, OfflineSyncAcknowledgementTrustStore
+
 MAX_ID_BYTES = 256
 MAX_PAYLOAD_BYTES = 64 * 1024
 MAX_QUEUE_ITEMS = 100_000
@@ -252,6 +254,9 @@ class OfflineRuntime:
         # The authoritative commit reader is fixed at composition time. Callers
         # cannot substitute a fabricated commit list during crash reconciliation.
         self._state_store = state_store
+        if sync_acknowledgement_trust_store is not None and type(sync_acknowledgement_trust_store) is not OfflineSyncAcknowledgementTrustStore:
+            raise TypeError("offline_sync_acknowledgement_trust_store_required")
+        self._sync_acknowledgement_trust_store = sync_acknowledgement_trust_store
         if queue_path is None:
             self._queue = OfflineSyncQueue(cipher)
         else:
@@ -423,19 +428,43 @@ class OfflineRuntime:
             self._state = OfflineState.SYNCING
             return self._queue.snapshot()
 
-    def acknowledge_synced(self, execution_id: str, *, remote_state_version: str | None = None,
-                           conflict: bool = False) -> None:
+    def acknowledge_synced(
+        self,
+        execution_id: str,
+        *,
+        acknowledgement: OfflineSyncAcknowledgement | None = None,
+        remote_state_version: str | None = None,
+        conflict: bool = False,
+    ) -> None:
         with self._lock:
             if conflict:
                 self._state = OfflineState.CONFLICT
                 raise OfflineConflictError("offline_sync_conflict")
             _bounded(execution_id, "execution_id")
-            matching = next((item for item in self._queue.snapshot() if item.execution.execution_id == execution_id), None)
+            matching = next(
+                (item for item in self._queue.snapshot()
+                 if item.execution.execution_id == execution_id),
+                None,
+            )
             if matching is None:
                 raise KeyError(execution_id)
-            if remote_state_version is not None and remote_state_version != matching.execution.base_state_version:
+            if (
+                type(remote_state_version) is not str
+                or remote_state_version != matching.execution.base_state_version
+            ):
                 self._state = OfflineState.CONFLICT
                 raise OfflineConflictError("offline_state_version_conflict")
+            trust_store = self._sync_acknowledgement_trust_store
+            if trust_store is None or type(acknowledgement) is not OfflineSyncAcknowledgement:
+                raise OfflineDeniedError("signed_offline_sync_acknowledgement_required")
+            if trust_store.verify(
+                acknowledgement,
+                execution_id=matching.execution.execution_id,
+                envelope_digest=matching.record_digest,
+                sequence=matching.sequence,
+                remote_state_version=remote_state_version,
+            ) is not True:
+                raise OfflineDeniedError("offline_sync_acknowledgement_invalid")
             self._queue.acknowledge(
                 execution_id, _authority=_OFFLINE_ACKNOWLEDGEMENT_AUTHORITY
             )
