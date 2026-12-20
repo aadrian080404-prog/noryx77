@@ -1068,7 +1068,7 @@ class NORYXRuntime:
 
         identity = getattr(agent, "identity", None)
 
-        if not registry.is_trusted(identity):
+        if registry.is_trusted(identity) is not True:
             raise PermissionError("agent_identity_untrusted")
 
         fingerprint = hashlib.sha256(
