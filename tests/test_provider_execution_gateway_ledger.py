@@ -445,9 +445,9 @@ def test_gateway_retries_prepared_operation_after_authorization_is_restored(tmp_
 def test_tool_executor_pins_provider_effect_and_version_across_failover(
     tmp_path, secondary_effect_class, secondary_contract_version,
 ):
-    from core.actions import ActionGate
+    from core.actions import ActionGate, AuthorizationAuthority
     from core.contracts import ActionSpec
-    from core.identity import AgentIdentityAuthority
+    from core.identity import AgentIdentityAuthority, IdentityRegistry
     from core.limits import RuntimeLimits
     from core.policy import PolicyEngine
     from core.provider_resilience import ProviderExecutionFailure, ResilientProviderExecutor
@@ -480,8 +480,17 @@ def test_tool_executor_pins_provider_effect_and_version_across_failover(
     )
     verifier = VerificationEngine()
     policy = PolicyEngine()
+    registry = IdentityRegistry()
+    principal, _ = AgentIdentityAuthority.generate("principal-1")
+    registry.register(principal)
+    authorization = AuthorizationAuthority(
+        b"p" * 32, identity_registry=registry,
+    )
     tool = ToolExecutor(
-        ActionGate(policy, SecurityBoundary(policy, verifier), RuntimeLimits()),
+        ActionGate(
+            policy, SecurityBoundary(policy, verifier), RuntimeLimits(),
+            authorization=authorization,
+        ),
         verifier,
         provider_executor=provider_executor,
         require_explicit_effect_class=True,
@@ -490,13 +499,14 @@ def test_tool_executor_pins_provider_effect_and_version_across_failover(
         "payments", lambda *_: {"legacy_handler_must_not_run": True},
         effect_class="non_idempotent",
     )
-    principal, _ = AgentIdentityAuthority.generate("principal-1")
     action = ActionSpec(
-        "action-1", "payments", target="merchant:1", execution_id="execution-1",
+        "action-1", "payments", target="merchant:1",
+        requires_authorization=True, execution_id="execution-1",
     )
+    grant = authorization.issue(action, "execution-1", principal=principal)
 
     output, verification = tool.execute(
-        action, execution_id="execution-1", principal=principal,
+        action, execution_id="execution-1", principal=principal, grant=grant,
     )
 
     operation_id = provider_operation_id("execution-1", "action-1")
@@ -511,9 +521,9 @@ def test_tool_executor_pins_provider_effect_and_version_across_failover(
 
 
 def test_jarvis_tool_ledger_identity_is_stable_across_bridge_nonces(tmp_path):
-    from core.actions import ActionGate
+    from core.actions import ActionGate, AuthorizationAuthority
     from core.contracts import ActionSpec
-    from core.identity import AgentIdentityAuthority
+    from core.identity import AgentIdentityAuthority, IdentityRegistry
     from core.limits import RuntimeLimits
     from core.policy import PolicyEngine
     from core.provider_resilience import ResilientProviderExecutor
@@ -535,8 +545,17 @@ def test_jarvis_tool_ledger_identity_is_stable_across_bridge_nonces(tmp_path):
     )
     verifier = VerificationEngine()
     policy = PolicyEngine()
+    registry = IdentityRegistry()
+    principal, _ = AgentIdentityAuthority.generate("jarvis-principal")
+    registry.register(principal)
+    authorization = AuthorizationAuthority(
+        b"j" * 32, identity_registry=registry,
+    )
     tool = ToolExecutor(
-        ActionGate(policy, SecurityBoundary(policy, verifier), RuntimeLimits()),
+        ActionGate(
+            policy, SecurityBoundary(policy, verifier), RuntimeLimits(),
+            authorization=authorization,
+        ),
         verifier,
         provider_executor=provider_executor,
         require_explicit_effect_class=True,
@@ -545,7 +564,6 @@ def test_jarvis_tool_ledger_identity_is_stable_across_bridge_nonces(tmp_path):
         "payments", lambda *_: {"legacy_handler_must_not_run": True},
         effect_class="non_idempotent",
     )
-    principal, _ = AgentIdentityAuthority.generate("jarvis-principal")
     operation_id = jarvis_provider_operation_id("execution-1", "step-1")
     parameters = {
         "__jarvis_capability": "payments",
@@ -554,21 +572,29 @@ def test_jarvis_tool_ledger_identity_is_stable_across_bridge_nonces(tmp_path):
         "amount": 125,
     }
 
+    first_action = ActionSpec(
+        "execution-1:step-1:nonce-a", "jarvis_capability",
+        target="merchant:42", parameters=parameters,
+        requires_authorization=True, execution_id="execution-1",
+    )
+    first_grant = authorization.issue(
+        first_action, "execution-1", principal=principal,
+    )
     first, first_check = tool.execute(
-        ActionSpec(
-            "execution-1:step-1:nonce-a", "jarvis_capability",
-            target="merchant:42", parameters=parameters,
-            execution_id="execution-1",
-        ),
-        execution_id="execution-1", principal=principal,
+        first_action, execution_id="execution-1",
+        principal=principal, grant=first_grant,
+    )
+    second_action = ActionSpec(
+        "execution-1:step-1:nonce-b", "jarvis_capability",
+        target="merchant:42", parameters=parameters,
+        requires_authorization=True, execution_id="execution-1",
+    )
+    second_grant = authorization.issue(
+        second_action, "execution-1", principal=principal,
     )
     second, second_check = tool.execute(
-        ActionSpec(
-            "execution-1:step-1:nonce-b", "jarvis_capability",
-            target="merchant:42", parameters=parameters,
-            execution_id="execution-1",
-        ),
-        execution_id="execution-1", principal=principal,
+        second_action, execution_id="execution-1",
+        principal=principal, grant=second_grant,
     )
 
     record = ledger.get(operation_id)
