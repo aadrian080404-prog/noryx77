@@ -168,3 +168,43 @@ def test_journal_commit_holds_key_lifecycle_fence_until_publication(tmp_path, mo
     journal.close()
     writer_lifecycle.close()
     revoker_lifecycle.close()
+
+
+
+def test_state_journal_rejects_cipher_envelope_with_unbound_aad(tmp_path):
+    import pytest
+    from core.crypto import AuthenticatedCipher, EncryptedEnvelope, InMemoryKeyProvider
+
+    class MisboundCipher(AuthenticatedCipher):
+        def encrypt(self, plaintext, *, key_id, aad=b""):
+            return EncryptedEnvelope(
+                key_id=key_id,
+                nonce=b"n" * 12,
+                ciphertext=b"c" * 16,
+                aad=b"attacker-controlled-aad",
+            )
+
+    journal = StateJournal(
+        str(tmp_path / "misbound-cipher.db"),
+        cipher=MisboundCipher(InMemoryKeyProvider({"journal-key": b"k" * 32})),
+        key_id="journal-key",
+        require_encryption=True,
+    )
+    store = StateStore(journal=journal)
+    digest = hashlib.sha256(b"misbound").hexdigest()
+    state = NORYXState(input_digest=digest, goal="reject unbound envelope", confidence=1.0)
+
+    with pytest.raises(RuntimeError, match="state_journal_encryption_envelope_invalid"):
+        store.commit(
+            state,
+            execution_id="exec-misbound",
+            task_id="task-misbound",
+            verification_valid=True,
+            verification_stage="runtime_result",
+            principal_id="principal",
+            principal_key_fingerprint="d" * 64,
+        )
+
+    assert len(store) == 0
+    assert journal.recover() == {}
+    journal.close()
