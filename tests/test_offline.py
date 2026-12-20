@@ -96,7 +96,7 @@ def make_sync_acknowledgement(envelope, private_key, *, remote_state_version="st
         remote_state_version=remote_state_version,
         issued_at=issued_at,
         expires_at=expires_at,
-        signature=b"\\x00" * 64,
+        signature=b"\x00" * 64,
     )
     return replace(unsigned, signature=private_key.sign(unsigned.statement()))
 
