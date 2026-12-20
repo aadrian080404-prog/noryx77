@@ -211,7 +211,14 @@ class AuthorizationAuthority:
             return True
 
     def consume_and_execute(self, action: ActionSpec, execution_id: str, grant: AuthorizationGrant, principal: AgentIdentity, executor) -> tuple[bool, object | None]:
-        """Linearize grant consumption and dispatch against identity revocation."""
+        """Atomically admit a grant against persistent revocation, then dispatch.
+
+        The identity registry transaction covers only trust revalidation and
+        grant admission. Arbitrary executor code runs after that transaction
+        closes, so a slow provider/agent cannot hold SQLite's write lock.
+        Revocation ordered after admission does not retroactively cancel an
+        already admitted in-flight operation.
+        """
         if not callable(executor) or self._identity_registry is None:
             return False, None
         if not self._verify_unconsumed(action, execution_id, grant, principal):
@@ -219,13 +226,28 @@ class AuthorizationAuthority:
         with self._lock:
             if grant.nonce in self._used:
                 return False, None
-            with self._identity_registry._lock:
-                if not self._identity_registry.is_trusted(principal):
-                    return False, None
-                self._used.add(grant.nonce)
-                # The capability is consumed before dispatch; executor failure is an execution
-                # failure, never an authorization success and never a reason to restore the grant.
-                return True, executor()
+
+            def admit_current_identity(trusted_identity: AgentIdentity) -> None:
+                if type(trusted_identity) is not AgentIdentity or trusted_identity != principal:
+                    raise PermissionError("agent_identity_not_trusted")
+
+            try:
+                # IdentityRegistry.with_trusted_identity uses BEGIN IMMEDIATE
+                # in SQLite mode, ordering this admission against revocation
+                # from other registry instances/processes.
+                self._identity_registry.with_trusted_identity(
+                    principal.agent_id, admit_current_identity,
+                )
+            except PermissionError:
+                return False, None
+
+            # The authority lock serializes nonce use. Mark only after the
+            # persistent trust transaction committed successfully.
+            self._used.add(grant.nonce)
+
+        # Never execute provider/agent code while holding registry/SQLite locks.
+        # A dispatch admitted before a later revocation is an in-flight action.
+        return True, executor()
 
 
 class ActionGate:
