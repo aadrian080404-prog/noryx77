@@ -280,3 +280,18 @@ def test_resource_router_rejects_truthy_non_boolean_identity_trust():
     with pytest.raises(ValueError, match="untrusted"):
         router.register(agent)
     assert router.identity_is_trusted("truthy-agent") is False
+
+
+
+def test_resource_router_rechecks_exact_boolean_trust_at_route_time():
+    registry = IdentityRegistry()
+    identity, _ = AgentIdentityAuthority.generate("route-time-agent")
+    registry.register(identity)
+    router = ResourceRouter(registry)
+    router.register(QualifiedAgent("route-time-agent", identity, VerificationEngine()))
+
+    registry.is_trusted = lambda candidate: 1
+
+    with pytest.raises(LookupError, match="untrusted"):
+        router.route("route-time-agent")
+    assert router.identity_is_trusted("route-time-agent") is False
