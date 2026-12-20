@@ -48,7 +48,7 @@ class OperationalAgentFabric:
         for agent_id in self.available():
             try:
                 agent = self.router.get(agent_id)
-                if self.router.identity_is_trusted(agent_id) and agent is not None:
+                if self.router.identity_is_trusted(agent_id) is True and agent is not None:
                     result.append(agent_id)
             except Exception:
                 continue
