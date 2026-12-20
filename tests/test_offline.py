@@ -360,3 +360,19 @@ def test_offline_queue_rejects_revoked_sync_acknowledgement_key():
         )
 
     assert runtime.queue.snapshot() == (envelope,)
+
+
+
+def test_reconnect_rejects_truthy_non_boolean_connector_verification():
+    runtime = make_runtime(reconnect_evidence_verifier=lambda challenge, evidence: 1)
+    runtime.install_snapshot(make_snapshot())
+    challenge = runtime.begin_reconnect()
+    from core.offline import OfflineReconnectEvidence
+    evidence = OfflineReconnectEvidence(
+        nonce=challenge.nonce, principal_id=challenge.principal_id,
+        snapshot_id=challenge.snapshot_id, peer_identity="peer",
+        channel_binding_digest="c" * 64, issued_at=challenge.issued_at,
+        expires_at=challenge.expires_at, proof=b"test-connector-proof",
+    )
+    with pytest.raises(OfflineDeniedError, match="not_authenticated"):
+        runtime.reconnect(challenge=challenge, evidence=evidence)
