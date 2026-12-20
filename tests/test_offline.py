@@ -299,7 +299,7 @@ def test_offline_queue_cannot_be_acknowledged_without_pinned_signed_receipt():
 def test_offline_queue_accepts_acknowledgement_bound_to_exact_envelope():
     private_key = Ed25519PrivateKey.generate()
     trust_store = make_sync_acknowledgement_trust_store(private_key)
-    runtime = make_runtime(sync_acknowledgement_trust_store=trust_store)
+    runtime = make_runtime(sync_acknowledgement_trust_store=trust_store, reconnect_evidence_verifier=lambda challenge, evidence: True)
     runtime.install_snapshot(make_snapshot())
     envelope = runtime.execute(
         execution=make_execution(), payload=b"approved", result=True,
