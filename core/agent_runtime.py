@@ -61,25 +61,45 @@ class AgentRuntime:
             statuses = []
             try:
                 agent_ids = self.router.available()
+                if (type(agent_ids) is not tuple
+                        or any(type(agent_id) is not str or not agent_id.strip()
+                               for agent_id in agent_ids)
+                        or len(set(agent_ids)) != len(agent_ids)):
+                    raise ValueError("invalid_agent_inventory")
             except Exception:
                 self._mark_all_untrusted()
                 raise RuntimeError("agent_router_unavailable") from None
             for agent_id in agent_ids:
+                role, creator, purpose, capabilities = "system", "NORYX7", "runtime execution", ()
                 try:
                     agent = self.router.get(agent_id)
                     identity = getattr(agent, "identity", None)
-                    trusted = identity is not None and self.identity_registry.is_trusted(identity) is True
+                    raw_role = getattr(agent, "role", role)
+                    raw_creator = getattr(agent, "creator", creator)
+                    raw_purpose = getattr(agent, "purpose", purpose)
+                    raw_capabilities = getattr(agent, "capabilities", ())
+                    metadata_valid = (
+                        type(raw_role) is str and bool(raw_role.strip())
+                        and type(raw_creator) is str and bool(raw_creator.strip())
+                        and type(raw_purpose) is str and bool(raw_purpose.strip())
+                        and type(raw_capabilities) is tuple
+                        and all(type(capability) is str and bool(capability.strip())
+                                for capability in raw_capabilities)
+                    )
+                    if metadata_valid:
+                        role, creator, purpose, capabilities = (
+                            raw_role, raw_creator, raw_purpose, raw_capabilities
+                        )
+                    trusted = (
+                        metadata_valid and identity is not None
+                        and self.identity_registry.is_trusted(identity) is True
+                    )
                 except Exception:
                     trusted = False
                 state = "ONLINE" if trusted else "UNTRUSTED"
                 statuses.append(AgentRuntimeStatus(
-                    agent_id=agent_id,
-                    role=str(getattr(agent, "role", "system")),
-                    state=state,
-                    creator=str(getattr(agent, "creator", "NORYX7")),
-                    purpose=str(getattr(agent, "purpose", "runtime execution")),
-                    capabilities=tuple(getattr(agent, "capabilities", ())),
-                    last_heartbeat=now,
+                    agent_id=agent_id, role=role, state=state, creator=creator,
+                    purpose=purpose, capabilities=capabilities, last_heartbeat=now,
                 ))
             self._states = {item.agent_id: item for item in statuses}
             self._online = bool(statuses) and all(item.state == "ONLINE" for item in statuses)
