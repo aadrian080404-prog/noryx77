@@ -4,6 +4,7 @@ import pytest
 
 from core.offline import OfflineConflictError, OfflineDeniedError, OfflineExecution
 from core.durable_offline_queue import DurableOfflineSyncQueue
+from core.offline import _OFFLINE_RECONCILIATION_AUTHORITY
 
 
 class Cipher:
@@ -60,7 +61,7 @@ def test_committed_record_survives_restart_and_acknowledgement(tmp_path):
     final = DurableOfflineSyncQueue(str(path), Cipher())
     assert len(final) == 1
     assert final.snapshot() == ()
-    final.reconcile(committed={"exec-2"}, not_committed=set())
+    final.reconcile(committed={"exec-2"}, not_committed=set(), _authority=_OFFLINE_RECONCILIATION_AUTHORITY)
     assert [item.execution.execution_id for item in final.snapshot()] == ["exec-2"]
     final.close()
 
@@ -69,7 +70,7 @@ def test_reconciliation_discards_only_explicitly_uncommitted_preparations(tmp_pa
     queue = DurableOfflineSyncQueue(str(tmp_path / "offline.db"), Cipher())
     queue.enqueue(execution("exec-1"), b"approved")
     queue.enqueue(execution("exec-2"), b"approved")
-    result = queue.reconcile(committed={"exec-1"}, not_committed={"exec-2"})
+    result = queue.reconcile(committed={"exec-1"}, not_committed={"exec-2"}, _authority=_OFFLINE_RECONCILIATION_AUTHORITY)
     assert result == {"promoted": 1, "discarded": 1}
     assert [item.execution.execution_id for item in queue.snapshot()] == ["exec-1"]
     queue.close()
@@ -99,3 +100,13 @@ def test_durable_queue_requires_real_path_and_bounded_capacity(tmp_path):
         DurableOfflineSyncQueue(":memory:", Cipher())
     with pytest.raises(ValueError, match="max_items"):
         DurableOfflineSyncQueue(str(tmp_path / "offline.db"), Cipher(), max_items=0)
+
+
+def test_queue_reconciliation_rejects_caller_supplied_authority_sets(tmp_path):
+    queue = DurableOfflineSyncQueue(str(tmp_path / "offline.db"), Cipher())
+    queue.enqueue(execution("exec-1"), b"approved")
+    with pytest.raises(PermissionError, match="authoritative_runtime"):
+        queue.reconcile(committed={"exec-1"}, not_committed=set())
+    assert queue.snapshot() == ()
+    assert queue.prepared_execution_ids() == ("exec-1",)
+    queue.close()
