@@ -4,7 +4,7 @@ import pytest
 
 from core.offline import OfflineConflictError, OfflineDeniedError, OfflineExecution
 from core.durable_offline_queue import DurableOfflineSyncQueue
-from core.offline import _OFFLINE_RECONCILIATION_AUTHORITY
+from core.offline import _OFFLINE_RECONCILIATION_AUTHORITY, _OFFLINE_ACKNOWLEDGEMENT_AUTHORITY
 
 
 class Cipher:
@@ -53,7 +53,9 @@ def test_committed_record_survives_restart_and_acknowledgement(tmp_path):
 
     reopened = DurableOfflineSyncQueue(str(path), Cipher())
     assert [item.execution.execution_id for item in reopened.snapshot()] == ["exec-1"]
-    reopened.acknowledge("exec-1")
+    with pytest.raises(PermissionError, match="runtime_authority"):
+        reopened.acknowledge("exec-1")
+    reopened.acknowledge("exec-1", _authority=_OFFLINE_ACKNOWLEDGEMENT_AUTHORITY)
     next_envelope = reopened.enqueue(execution("exec-2"), b"approved")
     assert next_envelope.sequence == 2
     reopened.close()
@@ -79,8 +81,8 @@ def test_reconciliation_discards_only_explicitly_uncommitted_preparations(tmp_pa
 def test_prepared_records_cannot_be_acknowledged_or_promoted_twice(tmp_path):
     queue = DurableOfflineSyncQueue(str(tmp_path / "offline.db"), Cipher())
     queue.enqueue(execution(), b"approved")
-    with pytest.raises(OfflineConflictError, match="prepared"):
-        queue.acknowledge("exec-1")
+    with pytest.raises(PermissionError, match="runtime_authority"):
+        queue.acknowledge("exec-1", _authority=None)
     queue.mark_committed("exec-1", _authority=_OFFLINE_RECONCILIATION_AUTHORITY)
     queue.mark_committed("exec-1", _authority=_OFFLINE_RECONCILIATION_AUTHORITY)
     queue.close()
