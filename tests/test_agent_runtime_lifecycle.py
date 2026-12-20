@@ -111,3 +111,29 @@ def test_agent_runtime_heartbeat_marks_all_agents_untrusted_on_invalid_clock():
 
     assert runtime.status()[0].state == "UNTRUSTED"
     assert runtime.online is False
+
+
+
+def test_agent_runtime_heartbeat_marks_agent_untrusted_when_router_lookup_raises():
+    router = Router()
+    runtime = AgentRuntime(router, IdentityRegistry(), clock=lambda: 10)
+    assert runtime.start()[0].state == "ONLINE"
+    router.get = lambda agent_id: (_ for _ in ()).throw(RuntimeError("router unavailable"))
+
+    statuses = runtime.heartbeat()
+
+    assert statuses[0].state == "UNTRUSTED"
+    assert runtime.online is False
+
+
+def test_agent_runtime_start_fails_closed_when_router_inventory_raises():
+    router = Router()
+    runtime = AgentRuntime(router, IdentityRegistry(), clock=lambda: 10)
+    assert runtime.start()[0].state == "ONLINE"
+    router.available = lambda: (_ for _ in ()).throw(RuntimeError("router unavailable"))
+
+    with pytest.raises(RuntimeError, match="agent_router_unavailable"):
+        runtime.start()
+
+    assert runtime.online is False
+    assert runtime.status()[0].state == "UNTRUSTED"
