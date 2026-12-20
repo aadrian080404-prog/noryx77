@@ -966,3 +966,46 @@ This finding concerns the generic direct ToolExecutor + ResilientProviderExecuto
 - The canonical dispatch marker is an in-process capability guard, not process isolation against malicious code already executing inside the Python runtime.
 - Offline reconnect still has no concrete live transport-exporter/channel-binding adapter and remains fail-closed in protected deployments. Android signer/enrollment, external key custody, independent semantic verification, FINCH holdout governance, distributed Recovery fencing and federation consensus/reconfiguration remain open.
 - main and the frozen architecture baseline were not modified.
+
+
+
+## 33. Cross-workstream verification refresh and dispatch/reconnect audit — 2026-12-20
+
+### Exact CI result for code head `28a69b79c63b4020f9cbfdfee97eac308c851861`
+
+The previously pending Foundation Verification has now completed successfully. All six workflows associated with this exact code head completed with conclusion **success**:
+
+- NORYX7 Tests: **1,831 passed, 34 subtests passed**.
+- NORYX7 Core Verification: **1,831 passed, 34 subtests passed**.
+- Foundation Verification: passed, including **Verify NORYX Browser** Android Gradle step.
+- JARVIS Polyglot Verification: Python **41 passed**; Rust and Go passed.
+- Source Secrecy: passed.
+- Runner Smoke: passed.
+
+This closes the pending Foundation status recorded in section 32. The six-workflow result applies to code head `28a69b79c63b4020f9cbfdfee97eac308c851861`. The current branch/PR head may contain later documentation-only commits; no new code verification is inferred from those commits. PR #213 remains open and draft. No merge is performed.
+
+### W01 / W04 — dispatch-time identity boundary audit
+
+- `OperationalAgentFabric.select` delegates selection to `AgentSupervisor.select`; the supervisor verifies the task, resolves the agent through the router, binds the returned agent ID, and checks the current identity against the router's trust registry when configured.
+- Result admission performs a second router lookup and identity trust check, in addition to task/execution/agent binding and output verification. Skill qualification, when configured, is checked before selection and its exact record is re-read at result admission.
+- The protected convenience `OperationalAgentFabric.dispatch` deliberately refuses to execute without the typed canonical worker adapter.
+- Remaining question: selection-time and result-admission checks alone do not prove that the identity is revalidated atomically at the actual worker side-effect boundary. Continue tracing the canonical worker adapter and ActionGate/Recovery path; do not treat heartbeat status or a previously selected agent object as dispatch authority.
+
+### W03 / W08 — offline reconnect evidence audit
+
+- The former caller-supplied `authenticated` / `channel_verified` booleans are not accepted by the current reconnect API.
+- Reconnection now requires a one-use, 60-second challenge bound to the installed snapshot's principal and snapshot ID, plus exact `OfflineReconnectEvidence` fields: nonce, peer identity, channel-binding digest, issue/expiry times and proof bytes. The verifier must return exact `True`; malformed, expired, replayed or unverifiable evidence fails closed.
+- The verifier is injected at trusted composition time. No concrete production transport exporter / TLS channel-binding adapter was found in this source audit. Until a connector derives peer identity and channel binding from the actual live authenticated channel and verifies the proof, reconnect remains unavailable in a protected deployment. A caller-constructed evidence object is not itself proof of a live channel.
+- Signed sync acknowledgements remain a separate remote-acceptance assertion; they do not prove remote durability, replication or semantic correctness.
+
+### Remaining parallel gates
+
+- W05/W12: provider-specific signed receipts, durable settlement/reconciliation and complete ledger coverage across every effectful entrypoint.
+- W06/W07: independent semantic verifier, trusted holdout provenance, calibration/drift governance.
+- W08: authenticated resolver provenance, concrete production transport conformance, OS-level egress enforcement and physical radio control.
+- W09: external KMS/HSM custody, key backup/recovery and revocation distribution.
+- W10/W11: independent signed reviewer authority, federation membership reconfiguration and distributed consensus.
+- Android: successful Gradle verification does not imply the app is paired. A production Ed25519 signer, supported Keystore/API matrix and authority-controlled enrollment/lifecycle are still required.
+- Secure Boot: software chain verification remains dependent on an externally trusted measurement adapter; no TPM/UEFI/hardware-attestation claim is made.
+
+`main` and the frozen architecture baseline remain unchanged. No production-readiness or invulnerability claim is made.
