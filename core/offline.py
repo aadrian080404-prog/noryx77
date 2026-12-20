@@ -17,6 +17,7 @@ MAX_SNAPSHOT_AGE = 86_400
 # Internal capability: only OfflineRuntime may reconcile queue state after
 # deriving the decision from the authoritative StateJournal.
 _OFFLINE_RECONCILIATION_AUTHORITY = object()
+_OFFLINE_ACKNOWLEDGEMENT_AUTHORITY = object()
 
 class OfflineState(str, Enum):
     ONLINE = "online"
@@ -211,7 +212,9 @@ class OfflineSyncQueue:
                 raise OfflineDeniedError("offline_payload_integrity_failed")
             return plaintext
 
-    def acknowledge(self, execution_id: str) -> None:
+    def acknowledge(self, execution_id: str, *, _authority=None) -> None:
+        if _authority is not _OFFLINE_ACKNOWLEDGEMENT_AUTHORITY:
+            raise PermissionError("offline_acknowledgement_requires_runtime_authority")
         with self._lock:
             execution_id = _bounded(execution_id, "execution_id")
             if self._statuses.get(execution_id) == "committed":
@@ -433,5 +436,7 @@ class OfflineRuntime:
             if remote_state_version is not None and remote_state_version != matching.execution.base_state_version:
                 self._state = OfflineState.CONFLICT
                 raise OfflineConflictError("offline_state_version_conflict")
-            self._queue.acknowledge(execution_id)
+            self._queue.acknowledge(
+                execution_id, _authority=_OFFLINE_ACKNOWLEDGEMENT_AUTHORITY
+            )
             self._state = OfflineState.SYNC_PENDING if len(self._queue) else OfflineState.ONLINE
