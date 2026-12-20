@@ -788,3 +788,17 @@ Changes on the integration branch:
 Added regression tests for invalid clocks at start/heartbeat, router inventory outage, and per-agent router lookup outage. These checks cover lifecycle reporting and its use gate; they are not a substitute for revalidation in each actual dispatch implementation.
 
 The exact current branch HEAD after these changes is `b6ecd7e974ba0f14afc5d205ca767a2b9f0ce999`. Its complete six-workflow PR verification has been started and is still running/pending; do not carry the earlier `f6eecf7` or `8db2a29` green status forward to this new HEAD.
+
+
+
+### W01 / W04 — AgentRuntime metadata and inventory hardening — 2026-12-20
+
+A follow-up lifecycle review found that `start()` still read agent metadata (`role`, `creator`, `purpose`, `capabilities`) outside the guarded identity lookup. A hostile or broken metadata property could raise after an agent had previously been ONLINE, leaving the previous online state cached. Router inventory shape was also trusted without validation.
+
+Changes:
+- Router inventory must be an exact tuple of unique, non-empty exact string agent IDs; malformed inventory fails closed and marks all cached agents UNTRUSTED.
+- Agent metadata reads are now inside the guarded block. A throwing property, malformed metadata type, or invalid capability tuple prevents ONLINE admission.
+- Metadata values are copied only after exact-type and non-empty validation; no attacker-controlled `str()` coercion is performed.
+- Added regression tests for a throwing `role` property after a prior ONLINE state and for a list-shaped malformed router inventory.
+
+This is lifecycle registry hardening. It still does not replace dispatch-time principal/agent proof checks or isolate the agent process from the runtime.
