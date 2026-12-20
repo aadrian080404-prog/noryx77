@@ -1,3 +1,5 @@
+import socket
+
 import pytest
 
 from core.device import CapabilityGrant, DeviceCapabilityGate, DeviceIdentity, DeviceRuntimeBoundary, DeviceTrust
@@ -19,14 +21,27 @@ class FakePlatform:
         return True
 
     def execute_network(self, action, request, authorize_peer):
-        # Model the trusted transport order: resolve, connect, authorize the
-        # actual socket peer, and only then record application transmission.
-        resolved = ("203.0.113.10",)
-        peer = "203.0.113.10"
-        if authorize_peer(peer, resolved) is not True:
-            return False
-        self.executed.append(action)
-        return True
+        # Model the trusted transport order using an actual connected socket.
+        listener, client, accepted = _connected_loopback_pair()
+        try:
+            if authorize_peer(client, ("127.0.0.1",)) is not True:
+                return False
+            self.executed.append(action)
+            return True
+        finally:
+            client.close()
+            accepted.close()
+            listener.close()
+
+
+def _connected_loopback_pair():
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+    client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    client.connect(listener.getsockname())
+    accepted, _ = listener.accept()
+    return listener, client, accepted
 
 
 def make_adapter(*, agent_id="agent-1", egress_policy=None, clock=lambda: 10):
@@ -182,7 +197,13 @@ def test_network_action_denies_platform_without_connected_socket_seam():
 def test_connected_socket_peer_must_match_dns_snapshot_before_send():
     class MismatchedPeer(FakePlatform):
         def execute_network(self, action, request, authorize_peer):
-            accepted = authorize_peer("203.0.113.11", ("203.0.113.10",))
+            listener, client, server = _connected_loopback_pair()
+            try:
+                accepted = authorize_peer(client, ("203.0.113.10",))
+            finally:
+                client.close()
+                server.close()
+                listener.close()
             if accepted:
                 self.executed.append(action)
             return accepted
@@ -208,7 +229,13 @@ def test_connected_socket_peer_must_match_dns_snapshot_before_send():
 def test_connected_socket_callback_exception_fails_closed_before_send():
     class CallbackFailure(FakePlatform):
         def execute_network(self, action, request, authorize_peer):
-            authorize_peer("203.0.113.10", ("203.0.113.10",))
+            listener, client, server = _connected_loopback_pair()
+            try:
+                authorize_peer(client, ("127.0.0.1",))
+            finally:
+                client.close()
+                server.close()
+                listener.close()
             raise RuntimeError("transport callback failure")
 
     identity = DeviceIdentity("phone", "android", trust=DeviceTrust.VERIFIED)
@@ -231,7 +258,14 @@ def test_connected_socket_callback_exception_fails_closed_before_send():
 def test_connected_socket_transport_must_return_exact_true():
     class NonBooleanSuccess(FakePlatform):
         def execute_network(self, action, request, authorize_peer):
-            if authorize_peer("203.0.113.10", ("203.0.113.10",)) is not True:
+            listener, client, server = _connected_loopback_pair()
+            try:
+                authorized = authorize_peer(client, ("127.0.0.1",))
+            finally:
+                client.close()
+                server.close()
+                listener.close()
+            if authorized is not True:
                 return False
             # A malformed success value must not be interpreted as permission.
             return 1
@@ -256,7 +290,14 @@ def test_connected_socket_transport_must_return_exact_true():
 def test_connected_socket_policy_exception_fails_closed():
     class CallbackTransport(FakePlatform):
         def execute_network(self, action, request, authorize_peer):
-            if authorize_peer("203.0.113.10", ("203.0.113.10",)) is True:
+            listener, client, server = _connected_loopback_pair()
+            try:
+                authorized = authorize_peer(client, ("127.0.0.1",))
+            finally:
+                client.close()
+                server.close()
+                listener.close()
+            if authorized is True:
                 self.executed.append(action)
                 return True
             return False
@@ -283,8 +324,14 @@ def test_connected_socket_policy_exception_fails_closed():
 def test_connected_socket_seam_must_authorize_exactly_once():
     class DoubleAuthorization(FakePlatform):
         def execute_network(self, action, request, authorize_peer):
-            first = authorize_peer("203.0.113.10", ("203.0.113.10",))
-            second = authorize_peer("203.0.113.10", ("203.0.113.10",))
+            listener, client, server = _connected_loopback_pair()
+            try:
+                first = authorize_peer(client, ("127.0.0.1",))
+                second = authorize_peer(client, ("127.0.0.1",))
+            finally:
+                client.close()
+                server.close()
+                listener.close()
             if first and second:
                 self.executed.append(action)
             return first and second
