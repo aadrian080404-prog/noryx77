@@ -651,3 +651,12 @@ This closes caller-supplied digest substitution at the API boundary only. It doe
 `AgentRuntime.require_online` now re-fetches the current agent identity and checks the identity registry at the point of use rather than relying solely on a cached heartbeat status. A failed/exceptional trust check or invalid clock marks the agent UNTRUSTED and disables the runtime's aggregate online flag. The start/heartbeat paths now require an exact boolean trust result. Regression tests cover revocation between heartbeats, non-boolean trust responses and clock failure.
 
 This protects the AgentRuntime status/use API. It does not replace mandatory identity revalidation inside every actual dispatch path, nor does it provide process isolation or remote agent attestation. Those remain separate enforcement requirements.
+
+
+### ExecutionFabric exact-boolean authorization — 2026-12-20
+
+A cross-fabric audit found that the canonical ExecutionFabric.execute boundary treated any truthy authorization callback result as approval. This was inconsistent with the stricter exact-True checks already present in ResilientProviderExecutor and AgentRuntime: values such as integer 1, non-empty strings or arbitrary objects could cross the fabric authorization branch.
+
+The execution boundary now admits an action only when the callback returns the exact boolean True. Regression tests exercise integer, string, object and None results and verify that the adapter is never invoked; a positive exact-True case confirms normal execution remains available.
+
+This is a local decision-contract hardening. It does not authenticate the callback's origin, provide process isolation, or prove that every external side effect is forced through ExecutionFabric. Those remain separate composition and OS/platform enforcement requirements.
