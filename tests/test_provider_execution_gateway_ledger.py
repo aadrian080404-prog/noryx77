@@ -311,7 +311,7 @@ def test_gateway_rechecks_authorization_after_dispatch_reservation(tmp_path):
 
 def test_gateway_strict_mode_denies_unknown_effect_before_dispatch():
     calls = []
-    gateway = ProviderExecutionGateway(require_explicit_effect_class=True)
+    gateway = ProviderExecutionGateway()
     gateway.register(Provider("legacy", frozenset({"custom"}), lambda payload: calls.append(payload)))
     with pytest.raises(PermissionError, match="provider_effect_class_required"):
         gateway.execute(
@@ -324,7 +324,7 @@ def test_gateway_strict_mode_denies_unknown_effect_before_dispatch():
 def test_gateway_pure_provider_does_not_require_or_write_side_effect_ledger(tmp_path):
     ledger = ProviderOperationLedger(str(tmp_path / "pure-provider.sqlite"))
     calls = []
-    gateway = ProviderExecutionGateway(operation_ledger=ledger, require_explicit_effect_class=True)
+    gateway = ProviderExecutionGateway(operation_ledger=ledger)
     gateway.register(Provider("reader", frozenset({"lookup"}), lambda p: calls.append(p) or {"value": 1}, effect_class="pure"))
     result = gateway.execute(
         "lookup", {"key": "x"}, principal_id="principal", logical_target="cache:x",
@@ -338,7 +338,7 @@ def test_gateway_pure_provider_does_not_require_or_write_side_effect_ledger(tmp_
 
 def test_gateway_effectful_provider_requires_ledger_and_stable_operation_id():
     calls = []
-    gateway = ProviderExecutionGateway(require_explicit_effect_class=True)
+    gateway = ProviderExecutionGateway()
     gateway.register(Provider("writer", frozenset({"write"}), lambda p: calls.append(p), effect_class="idempotent"))
     with pytest.raises(PermissionError, match="provider_operation_ledger_required"):
         gateway.execute(
