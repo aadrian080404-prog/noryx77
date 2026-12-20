@@ -846,3 +846,52 @@ The source audit followed authority across component boundaries rather than trea
 No code change was made in this audit pass where the missing element is an actual trusted deployment connector or universal composition proof: fabricating an evidence class, hard-coding a permissive callback, or turning a local status check into a claimed dispatch guarantee would weaken the architecture. The next implementation gate is to wire real connector-derived evidence and canonical ActionGate/identity enforcement into every external-effect path, then add adversarial tests for bypass entrypoints, revocation races, reconnect replay, channel substitution, process restart and lost provider responses.
 
 PR #213 remains open/draft/unmerged. The integration branch is the only branch targeted by this work; `main` and `architecture-freeze-2026-09-06` remain untouched.
+
+
+## 30. Exact-head verification and cross-fabric audit — 2026-12-20
+
+### Exact verification snapshot
+
+- Exact PR head: `c8094653e450c87df8175c23ecabf4139dd837ac` (this commit changes this operations evidence document only).
+- NORYX7 tests: **1,825 passed, 34 subtests passed**.
+- NORYX7 Core Verification: **1,825 passed, 34 subtests passed**.
+- NORYX7 Foundation Verification: **1,825 passed**; Android Browser Gradle verification completed with **BUILD SUCCESSFUL**.
+- JARVIS Polyglot Verification: Python **22 passed**; Rust and Go jobs succeeded.
+- Source Secrecy: success. Runner Smoke: success.
+- All six workflows associated with this exact HEAD completed successfully. These results establish CI status for this commit only; they do not establish production readiness or a security proof.
+- PR #213 remains open, draft and unmerged. `main` remains `7d900bc75843ea968aa5886d251dbfac83a5d93c`; `architecture-freeze-2026-09-06` remains `0eb4994d951327625e1fe0590f44b54d90f7dd22`.
+
+### Parallel boundary audit — findings and gates
+
+**W01 / Android proof client**
+- The Android gateway client constructs the proof-bound challenge/session exchange and requires an injected `PrincipalProofSigner`; without one it fails closed with `gateway_proof_pairing_required`.
+- The current `MainActivity.createGatewayClient()` does not supply a signer. Therefore the browser app is not yet enrolled/paired and cannot complete authenticated gateway login from this UI. Do not describe the Android proof flow as operational end-to-end.
+- Android platform source contains Ed25519-specific Keystore handling, but the public `KeyGenParameterSpec` reference does not itself establish device/TEE support for the required algorithm. A concrete signer still needs API-level/device matrix tests, key attestation validation where required, enrollment, rotation and revocation. Software fallback must not silently masquerade as hardware-backed custody.
+
+**W03 / W09 — state, memory and key authority**
+- The StateJournal now validates the exact encrypted-envelope type, structure, configured key ID and commit-bound AAD before persistence/recovery. The check closes envelope substitution at this serialization boundary.
+- It does not remove the plaintext compatibility profile when encryption is not required, and does not attest external key custody, HSM/KMS availability, key recovery or rotation authority. Protected deployments must explicitly require encryption and a suitable external key lifecycle.
+
+**W05 / W12 — provider dispatch and financial effects**
+- The canonical JARVIS ToolExecutor path and the standalone `ProviderExecutionGateway` must be assessed separately. The gateway exposes an optional in-process canonical-dispatch marker; its standalone API still accepts an injected authorization callback. Tests using `authorize=lambda *_: True` prove callback plumbing, not an independent authorization authority.
+- Keep effectful provider operations on the durable ledger path with stable operation IDs. Provider-specific signed status/receipts, final settlement and double-entry reconciliation remain open. Do not infer universal ledger coverage from the presence of the gateway or ledger class.
+
+**Offline reconnect / W03 / W08 / W09**
+- Reconnect now uses a one-use, expiring challenge and an `OfflineReconnectEvidence` object bound to principal, snapshot, nonce, peer identity and channel-binding digest; the evidence verifier must return exact `True`.
+- The evidence object is caller-constructible. Security therefore depends on the injected verifier being composed with a real trusted transport connector that obtains peer identity and channel binding from the live connection, not from caller assertions. The repository currently has no concrete transport-exporter/socket-binding implementation wired into this generic offline runtime. Until that adapter is present and tested, reconnect must remain unavailable in a protected deployment (no permissive verifier).
+- Signed offline sync acknowledgements separately authenticate remote acceptance claims. They do not prove remote durability, replication or semantic correctness.
+
+**W02 / W04 — worker execution and recovery**
+- Agent lifecycle metadata/inventory and Recovery bounded-admission primitives have local regression coverage. They do not by themselves prove identity revalidation at every dispatch, durable cross-process leases, cancellation/drain or safe distributed parallel execution.
+- Keep the canonical HYPERSYNTH execution loop sequential until the worker adapter preserves ToolExecutor, ActionGate, UIF/context, identity/qualification revalidation, Recovery fencing and provider-effect reconciliation under concurrent execution.
+
+**W06 / W07 / W10 / W11**
+- Structural output verification is not independent semantic proof. FINCH calibration still needs a trusted independently sourced holdout and drift governance. Qualification evidence still needs independent signed reviewer authority. Federation vote journals and fixed-epoch quorum checks are not distributed consensus or safe membership reconfiguration.
+
+### Next integration sequence
+
+1. Implement and test a real transport-bound offline reconnect adapter; retain fail-closed behavior until live socket/TLS channel binding is independently derived.
+2. Trace every production ProviderExecutionGateway construction and require canonical ActionGate/ToolExecutor dispatch for effectful capabilities; make effect classification/version explicit and keep unknown effects denied in protected profiles.
+3. Implement Android Keystore Ed25519 signer only after the supported API/device matrix is established; add authority-controlled enrollment and lifecycle before enabling the UI path.
+4. Continue dispatch-time identity revalidation, durable Recovery fencing, external key custody, independent semantic verification, FINCH holdout governance and federation reconfiguration as separate acceptance gates.
+
