@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from threading import RLock
+import math
 import time
 
 
@@ -36,7 +37,7 @@ class AgentRuntime:
             for agent_id in self.router.available():
                 agent = self.router.get(agent_id)
                 identity = getattr(agent, "identity", None)
-                state = "ONLINE" if identity is not None and self.identity_registry.is_trusted(identity) else "UNTRUSTED"
+                state = "ONLINE" if identity is not None and self.identity_registry.is_trusted(identity) is True else "UNTRUSTED"
                 statuses.append(AgentRuntimeStatus(
                     agent_id=agent_id,
                     role=str(getattr(agent, "role", "system")),
@@ -57,7 +58,7 @@ class AgentRuntime:
             for agent_id, current in self._states.items():
                 agent = self.router.get(agent_id)
                 identity = getattr(agent, "identity", None)
-                trusted = identity is not None and self.identity_registry.is_trusted(identity)
+                trusted = identity is not None and self.identity_registry.is_trusted(identity) is True
                 refreshed.append(AgentRuntimeStatus(
                     agent_id=current.agent_id,
                     role=current.role,
@@ -92,8 +93,42 @@ class AgentRuntime:
             return tuple(self._states[key] for key in sorted(self._states))
 
     def require_online(self, agent_id: str) -> AgentRuntimeStatus:
+        """Revalidate current identity trust at use time, not from cached heartbeat state."""
         with self._lock:
             item = self._states.get(agent_id)
             if item is None or item.state != "ONLINE":
                 raise RuntimeError("agent_offline")
-            return item
+            try:
+                agent = self.router.get(agent_id)
+                identity = getattr(agent, "identity", None)
+                trusted = identity is not None and self.identity_registry.is_trusted(identity) is True
+            except Exception:
+                trusted = False
+            if not trusted:
+                self._states[agent_id] = AgentRuntimeStatus(
+                    agent_id=item.agent_id, role=item.role, state="UNTRUSTED",
+                    creator=item.creator, purpose=item.purpose,
+                    capabilities=item.capabilities, last_heartbeat=item.last_heartbeat,
+                )
+                self._online = False
+                raise RuntimeError("agent_identity_not_trusted")
+            try:
+                now = self.clock()
+                if type(now) not in (int, float) or not math.isfinite(float(now)):
+                    raise ValueError("invalid_agent_runtime_clock")
+                now = float(now)
+            except Exception:
+                self._states[agent_id] = AgentRuntimeStatus(
+                    agent_id=item.agent_id, role=item.role, state="UNTRUSTED",
+                    creator=item.creator, purpose=item.purpose,
+                    capabilities=item.capabilities, last_heartbeat=item.last_heartbeat,
+                )
+                self._online = False
+                raise RuntimeError("agent_runtime_clock_invalid") from None
+            refreshed = AgentRuntimeStatus(
+                agent_id=item.agent_id, role=item.role, state="ONLINE",
+                creator=item.creator, purpose=item.purpose,
+                capabilities=item.capabilities, last_heartbeat=now,
+            )
+            self._states[agent_id] = refreshed
+            return refreshed
