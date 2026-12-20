@@ -244,7 +244,8 @@ class OfflineRuntime:
                  max_snapshot_age: int = MAX_SNAPSHOT_AGE,
                  monotonic_anchor: MonotonicAnchorLike | None = None,
                  queue_path: str | None = None,
-                 state_store: object | None = None) -> None:
+                 state_store: object | None = None,
+                 sync_acknowledgement_trust_store: OfflineSyncAcknowledgementTrustStore | None = None) -> None:
         if not callable(snapshot_authenticator) or not callable(clock):
             raise TypeError("offline_authenticator_and_clock_required")
         if isinstance(max_snapshot_age, bool) or not isinstance(max_snapshot_age, int) or max_snapshot_age < 0:
