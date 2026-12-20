@@ -135,23 +135,25 @@ class PlatformExecutionAdapter:
             if not callable(network_dispatch):
                 raise PermissionError("connected_socket_peer_evidence_required")
 
-            if self.resolver is None:
-                raise PermissionError("egress_resolver_required")
-            if not self.egress_policy.authorize(request):
-                raise PermissionError("egress_denied")
-            try:
-                raw_addresses = self.resolver(host, port, protocol)
-                if type(raw_addresses) not in (tuple, list) or not 1 <= len(raw_addresses) <= 64:
-                    raise ValueError("invalid_egress_resolution")
-                resolved_addresses = tuple(
-                    EgressPolicy._canonical_peer_address(address) for address in raw_addresses
-                )
-                if len(set(resolved_addresses)) != len(resolved_addresses):
-                    raise ValueError("duplicate_egress_resolution")
-            except Exception:
-                raise PermissionError("egress_resolution_failed") from None
-
             def dispatch_network(action: PlatformAction) -> bool:
+                # Resolution is deliberately inside the device-capability
+                # dispatch callback: a denied device action must not trigger DNS.
+                if self.resolver is None:
+                    raise PermissionError("egress_resolver_required")
+                if not self.egress_policy.authorize(request):
+                    raise PermissionError("egress_denied")
+                try:
+                    raw_addresses = self.resolver(host, port, protocol)
+                    if type(raw_addresses) not in (tuple, list) or not 1 <= len(raw_addresses) <= 64:
+                        raise ValueError("invalid_egress_resolution")
+                    resolved_addresses = tuple(
+                        EgressPolicy._canonical_peer_address(address) for address in raw_addresses
+                    )
+                    if len(set(resolved_addresses)) != len(resolved_addresses):
+                        raise ValueError("duplicate_egress_resolution")
+                except Exception:
+                    raise PermissionError("egress_resolution_failed") from None
+
                 calls = 0
 
                 def authorize_peer(connected_socket: socket.socket) -> bool:
