@@ -51,7 +51,7 @@ class ResourceRouter:
             agent = next(iter(self._agents.values()))
             if self._identity_registry is not None:
                 identity = getattr(agent, "identity", None)
-                if not isinstance(identity, AgentIdentity) or not self._identity_registry.is_trusted(identity):
+                if not isinstance(identity, AgentIdentity) or self._identity_registry.is_trusted(identity) is not True:
                     raise LookupError("agent_identity_untrusted")
             return agent
         raise LookupError("no unambiguous resource route")
