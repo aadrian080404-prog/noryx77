@@ -64,7 +64,8 @@ def test_require_online_requires_exact_boolean_trust_result():
 def test_require_online_fails_closed_on_invalid_clock():
     router = Router()
     registry = IdentityRegistry()
-    runtime = AgentRuntime(router, registry, clock=lambda: float("nan"))
+    clock_values = iter((10, float("nan")))
+    runtime = AgentRuntime(router, registry, clock=lambda: next(clock_values))
     assert runtime.start()[0].state == "ONLINE"
 
     with pytest.raises(RuntimeError, match="agent_runtime_clock_invalid"):
