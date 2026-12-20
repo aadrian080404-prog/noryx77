@@ -333,7 +333,7 @@ class EgressPolicy:
         resolver snapshot used by the connector. This still does not install
         an OS firewall or prevent a caller from bypassing this API entirely.
         """
-        if type(request) is not EgressRequest or not isinstance(connected_socket, socket.socket):
+        if type(request) is not EgressRequest or type(connected_socket) is not socket.socket:
             return False
         if type(resolved_addresses) not in (tuple, list) or not 1 <= len(resolved_addresses) <= 64:
             return False
