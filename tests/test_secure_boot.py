@@ -46,6 +46,7 @@ def test_secure_boot_chain_rejects_artifact_substitution_and_anchor_mismatch():
     chain = SecureBootChain(
         TrustAnchor("platform-root", anchor_digest),
         required_stages=tuple(stage for stage, _ in stages),
+        system_measurement=lambda: anchor_digest,
     )
     assert chain.verify_stage(stages[0][0], b"tampered", stages[0][1]) is False
     for (stage, artifact), (_, digest) in zip(artifacts, stages):
@@ -66,6 +67,7 @@ def test_secure_boot_chain_rejects_extra_stage_after_complete_chain():
     chain = SecureBootChain(
         TrustAnchor("platform-root", anchor_digest),
         required_stages=tuple(stage for stage, _ in stages),
+        system_measurement=lambda: anchor_digest,
     )
     for (stage, artifact), (_, digest) in zip(artifacts, stages):
         assert chain.verify_stage(stage, artifact, digest) is True
