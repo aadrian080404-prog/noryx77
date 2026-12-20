@@ -930,3 +930,39 @@ This finding concerns the generic direct ToolExecutor + ResilientProviderExecuto
 - This change does not make every provider entrypoint canonical by itself. Continue tracing all constructions and dispatch surfaces; unknown effect classes remain denied in protected profiles, and effectful calls must retain stable operation IDs and durable ledger coverage.
 - Android enrollment/signer, transport-derived offline reconnect evidence, external key custody, independent semantic verification, FINCH holdout governance and federation reconfiguration remain separate open gates.
 
+
+
+## 32. W05 / W08 — canonical provider dispatch and pinned egress resolution — 2026-12-20
+
+### W05 — ProviderExecutionGateway
+
+- Source audit found that a standalone ProviderExecutionGateway defaulted to accepting a caller-supplied authorization callback without requiring the JARVIS post-ActionGate dispatch marker. A caller could therefore pass authorize=lambda *_: True to a directly constructed gateway; this was an alternate path around the canonical ActionGate composition.
+- The gateway now requires canonical dispatch authority by default, before provider lookup or any provider/ledger activity. JarvisRuntime already binds the gateway and supplies the marker only from its registered post-ActionGate provider handler.
+- Added a regression proving that a direct effectful gateway call with a permissive callback is rejected and creates neither a provider call nor a ledger record.
+- Existing direct gateway tests now explicitly simulate the trusted JARVIS composition. An intermediate CI run exposed one remaining legacy test that did not simulate the marker; that test was corrected to exercise the canonical path.
+
+### W08 — adapter-owned DNS snapshot
+
+- PlatformExecutionAdapter now requires an explicitly configured resolver for network actions; missing, malformed, duplicate or failed resolver results deny the action.
+- The adapter canonicalizes and freezes the resolver result into a tuple, passes that exact tuple to the transport, and no longer lets the transport supply or replace the DNS snapshot through the authorization callback.
+- The callback accepts only the connected socket. EgressPolicy obtains the actual peer through getpeername() and checks it against the adapter-pinned address set before the platform transport may send application bytes.
+- DNS resolution and the initial egress policy check execute only after the device capability boundary has admitted the network action. A denied device action therefore does not trigger DNS resolution.
+- Added tests for missing resolver, malformed/duplicate answers, peer mismatch, callback count, callback failure and DNS-not-before-device-capability ordering.
+
+### Exact code-head verification — 28a69b79c63b4020f9cbfdfee97eac308c851861
+
+- NORYX7 Tests: **1,831 passed, 34 subtests passed**.
+- NORYX7 Core Verification: **1,831 passed, 34 subtests passed**.
+- JARVIS Polyglot: Python **41 passed**; Rust and Go passed.
+- Source Secrecy: passed.
+- Runner Smoke: passed.
+- Foundation Verification: still running at this documentation snapshot; no Foundation pass is claimed yet.
+- The preceding exact code head 5a89aee026d040f2463095d81df494a1a5b22d14 had already passed the egress regression set in both Python suites (1,830 passed + 34 subtests). Its Foundation run was cancelled by a subsequent push, so it is not counted as a six-workflow green head.
+
+### Remaining limitations
+
+- The resolver is a trusted dependency supplied by the platform composition root. This change pins the resolver output to the socket peer; it does not authenticate the resolver, prevent DNS poisoning upstream, install an OS firewall, or prevent code from opening sockets outside this adapter.
+- The transport implementation must honor the supplied pinned address tuple and call authorization before sending application bytes. This contract is tested with a connected-socket test transport; it is not a hardware-enforced boundary.
+- The canonical dispatch marker is an in-process capability guard, not process isolation against malicious code already executing inside the Python runtime.
+- Offline reconnect still has no concrete live transport-exporter/channel-binding adapter and remains fail-closed in protected deployments. Android signer/enrollment, external key custody, independent semantic verification, FINCH holdout governance, distributed Recovery fencing and federation consensus/reconfiguration remain open.
+- main and the frozen architecture baseline were not modified.
