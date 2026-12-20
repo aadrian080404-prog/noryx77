@@ -9,7 +9,7 @@ from core.recovery import RecoveryController, RecoveryState
 
 def _trusted_gateway(*args, **kwargs):
     """Test helper simulating JarvisRuntime's post-ActionGate dispatch."""
-    gateway = _trusted_gateway(*args, **kwargs)
+    gateway = ProviderExecutionGateway(*args, **kwargs)
     gateway._bind_canonical_dispatch()
     original_execute = gateway.execute
 
