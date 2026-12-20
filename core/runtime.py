@@ -1059,9 +1059,13 @@ class NORYXRuntime:
         self,
         agent_id: str,
     ) -> tuple[str, str | None]:
-        agent = self.router.route(agent_id)
-
         registry = getattr(self.router, "identity_registry", None)
+        try:
+            agent = self.router.route(agent_id)
+        except LookupError:
+            if registry is not None:
+                raise PermissionError("agent_identity_untrusted") from None
+            raise
 
         if registry is None:
             return agent_id, None
