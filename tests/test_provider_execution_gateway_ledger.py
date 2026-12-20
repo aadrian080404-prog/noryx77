@@ -643,3 +643,23 @@ def test_gateway_pure_provider_is_denied_during_recovery_incident():
 def test_gateway_rejects_invalid_recovery_controller():
     with pytest.raises(TypeError, match="invalid_recovery_controller"):
         ProviderExecutionGateway(recovery_controller=object())
+
+
+
+def test_gateway_pure_provider_rejects_truthy_non_boolean_authorization():
+    calls = []
+    gateway = ProviderExecutionGateway()
+    gateway.register(Provider(
+        "reader", frozenset({"lookup"}),
+        lambda payload: calls.append(payload) or {"value": "should-not-run"},
+        effect_class="pure",
+    ))
+
+    with pytest.raises(PermissionError, match="execution_not_authorized"):
+        gateway.execute(
+            "lookup", {"key": "x"}, principal_id="principal",
+            logical_target="cache:x", authorize_capability="provider_read",
+            authorize=lambda *_: 1,
+        )
+
+    assert calls == []
