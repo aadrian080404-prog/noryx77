@@ -663,3 +663,116 @@ def test_gateway_pure_provider_rejects_truthy_non_boolean_authorization():
         )
 
     assert calls == []
+
+
+
+def test_tool_executor_linearizes_identity_revocation_through_provider_dispatch(tmp_path):
+    import threading
+
+    from core.actions import ActionGate, AuthorizationAuthority
+    from core.contracts import ActionSpec
+    from core.identity import AgentIdentityAuthority, IdentityRegistry
+    from core.limits import RuntimeLimits
+    from core.policy import PolicyEngine
+    from core.provider_resilience import ResilientProviderExecutor
+    from core.provider_router import ProviderRouter
+    from core.security import SecurityBoundary
+    from core.tools import ToolExecutor
+    from core.verification import VerificationEngine
+
+    registry = IdentityRegistry()
+    principal, _ = AgentIdentityAuthority.generate("provider-dispatch-principal")
+    registry.register(principal)
+    authorization = AuthorizationAuthority(
+        b"a" * 32, identity_registry=registry,
+    )
+    policy = PolicyEngine()
+    verifier = VerificationEngine()
+    gate = ActionGate(
+        policy, SecurityBoundary(policy, verifier), RuntimeLimits(),
+        authorization=authorization,
+    )
+    ledger = ProviderOperationLedger(str(tmp_path / "identity-dispatch-lock.sqlite"))
+    provider_started = threading.Event()
+    release_provider = threading.Event()
+    revoked = threading.Event()
+    calls = []
+
+    def provider(payload):
+        calls.append(payload)
+        provider_started.set()
+        if not release_provider.wait(timeout=5):
+            raise TimeoutError("test_provider_release_timeout")
+        return {"applied": True}
+
+    router = ProviderRouter()
+    router.register(Provider(
+        "primary", frozenset({"payments"}), provider,
+        effect_class="non_idempotent", contract_version="v1",
+    ))
+    provider_executor = ResilientProviderExecutor(
+        router, operation_ledger=ledger,
+    )
+    tool = ToolExecutor(
+        gate, verifier, provider_executor=provider_executor,
+        require_explicit_effect_class=True,
+    )
+    tool.capabilities.register(
+        "payments", lambda *_: {"legacy_handler_must_not_run": True},
+        effect_class="non_idempotent",
+    )
+    action = ActionSpec(
+        "payment-action-1", "payments", target="merchant:1",
+        requires_authorization=True, execution_id="payment-execution-1",
+    )
+    grant = authorization.issue(
+        action, "payment-execution-1", principal=principal,
+    )
+    execution_result = []
+
+    def execute():
+        execution_result.append(tool.execute(
+            action, execution_id="payment-execution-1",
+            grant=grant, principal=principal,
+        ))
+
+    def revoke():
+        registry.revoke(principal.agent_id)
+        revoked.set()
+
+    worker = threading.Thread(target=execute)
+    revoker = threading.Thread(target=revoke)
+    worker.start()
+    try:
+        assert provider_started.wait(timeout=5)
+        revoker.start()
+        # The authorization/identity locks remain held across the admitted
+        # provider call, so revocation cannot linearize in the dispatch window.
+        assert not revoked.wait(timeout=0.1)
+    finally:
+        release_provider.set()
+        worker.join(timeout=5)
+        if revoker.ident is not None:
+            revoker.join(timeout=5)
+
+    assert not worker.is_alive()
+    assert not revoker.is_alive()
+    assert revoked.is_set()
+    assert len(calls) == 1
+    assert ledger.get("payment-execution-1:payment-action-1") is None
+    assert len(execution_result) == 1
+    output, verification = execution_result[0]
+    assert output == {"applied": True}
+    assert verification.valid is True
+    assert registry.is_trusted(principal) is False
+
+    with pytest.raises(ValueError, match="untrusted_authorization_principal"):
+        authorization.issue(
+            ActionSpec(
+                "payment-action-2", "payments", target="merchant:1",
+                requires_authorization=True, execution_id="payment-execution-2",
+            ),
+            "payment-execution-2", principal=principal,
+        )
+    ledger.close()
+    registry.close()
