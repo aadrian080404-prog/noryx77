@@ -686,3 +686,12 @@ Extended exact-boolean trust enforcement across WorkerExecutionEnvelope construc
 A further adversarial check found that isinstance(socket, socket.socket) also accepts Python socket subclasses that can override getpeername(). Such a subclass could report an allowed peer without representing the actual connected endpoint. The egress boundary now accepts only the exact built-in socket.socket type; a regression test supplies a subclass with a spoofed peer and verifies denial.
 
 This prevents Python-level method substitution at this API boundary. It does not stop callers from opening sockets outside the NORYX7 connector or replace OS-level network policy enforcement.
+
+
+### Signed offline synchronization acknowledgement — 2026-12-20
+
+The offline outbox previously allowed OfflineRuntime.acknowledge_synced to remove a committed envelope after checking only a caller-provided execution ID and optional state-version string. That was insufficient evidence that the remote synchronization authority had accepted the exact queued ciphertext.
+
+Added core/offline_receipt.py with a canonical Ed25519 acknowledgement statement and an immutable pinned-key trust store. The signed statement binds authority/key identity and version, execution ID, ciphertext record digest, queue sequence, remote state version, issuance time and expiry. Verification checks the exact envelope tuple, pinned public key, revocation snapshot, signature, TTL and clock bounds. OfflineRuntime now requires this verified acknowledgement before it removes a committed queue record; a missing trust store or receipt fails closed. Regression tests cover missing receipt, successful exact-envelope acknowledgement, altered sequence and revoked signing key.
+
+The acknowledgement authenticates a remote authority's signed acceptance statement; it does not prove that the remote system has durably replicated data or that its application-level state transition is correct. The trust-store keys still require out-of-band provisioning and an operational rotation/revocation distribution path. The reconnect API also still accepts caller-supplied authenticated/channel_verified booleans; replacing those assertions with a typed channel-authentication evidence object is the next offline boundary task.
