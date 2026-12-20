@@ -14,6 +14,10 @@ MAX_QUEUE_ITEMS = 100_000
 MAX_CAPABILITIES = 512
 MAX_SNAPSHOT_AGE = 86_400
 
+# Internal capability: only OfflineRuntime may reconcile queue state after
+# deriving the decision from the authoritative StateJournal.
+_OFFLINE_RECONCILIATION_AUTHORITY = object()
+
 class OfflineState(str, Enum):
     ONLINE = "online"
     DISCONNECTED = "disconnected"
@@ -173,7 +177,9 @@ class OfflineSyncQueue:
                 if status == "prepared"
             )
 
-    def reconcile(self, *, committed: set[str], not_committed: set[str]) -> dict[str, int]:
+    def reconcile(self, *, committed: set[str], not_committed: set[str], _authority=None) -> dict[str, int]:
+        if _authority is not _OFFLINE_RECONCILIATION_AUTHORITY:
+            raise PermissionError("offline_reconciliation_requires_authoritative_runtime")
         if type(committed) is not set or type(not_committed) is not set or committed & not_committed:
             raise ValueError("invalid_offline_reconciliation_sets")
         promoted = discarded = 0
@@ -295,7 +301,11 @@ class OfflineRuntime:
             prepared = set(prepared_ids())
             committed = prepared & committed_ids
             not_committed = prepared - committed_ids
-            return reconcile(committed=committed, not_committed=not_committed)
+            return reconcile(
+                committed=committed,
+                not_committed=not_committed,
+                _authority=_OFFLINE_RECONCILIATION_AUTHORITY,
+            )
 
     def install_snapshot(self, snapshot: OfflineSnapshot) -> None:
         if not self._authenticated_snapshot(snapshot):
