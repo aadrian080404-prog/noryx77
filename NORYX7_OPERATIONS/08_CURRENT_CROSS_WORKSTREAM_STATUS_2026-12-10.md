@@ -644,3 +644,10 @@ The resolver snapshot remains an input from the trusted connector path; this met
 `SecureBootChain.admit` no longer accepts a caller-supplied final digest. The final system measurement provider is bound when the chain is composed; admission fails closed when no provider exists, the provider raises, or its output is malformed. Tests reject the old argument-injection path.
 
 This closes caller-supplied digest substitution at the API boundary only. It does not create a TPM/TEE/UEFI measurement adapter. Until a trusted hardware/platform measurement provider is implemented and independently validated, this remains a software chain verifier, not verified boot or hardware attestation.
+
+
+### Agent lifecycle trust freshness — 2026-12-20
+
+`AgentRuntime.require_online` now re-fetches the current agent identity and checks the identity registry at the point of use rather than relying solely on a cached heartbeat status. A failed/exceptional trust check or invalid clock marks the agent UNTRUSTED and disables the runtime's aggregate online flag. The start/heartbeat paths now require an exact boolean trust result. Regression tests cover revocation between heartbeats, non-boolean trust responses and clock failure.
+
+This protects the AgentRuntime status/use API. It does not replace mandatory identity revalidation inside every actual dispatch path, nor does it provide process isolation or remote agent attestation. Those remain separate enforcement requirements.
