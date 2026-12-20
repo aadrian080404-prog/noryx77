@@ -21,7 +21,7 @@ class ResourceRouter:
             identity = getattr(agent, "identity", None)
             if not isinstance(identity, AgentIdentity) or identity.agent_id != agent_id:
                 raise ValueError("agent_identity_required")
-            if not self._identity_registry.is_trusted(identity):
+            if self._identity_registry.is_trusted(identity) is not True:
                 raise ValueError("agent_identity_untrusted")
         self._agents[agent_id] = agent
 
@@ -44,7 +44,7 @@ class ResourceRouter:
                 raise LookupError("requested agent unavailable")
             if self._identity_registry is not None:
                 identity = getattr(agent, "identity", None)
-                if not isinstance(identity, AgentIdentity) or not self._identity_registry.is_trusted(identity):
+                if not isinstance(identity, AgentIdentity) or self._identity_registry.is_trusted(identity) is not True:
                     raise LookupError("agent_identity_untrusted")
             return agent
         if len(self._agents) == 1:
@@ -67,4 +67,4 @@ class ResourceRouter:
         if self._identity_registry is None:
             return True
         identity = getattr(agent, "identity", None)
-        return isinstance(identity, AgentIdentity) and self._identity_registry.is_trusted(identity)
+        return isinstance(identity, AgentIdentity) and self._identity_registry.is_trusted(identity) is True
