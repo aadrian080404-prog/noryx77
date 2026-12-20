@@ -56,6 +56,11 @@ class AuthorizationAuthority:
         self._used: set[str] = set()
         self._lock = threading.Lock()
 
+    @property
+    def has_trusted_identity_registry(self) -> bool:
+        """Whether grants are checked against a configured trust-anchor registry."""
+        return self._identity_registry is not None
+
     @staticmethod
     def _fingerprint(identity: AgentIdentity) -> str:
         if not isinstance(identity, AgentIdentity) or not identity.is_well_formed():
