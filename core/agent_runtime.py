@@ -59,10 +59,15 @@ class AgentRuntime:
                 raise
 
             statuses = []
-            for agent_id in self.router.available():
-                agent = self.router.get(agent_id)
-                identity = getattr(agent, "identity", None)
+            try:
+                agent_ids = self.router.available()
+            except Exception:
+                self._mark_all_untrusted()
+                raise RuntimeError("agent_router_unavailable") from None
+            for agent_id in agent_ids:
                 try:
+                    agent = self.router.get(agent_id)
+                    identity = getattr(agent, "identity", None)
                     trusted = identity is not None and self.identity_registry.is_trusted(identity) is True
                 except Exception:
                     trusted = False
@@ -90,9 +95,9 @@ class AgentRuntime:
 
             refreshed = []
             for agent_id, current in self._states.items():
-                agent = self.router.get(agent_id)
-                identity = getattr(agent, "identity", None)
                 try:
+                    agent = self.router.get(agent_id)
+                    identity = getattr(agent, "identity", None)
                     trusted = identity is not None and self.identity_registry.is_trusted(identity) is True
                 except Exception:
                     trusted = False
