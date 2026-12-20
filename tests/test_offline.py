@@ -219,7 +219,7 @@ def test_reconnect_challenge_is_one_use_and_replay_is_rejected():
 
 
 def test_conflicting_remote_version_never_silently_overwrites():
-    runtime = make_runtime()
+    runtime = make_runtime(reconnect_evidence_verifier=lambda challenge, evidence: True)
     runtime.install_snapshot(make_snapshot())
     runtime.execute(execution=make_execution(), payload=b"approved", result=True, commit=lambda *_: None)
     _reconnect_with_test_connector(runtime)
@@ -279,7 +279,7 @@ def test_commit_exception_keeps_prepared_record_out_of_sync_until_reconciliation
 
 
 def test_offline_queue_cannot_be_acknowledged_without_pinned_signed_receipt():
-    runtime = make_runtime()
+    runtime = make_runtime(reconnect_evidence_verifier=lambda challenge, evidence: True)
     runtime.install_snapshot(make_snapshot())
     envelope = runtime.execute(
         execution=make_execution(), payload=b"approved", result=True,
