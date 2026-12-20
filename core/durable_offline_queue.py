@@ -18,6 +18,7 @@ from .offline import (
     OfflineConflictError,
     OfflineDeniedError,
     OfflineExecution,
+    _OFFLINE_RECONCILIATION_AUTHORITY,
     SyncEnvelope,
     _bounded,
     _digest,
@@ -231,8 +232,10 @@ class DurableOfflineSyncQueue:
             ).fetchall()
             return tuple(row[0] for row in rows)
 
-    def reconcile(self, *, committed: set[str], not_committed: set[str]) -> dict[str, int]:
-        """Resolve PREPARED rows only from an authoritative journal lookup."""
+    def reconcile(self, *, committed: set[str], not_committed: set[str], _authority=None) -> dict[str, int]:
+        """Resolve PREPARED rows only when called by OfflineRuntime after journal lookup."""
+        if _authority is not _OFFLINE_RECONCILIATION_AUTHORITY:
+            raise PermissionError("offline_reconciliation_requires_authoritative_runtime")
         if type(committed) is not set or type(not_committed) is not set or committed & not_committed:
             raise ValueError("invalid_offline_reconciliation_sets")
         for item in committed | not_committed:
