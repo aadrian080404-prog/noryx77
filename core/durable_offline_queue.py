@@ -206,7 +206,9 @@ class DurableOfflineSyncQueue:
                 raise
             return SyncEnvelope(execution, encrypted, digest, sequence)
 
-    def mark_committed(self, execution_id: str) -> None:
+    def mark_committed(self, execution_id: str, *, _authority=None) -> None:
+        if _authority is not _OFFLINE_RECONCILIATION_AUTHORITY:
+            raise PermissionError("offline_commit_requires_authoritative_runtime")
         _bounded(execution_id, "execution_id")
         with self._lock:
             self._ensure_open()
