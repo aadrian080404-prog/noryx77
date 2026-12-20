@@ -695,3 +695,19 @@ The offline outbox previously allowed OfflineRuntime.acknowledge_synced to remov
 Added core/offline_receipt.py with a canonical Ed25519 acknowledgement statement and an immutable pinned-key trust store. The signed statement binds authority/key identity and version, execution ID, ciphertext record digest, queue sequence, remote state version, issuance time and expiry. Verification checks the exact envelope tuple, pinned public key, revocation snapshot, signature, TTL and clock bounds. OfflineRuntime now requires this verified acknowledgement before it removes a committed queue record; a missing trust store or receipt fails closed. Regression tests cover missing receipt, successful exact-envelope acknowledgement, altered sequence and revoked signing key.
 
 The acknowledgement authenticates a remote authority's signed acceptance statement; it does not prove that the remote system has durably replicated data or that its application-level state transition is correct. The trust-store keys still require out-of-band provisioning and an operational rotation/revocation distribution path. The reconnect API also still accepts caller-supplied authenticated/channel_verified booleans; replacing those assertions with a typed channel-authentication evidence object is the next offline boundary task.
+
+
+
+### Offline reconnect challenge and connector-evidence gate — 2026-12-20
+
+Removed the legacy `reconnect(authenticated=True, channel_verified=True)` interface. Two caller-controlled booleans were assertions, not evidence of an authenticated transport.
+
+The replacement flow is:
+- `begin_reconnect()` creates a random one-use nonce bound to the currently installed snapshot principal and snapshot ID, with a 60-second validity window.
+- `reconnect(challenge, evidence)` requires the exact pending challenge and a typed evidence record binding the nonce, principal, snapshot, peer identity, channel-binding digest, issuance/expiry and connector proof bytes.
+- The evidence is admitted only when the verifier composed into `OfflineRuntime` returns the exact boolean `True`. The pending challenge is consumed on each attempt, so failed evidence cannot be retried against the same nonce.
+- Missing connector verifier, invalid evidence, expired challenge, replay and failed connector verification all fail closed.
+
+Tests use an explicitly injected test verifier to exercise the contract, denial and replay paths. They do **not** establish a production TLS connector or validate a real TLS exporter / peer certificate. No production reconnect verifier is currently wired into the runtime composition; until a connector derives and verifies the channel-binding proof from the live transport, reconnect remains intentionally unavailable. The evidence dataclass is not proof by itself, and a permissive callback is not an acceptable production verifier.
+
+This removes the misleading boolean-authentication contract and creates an explicit integration boundary for W08/W01/W09. It does not claim remote transport authentication is complete.
