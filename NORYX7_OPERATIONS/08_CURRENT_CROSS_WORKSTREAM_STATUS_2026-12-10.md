@@ -721,3 +721,13 @@ A source audit found remaining truthiness-based trust checks in `ResourceRouter.
 All inspected ResourceRouter admission and routing checks now require the exact boolean `True`; `OperationalAgentFabric.online()` applies the same contract. A regression test uses an IdentityRegistry subclass returning integer `1` and verifies registration is rejected. This aligns router inventory with the stricter WorkerExecution, HYPERSYNTH and AgentRuntime trust contracts.
 
 This is still a return-type contract, not authentication of the registry implementation or a cross-process trust authority. The trust registry's provenance, lifecycle and dispatch-time revalidation remain separate gates.
+
+
+
+### CI failure analysis and corrective follow-up — offline reconnect / identity router (2026-12-20)
+
+The first CI run after replacing the offline reconnect booleans completed the Python suites with **1,809 passed and 4 failed** (34 subtests). The four failures exposed two integration omissions:
+- Three signed-acknowledgement tests had not been updated to compose the explicit test-only reconnect verifier, so they stopped at the intended fail-closed connector gate before reaching their acknowledgement assertions.
+- The existing principal-binding test expected the runtime's established `PermissionError(agent_identity_untrusted)` contract, while the stricter ResourceRouter correctly surfaced a `LookupError` first.
+
+Corrected the three test compositions and normalized the router trust failure to the runtime's established permission-denial contract. These changes are on the current branch; the failing run is retained as a real failed result, not represented as a pass. A fresh exact-HEAD CI result is still required. The earlier Source Secrecy, Runner Smoke and JARVIS Polyglot workflows passed on the preceding code head; Foundation was cancelled and the Python/Core suites failed there.
