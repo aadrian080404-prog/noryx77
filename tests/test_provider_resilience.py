@@ -424,3 +424,57 @@ def test_recovery_transition_during_provider_call_marks_effect_indeterminate(tmp
     assert ledger.get("recovery-provider-race").attempt_count == 1
     ledger.close()
     recovery.close()
+
+
+@pytest.mark.parametrize("authorization_result", [1, "true", object(), None])
+def test_execution_fabric_rejects_non_boolean_authorization_results(authorization_result):
+    from core.execution_fabric import ExecutionFabric, Observation, ProposedAction
+
+    calls = []
+
+    class Adapter:
+        environment = "test-provider"
+
+        def observe(self):
+            return Observation(self.environment, "observation-1", {})
+
+        def execute(self, action):
+            calls.append(action)
+            return "executed"
+
+    fabric = ExecutionFabric(authorize=lambda _action: authorization_result)
+    fabric.register(Adapter())
+    action = ProposedAction(
+        environment="test-provider", action_id="action-1",
+        action_type="invoke", target="target-1", parameters={},
+    )
+
+    with pytest.raises(PermissionError, match="execution_not_authorized"):
+        fabric.execute(action)
+    assert calls == []
+
+
+def test_execution_fabric_accepts_only_explicit_true_authorization():
+    from core.execution_fabric import ExecutionFabric, Observation, ProposedAction
+
+    calls = []
+
+    class Adapter:
+        environment = "test-provider"
+
+        def observe(self):
+            return Observation(self.environment, "observation-1", {})
+
+        def execute(self, action):
+            calls.append(action)
+            return "executed"
+
+    fabric = ExecutionFabric(authorize=lambda _action: True)
+    fabric.register(Adapter())
+    action = ProposedAction(
+        environment="test-provider", action_id="action-2",
+        action_type="invoke", target="target-1", parameters={},
+    )
+
+    assert fabric.execute(action) == "executed"
+    assert calls == [action]
