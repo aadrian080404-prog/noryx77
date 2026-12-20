@@ -895,3 +895,38 @@ PR #213 remains open/draft/unmerged. The integration branch is the only branch t
 3. Implement Android Keystore Ed25519 signer only after the supported API/device matrix is established; add authority-controlled enrollment and lifecycle before enabling the UI path.
 4. Continue dispatch-time identity revalidation, durable Recovery fencing, external key custody, independent semantic verification, FINCH holdout governance and federation reconfiguration as separate acceptance gates.
 
+
+
+## 31. W01 / W05 — trusted ActionGate authority for direct provider effects — 2026-12-20
+
+### Finding
+
+A source audit of the optional `ToolExecutor(provider_executor=...)` composition found that effectful capability dispatch required a well-formed `AgentIdentity` but did not require `ActionSpec.requires_authorization=True`, a one-shot `AuthorizationGrant`, or a configured identity trust registry. The provider executor received an unconditional inner `authorize=lambda *_: True`. When the outer ActionGate was configured without an authorization authority (or the action used the default `requires_authorization=False`), a caller-supplied identity object could therefore reach an effectful provider without the intended principal authorization boundary.
+
+This finding concerns the generic direct ToolExecutor + ResilientProviderExecutor composition. The JARVIS canonical bridge is a distinct composition: it creates an authorization-required ActionSpec, issues a grant through its AuthorizationAuthority and uses the separately bound ProviderExecutionGateway.
+
+### Correction
+
+- `AuthorizationAuthority.has_trusted_identity_registry` exposes a read-only boolean describing whether the authority is bound to an identity trust-anchor registry.
+- Before any direct effectful ToolExecutor provider dispatch, the runtime now requires exact `requires_authorization is True`, a supplied grant, an exact well-formed `AgentIdentity`, an exact canonical `AuthorizationAuthority`, and its configured trusted identity registry.
+- The existing durable provider-ledger requirement is checked first, preserving the established denial contract when no ledger exists; no effect can dispatch in either failure case.
+- Tests that previously exercised the effectful provider path with an untrusted/self-asserted identity were updated to register the principal and supply a one-shot grant.
+- Added a denial regression proving an effectful provider is not called and no ledger record is created when the action has no trusted one-shot grant.
+- Added a concurrent revocation regression: the canonical ActionGate/AuthorizationAuthority path holds the identity-registry lock through the provider dispatch, so a concurrent local revocation cannot linearize in the authorization-to-dispatch window. The provider completes or fails before revocation can commit; subsequent grant issuance is denied.
+
+### Exact code-head verification — `aa17515d0db05709ebdb59c4d1c7475b38b41a76`
+
+- NORYX7 Tests: **1,827 passed, 34 subtests passed**.
+- NORYX7 Core Verification: **1,827 passed, 34 subtests passed**.
+- JARVIS Polyglot Verification: Python **41 passed**; Rust and Go passed.
+- Source Secrecy: passed.
+- Runner Smoke: passed.
+- Foundation Verification: Python compile and full suite completed successfully; Android Browser Gradle verification was still in progress at the time of this record. No Foundation workflow pass is claimed here.
+- An earlier intermediate CI attempt on `4a41781` correctly exposed two tests that still assumed the old permissive ToolExecutor contract. The tests were migrated to trusted grant issuance and the no-ledger denial ordering was preserved. The passing counts above belong to the corrected code head `aa17515`.
+
+### Remaining boundary
+
+- The identity-registry lock is an in-process serialization boundary, not a distributed lease or remote revocation protocol. Holding it across a slow provider call can delay local revocation; provider timeout, cancellation and reconciliation must still resolve the external effect as succeeded, not_applied or indeterminate.
+- This change does not make every provider entrypoint canonical by itself. Continue tracing all constructions and dispatch surfaces; unknown effect classes remain denied in protected profiles, and effectful calls must retain stable operation IDs and durable ledger coverage.
+- Android enrollment/signer, transport-derived offline reconnect evidence, external key custody, independent semantic verification, FINCH holdout governance and federation reconfiguration remain separate open gates.
+
