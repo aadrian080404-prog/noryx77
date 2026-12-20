@@ -66,7 +66,7 @@ def make_snapshot(now=100, snapshot_id="snap-1", state_version="state-1"):
     return replace(base, integrity_digest=sha256(base.canonical_bytes()).hexdigest())
 
 
-def make_runtime(recovery=None, policy=None, verifier=None, now=100, max_snapshot_age=86_400, authenticator=None, state_store=None, sync_acknowledgement_trust_store=None):
+def make_runtime(recovery=None, policy=None, verifier=None, now=100, max_snapshot_age=86_400, authenticator=None, state_store=None, sync_acknowledgement_trust_store=None, reconnect_evidence_verifier=None):
     return OfflineRuntime(
         recovery=recovery or Recovery(),
         policy=policy or Policy(),
@@ -77,6 +77,7 @@ def make_runtime(recovery=None, policy=None, verifier=None, now=100, max_snapsho
         max_snapshot_age=max_snapshot_age,
         state_store=state_store,
         sync_acknowledgement_trust_store=sync_acknowledgement_trust_store,
+        reconnect_evidence_verifier=reconnect_evidence_verifier,
     )
 
 
@@ -170,20 +171,58 @@ def test_duplicate_enqueue_is_idempotent_and_queue_is_bounded():
     assert len(runtime.queue) == 1
 
 
-def test_reconnect_requires_authentication_and_verified_channel():
+def _reconnect_with_test_connector(runtime):
+    from core.offline import OfflineReconnectEvidence
+    challenge = runtime.begin_reconnect()
+    evidence = OfflineReconnectEvidence(
+        nonce=challenge.nonce, principal_id=challenge.principal_id,
+        snapshot_id=challenge.snapshot_id, peer_identity="test-peer",
+        channel_binding_digest="a" * 64, issued_at=challenge.issued_at,
+        expires_at=challenge.expires_at, proof=b"test-connector-proof",
+    )
+    return runtime.reconnect(challenge=challenge, evidence=evidence)
+
+
+def test_reconnect_requires_composed_connector_verifier():
     runtime = make_runtime()
     runtime.install_snapshot(make_snapshot())
-    with pytest.raises(OfflineDeniedError, match="reconnect"):
-        runtime.reconnect(authenticated=False, channel_verified=True)
-    with pytest.raises(OfflineDeniedError, match="reconnect"):
-        runtime.reconnect(authenticated=True, channel_verified=False)
+    with pytest.raises(OfflineDeniedError, match="connector_verifier"):
+        runtime.begin_reconnect()
+    runtime = make_runtime(reconnect_evidence_verifier=lambda challenge, evidence: False)
+    runtime.install_snapshot(make_snapshot())
+    challenge = runtime.begin_reconnect()
+    from core.offline import OfflineReconnectEvidence
+    evidence = OfflineReconnectEvidence(
+        nonce=challenge.nonce, principal_id=challenge.principal_id,
+        snapshot_id=challenge.snapshot_id, peer_identity="peer",
+        channel_binding_digest="a" * 64, issued_at=challenge.issued_at,
+        expires_at=challenge.expires_at, proof=b"proof",
+    )
+    with pytest.raises(OfflineDeniedError, match="not_authenticated"):
+        runtime.reconnect(challenge=challenge, evidence=evidence)
+
+
+def test_reconnect_challenge_is_one_use_and_replay_is_rejected():
+    runtime = make_runtime(reconnect_evidence_verifier=lambda challenge, evidence: True)
+    runtime.install_snapshot(make_snapshot())
+    challenge = runtime.begin_reconnect()
+    from core.offline import OfflineReconnectEvidence
+    evidence = OfflineReconnectEvidence(
+        nonce=challenge.nonce, principal_id=challenge.principal_id,
+        snapshot_id=challenge.snapshot_id, peer_identity="peer",
+        channel_binding_digest="b" * 64, issued_at=challenge.issued_at,
+        expires_at=challenge.expires_at, proof=b"connector-proof",
+    )
+    runtime.reconnect(challenge=challenge, evidence=evidence)
+    with pytest.raises(OfflineDeniedError, match="evidence_required"):
+        runtime.reconnect(challenge=challenge, evidence=evidence)
 
 
 def test_conflicting_remote_version_never_silently_overwrites():
     runtime = make_runtime()
     runtime.install_snapshot(make_snapshot())
     runtime.execute(execution=make_execution(), payload=b"approved", result=True, commit=lambda *_: None)
-    runtime.reconnect(authenticated=True, channel_verified=True)
+    _reconnect_with_test_connector(runtime)
     with pytest.raises(OfflineConflictError, match="conflict"):
         runtime.acknowledge_synced("exec-1", remote_state_version="different-state")
     assert len(runtime.queue) == 1
@@ -246,7 +285,7 @@ def test_offline_queue_cannot_be_acknowledged_without_pinned_signed_receipt():
         execution=make_execution(), payload=b"approved", result=True,
         commit=lambda *_: None,
     )
-    runtime.reconnect(authenticated=True, channel_verified=True)
+    _reconnect_with_test_connector(runtime)
 
     with pytest.raises(OfflineDeniedError, match="signed_offline_sync_acknowledgement_required"):
         runtime.acknowledge_synced(
@@ -266,7 +305,7 @@ def test_offline_queue_accepts_acknowledgement_bound_to_exact_envelope():
         execution=make_execution(), payload=b"approved", result=True,
         commit=lambda *_: None,
     )
-    runtime.reconnect(authenticated=True, channel_verified=True)
+    _reconnect_with_test_connector(runtime)
     acknowledgement = make_sync_acknowledgement(envelope, private_key)
 
     runtime.acknowledge_synced(
@@ -287,7 +326,7 @@ def test_offline_queue_rejects_signed_acknowledgement_for_different_envelope():
         execution=make_execution(), payload=b"approved", result=True,
         commit=lambda *_: None,
     )
-    runtime.reconnect(authenticated=True, channel_verified=True)
+    _reconnect_with_test_connector(runtime)
     acknowledgement = make_sync_acknowledgement(envelope, private_key)
     altered = replace(acknowledgement, sequence=acknowledgement.sequence + 1)
 
@@ -311,7 +350,7 @@ def test_offline_queue_rejects_revoked_sync_acknowledgement_key():
         execution=make_execution(), payload=b"approved", result=True,
         commit=lambda *_: None,
     )
-    runtime.reconnect(authenticated=True, channel_verified=True)
+    _reconnect_with_test_connector(runtime)
     acknowledgement = make_sync_acknowledgement(envelope, private_key)
 
     with pytest.raises(OfflineDeniedError, match="offline_sync_acknowledgement_invalid"):
