@@ -630,3 +630,10 @@ This closes the per-call state-reader substitution path at the runtime API bound
 Direct deletion of committed outbox records is now denied by both in-memory and durable queue APIs unless invoked through the OfflineRuntime acknowledgement path. Regression tests cover direct-call denial and ensure PREPARED records cannot be acknowledged even if the internal queue guard is reached.
 
 This is an API-boundary hardening only. The current `OfflineRuntime.acknowledge_synced(execution_id, remote_state_version, conflict)` still accepts caller-supplied synchronization outcome fields and does not yet require a signed, replay-protected server acknowledgement receipt bound to the exact envelope digest, execution ID, remote state version and sync nonce. Therefore the remote acknowledgement authenticity/finality gate remains OPEN; do not treat this change as cryptographic sync proof. The internal marker is not a same-process Python sandbox.
+
+
+### Egress connected-peer binding — 2026-12-20
+
+`EgressPolicy.authorize_connected_peer` no longer accepts a caller-supplied peer IP string. It now requires an actual connected Python socket and derives the remote address from `getpeername()`, then checks membership in the supplied DNS resolution snapshot and re-evaluates the live egress lease/rule. Tests now use real loopback sockets and cover mismatched/duplicate/malformed DNS evidence, expiry and rejection of the old string-based API.
+
+The resolver snapshot remains an input from the trusted connector path; this method does not independently perform DNS resolution. It also does not install an OS firewall, constrain arbitrary socket creation outside the NORYX7 connector, or prove that every egress path uses this policy. OS-level enforcement remains OPEN.
