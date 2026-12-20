@@ -33,11 +33,14 @@ class AgentRuntime:
     def _read_clock(self) -> float:
         try:
             now = self.clock()
+            if type(now) not in (int, float):
+                raise ValueError("invalid_clock_type")
+            normalized = float(now)
+            if not math.isfinite(normalized):
+                raise ValueError("invalid_clock_value")
+            return normalized
         except Exception:
             raise RuntimeError("agent_runtime_clock_invalid") from None
-        if type(now) not in (int, float) or not math.isfinite(float(now)):
-            raise RuntimeError("agent_runtime_clock_invalid")
-        return float(now)
 
     def _mark_all_untrusted(self) -> None:
         self._states = {
