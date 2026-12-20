@@ -173,3 +173,23 @@ def test_canonical_worker_rejects_non_identity_authenticated_principal():
     assert result.result is None
     assert result.verification.reason == "worker_authenticated_principal_invalid"
     assert gate.calls == 0
+
+
+def test_canonical_worker_rejects_truthy_non_boolean_identity_registry_result():
+    identity, _ = AgentIdentityAuthority.generate("agent-1")
+    registry = IdentityRegistry()
+    registry.register(identity)
+    registry.is_trusted = lambda _identity: 1
+    gate = _Gate()
+    task, action = _pair()
+
+    result = CanonicalWorkerAdapter(
+        gate, identity_registry=registry,
+    ).execute(
+        _Agent(identity), task, action,
+        calls_used=0, execution_id="exec-1",
+    )
+
+    assert result.result is None
+    assert result.verification.reason == "worker_agent_identity_not_trusted"
+    assert gate.calls == 0
