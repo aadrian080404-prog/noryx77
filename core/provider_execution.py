@@ -54,7 +54,7 @@ class ProviderExecutionGateway:
     def __init__(
         self, router: ProviderRouter | None = None, *,
         operation_ledger: ProviderOperationLedger | None = None,
-        require_explicit_effect_class: bool = False,
+        require_explicit_effect_class: bool = True,
         recovery_controller: RecoveryController | None = None,
     ) -> None:
         if type(require_explicit_effect_class) is not bool:
