@@ -667,3 +667,10 @@ This is a local decision-contract hardening. It does not authenticate the callba
 The protected HYPERSYNTH worker-envelope admission path and the runtime principal-binding helper now require the identity registry to return the exact boolean True. This removes truthiness-based admission through integer 1 or other non-boolean values at these two identity checks.
 
 This does not replace cryptographic principal proof, live revalidation at every dispatch and result-admission edge, nor authenticated registry provenance. It is a strict return-contract check at the inspected call sites.
+
+
+### Regression coverage for exact authorization/trust booleans — 2026-12-20
+
+Added regression coverage for ExecutionFabric rejecting truthy non-boolean authorization results (integer 1, string, object and None) without invoking the adapter, while accepting exact True. Added runtime principal-binding coverage proving integer 1 is not accepted as identity trust and the canonical registry's exact True path remains functional.
+
+The protected HYPERSYNTH checks were also tightened to exact True. A dedicated end-to-end test of the full protected worker-envelope branch with a deliberately non-boolean principal/worker registry result remains a test-coverage follow-up; no end-to-end claim is made for that branch based solely on the helper test.
