@@ -711,3 +711,13 @@ The replacement flow is:
 Tests use an explicitly injected test verifier to exercise the contract, denial and replay paths. They do **not** establish a production TLS connector or validate a real TLS exporter / peer certificate. No production reconnect verifier is currently wired into the runtime composition; until a connector derives and verifies the channel-binding proof from the live transport, reconnect remains intentionally unavailable. The evidence dataclass is not proof by itself, and a permissive callback is not an acceptable production verifier.
 
 This removes the misleading boolean-authentication contract and creates an explicit integration boundary for W08/W01/W09. It does not claim remote transport authentication is complete.
+
+
+
+### W01 / W04 — exact identity-trust result across resource routing — 2026-12-20
+
+A source audit found remaining truthiness-based trust checks in `ResourceRouter.register()`, both `route()` branches, `identity_is_trusted()`, and the operational fabric's online inventory. These checks could treat integer `1` or another truthy non-boolean value as an identity registry approval.
+
+All inspected ResourceRouter admission and routing checks now require the exact boolean `True`; `OperationalAgentFabric.online()` applies the same contract. A regression test uses an IdentityRegistry subclass returning integer `1` and verifies registration is rejected. This aligns router inventory with the stricter WorkerExecution, HYPERSYNTH and AgentRuntime trust contracts.
+
+This is still a return-type contract, not authentication of the registry implementation or a cross-process trust authority. The trust registry's provenance, lifecycle and dispatch-time revalidation remain separate gates.
