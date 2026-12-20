@@ -674,3 +674,8 @@ This does not replace cryptographic principal proof, live revalidation at every 
 Added regression coverage for ExecutionFabric rejecting truthy non-boolean authorization results (integer 1, string, object and None) without invoking the adapter, while accepting exact True. Added runtime principal-binding coverage proving integer 1 is not accepted as identity trust and the canonical registry's exact True path remains functional.
 
 The protected HYPERSYNTH checks were also tightened to exact True. A dedicated end-to-end test of the full protected worker-envelope branch with a deliberately non-boolean principal/worker registry result remains a test-coverage follow-up; no end-to-end claim is made for that branch based solely on the helper test.
+
+
+### Worker execution identity trust return contract — 2026-12-20
+
+Extended exact-boolean trust enforcement across WorkerExecutionEnvelope construction, CanonicalWorkerAdapter admission, authenticated-principal checks, revalidation during envelope binding, and post-execution current-identity checks. The worker admission regression test supplies a registry result of integer 1 and verifies rejection occurs before ActionGate/agent execution. This closes truthiness acceptance at the inspected worker execution sites; it does not authenticate the registry itself or provide a cross-process trust authority.
