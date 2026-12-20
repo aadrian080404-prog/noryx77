@@ -759,7 +759,9 @@ def test_tool_executor_linearizes_identity_revocation_through_provider_dispatch(
     assert not revoker.is_alive()
     assert revoked.is_set()
     assert len(calls) == 1
-    assert ledger.get("payment-execution-1:payment-action-1") is None
+    from core.tools import provider_operation_id
+    operation_id = provider_operation_id("payment-execution-1", "payment-action-1")
+    assert ledger.get(operation_id).status == "succeeded"
     assert len(execution_result) == 1
     output, verification = execution_result[0]
     assert output == {"applied": True}
