@@ -133,14 +133,14 @@ class PlatformExecutionAdapter:
             def dispatch_network(action: PlatformAction) -> bool:
                 calls = 0
 
-                def authorize_peer(peer_address: str, resolved_addresses: tuple[str, ...] | list[str]) -> bool:
+                def authorize_peer(connected_socket, resolved_addresses: tuple[str, ...] | list[str]) -> bool:
                     nonlocal calls
                     calls += 1
                     if calls != 1:
                         return False
                     return self.egress_policy.authorize_connected_peer(
                         request,
-                        peer_address=peer_address,
+                        connected_socket=connected_socket,
                         resolved_addresses=resolved_addresses,
                     )
 
