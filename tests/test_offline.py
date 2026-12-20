@@ -58,7 +58,7 @@ def make_snapshot(now=100, snapshot_id="snap-1", state_version="state-1"):
     return replace(base, integrity_digest=sha256(base.canonical_bytes()).hexdigest())
 
 
-def make_runtime(recovery=None, policy=None, verifier=None, now=100, max_snapshot_age=86_400, authenticator=None):
+def make_runtime(recovery=None, policy=None, verifier=None, now=100, max_snapshot_age=86_400, authenticator=None, state_store=None):
     return OfflineRuntime(
         recovery=recovery or Recovery(),
         policy=policy or Policy(),
@@ -67,6 +67,7 @@ def make_runtime(recovery=None, policy=None, verifier=None, now=100, max_snapsho
         clock=lambda: now,
         snapshot_authenticator=authenticator or (lambda snapshot: snapshot.snapshot_id in {"snap-1", "snap-2"}),
         max_snapshot_age=max_snapshot_age,
+        state_store=state_store,
     )
 
 
@@ -178,7 +179,11 @@ def test_duplicate_execution_identity_cannot_change_payload_or_principal():
 
 
 def test_commit_exception_keeps_prepared_record_out_of_sync_until_reconciliation():
-    runtime = make_runtime()
+    class EmptyAuthoritativeState:
+        def list_commits(self):
+            return ()
+
+    runtime = make_runtime(state_store=EmptyAuthoritativeState())
     runtime.install_snapshot(make_snapshot())
     with pytest.raises(RuntimeError, match="commit_uncertain"):
         runtime.execute(
@@ -188,11 +193,10 @@ def test_commit_exception_keeps_prepared_record_out_of_sync_until_reconciliation
     assert len(runtime.queue) == 1
     assert runtime.queue.snapshot() == ()
     assert runtime.queue.prepared_execution_ids() == ("exec-1",)
-    class EmptyAuthoritativeState:
-        def list_commits(self):
-            return ()
+    with pytest.raises(TypeError):
+        runtime.reconcile_with_state(EmptyAuthoritativeState())
 
-    assert runtime.reconcile_with_state(EmptyAuthoritativeState()) == {
+    assert runtime.reconcile_with_state() == {
         "promoted": 0, "discarded": 1,
     }
     assert len(runtime.queue) == 0
