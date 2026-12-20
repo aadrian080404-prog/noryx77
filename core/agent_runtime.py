@@ -37,7 +37,11 @@ class AgentRuntime:
             for agent_id in self.router.available():
                 agent = self.router.get(agent_id)
                 identity = getattr(agent, "identity", None)
-                state = "ONLINE" if identity is not None and self.identity_registry.is_trusted(identity) is True else "UNTRUSTED"
+                try:
+                    trusted = identity is not None and self.identity_registry.is_trusted(identity) is True
+                except Exception:
+                    trusted = False
+                state = "ONLINE" if trusted else "UNTRUSTED"
                 statuses.append(AgentRuntimeStatus(
                     agent_id=agent_id,
                     role=str(getattr(agent, "role", "system")),
@@ -58,7 +62,10 @@ class AgentRuntime:
             for agent_id, current in self._states.items():
                 agent = self.router.get(agent_id)
                 identity = getattr(agent, "identity", None)
-                trusted = identity is not None and self.identity_registry.is_trusted(identity) is True
+                try:
+                    trusted = identity is not None and self.identity_registry.is_trusted(identity) is True
+                except Exception:
+                    trusted = False
                 refreshed.append(AgentRuntimeStatus(
                     agent_id=current.agent_id,
                     role=current.role,
