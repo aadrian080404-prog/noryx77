@@ -138,3 +138,39 @@ def test_agent_runtime_start_fails_closed_when_router_inventory_raises():
 
     assert runtime.online is False
     assert runtime.status()[0].state == "UNTRUSTED"
+
+
+
+def test_agent_runtime_start_marks_agent_untrusted_when_metadata_property_raises():
+    router = Router()
+    runtime = AgentRuntime(router, IdentityRegistry(), clock=lambda: 10)
+    assert runtime.start()[0].state == "ONLINE"
+
+    class BrokenMetadataAgent:
+        identity = object()
+        creator = "test"
+        purpose = "bounded execution"
+        capabilities = ("local.read",)
+
+        @property
+        def role(self):
+            raise RuntimeError("metadata unavailable")
+
+    router.agent = BrokenMetadataAgent()
+    statuses = runtime.start()
+
+    assert statuses[0].state == "UNTRUSTED"
+    assert runtime.online is False
+
+
+def test_agent_runtime_start_rejects_malformed_router_inventory():
+    router = Router()
+    runtime = AgentRuntime(router, IdentityRegistry(), clock=lambda: 10)
+    assert runtime.start()[0].state == "ONLINE"
+    router.available = lambda: ["agent-1"]
+
+    with pytest.raises(RuntimeError, match="agent_router_unavailable"):
+        runtime.start()
+
+    assert runtime.online is False
+    assert runtime.status()[0].state == "UNTRUSTED"
