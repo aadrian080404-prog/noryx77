@@ -30,9 +30,34 @@ class AgentRuntime:
         self._states: dict[str, AgentRuntimeStatus] = {}
         self._online = False
 
+    def _read_clock(self) -> float:
+        try:
+            now = self.clock()
+        except Exception:
+            raise RuntimeError("agent_runtime_clock_invalid") from None
+        if type(now) not in (int, float) or not math.isfinite(float(now)):
+            raise RuntimeError("agent_runtime_clock_invalid")
+        return float(now)
+
+    def _mark_all_untrusted(self) -> None:
+        self._states = {
+            agent_id: AgentRuntimeStatus(
+                agent_id=item.agent_id, role=item.role, state="UNTRUSTED",
+                creator=item.creator, purpose=item.purpose,
+                capabilities=item.capabilities, last_heartbeat=item.last_heartbeat,
+            )
+            for agent_id, item in self._states.items()
+        }
+        self._online = False
+
     def start(self) -> tuple[AgentRuntimeStatus, ...]:
         with self._lock:
-            now = float(self.clock())
+            try:
+                now = self._read_clock()
+            except RuntimeError:
+                self._mark_all_untrusted()
+                raise
+
             statuses = []
             for agent_id in self.router.available():
                 agent = self.router.get(agent_id)
@@ -57,7 +82,12 @@ class AgentRuntime:
 
     def heartbeat(self) -> tuple[AgentRuntimeStatus, ...]:
         with self._lock:
-            now = float(self.clock())
+            try:
+                now = self._read_clock()
+            except RuntimeError:
+                self._mark_all_untrusted()
+                raise
+
             refreshed = []
             for agent_id, current in self._states.items():
                 agent = self.router.get(agent_id)
@@ -120,18 +150,15 @@ class AgentRuntime:
                 self._online = False
                 raise RuntimeError("agent_identity_not_trusted")
             try:
-                now = self.clock()
-                if type(now) not in (int, float) or not math.isfinite(float(now)):
-                    raise ValueError("invalid_agent_runtime_clock")
-                now = float(now)
-            except Exception:
+                now = self._read_clock()
+            except RuntimeError:
                 self._states[agent_id] = AgentRuntimeStatus(
                     agent_id=item.agent_id, role=item.role, state="UNTRUSTED",
                     creator=item.creator, purpose=item.purpose,
                     capabilities=item.capabilities, last_heartbeat=item.last_heartbeat,
                 )
                 self._online = False
-                raise RuntimeError("agent_runtime_clock_invalid") from None
+                raise
             refreshed = AgentRuntimeStatus(
                 agent_id=item.agent_id, role=item.role, state="ONLINE",
                 creator=item.creator, purpose=item.purpose,
