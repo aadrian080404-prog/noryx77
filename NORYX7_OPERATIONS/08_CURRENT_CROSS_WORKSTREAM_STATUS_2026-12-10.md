@@ -739,3 +739,19 @@ Corrected the three test compositions and normalized the router trust failure to
 Extended the earlier point-of-use identity revalidation: `AgentRuntime.start()` and `heartbeat()` now treat an exception from the identity registry as an untrusted agent instead of propagating the exception while leaving a previously cached ONLINE state intact. The heartbeat refresh marks the agent UNTRUSTED and clears the aggregate online flag. A regression test covers registry outage between successful start and heartbeat.
 
 This closes a stale-status reporting path in the lifecycle registry. It does not replace point-of-use identity checks in the actual worker dispatch path or provide an independently authenticated registry service.
+
+
+
+### Corrected cross-segment CI — exact code HEAD `f6eecf7b1da9ffb79901a9d497f53faa72f56bef` (2026-12-20)
+
+After correcting the two remaining offline acknowledgement test compositions, the exact code HEAD completed:
+- NORYX7 Tests: **1,815 passed; 34 subtests passed**.
+- NORYX7 Core Verification: **1,815 passed; 34 subtests passed**.
+- JARVIS Polyglot Verification: Python, Rust and Go all succeeded.
+- Source Secrecy: succeeded.
+- Runner Smoke: succeeded.
+- Foundation Verification: still pending with no job returned at the latest observation. Android `gradle test assembleDebug` has therefore not yet been confirmed on this exact code HEAD.
+
+The prior run on code HEAD `8d2d9e3499df1bac532cb964da189245a061214a` reported 1,813 passed and two failures because two signed-acknowledgement tests still used the old test runtime composition. Those two test setups were corrected in `f6eecf7`; the passing 1,815-test result above is from the subsequent exact-head run.
+
+PR #213 remains open, draft and unmerged. The integration branch remains separate; `main` and `architecture-freeze-2026-09-06` were not modified.
