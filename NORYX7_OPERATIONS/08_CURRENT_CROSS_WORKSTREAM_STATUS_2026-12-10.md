@@ -771,3 +771,20 @@ These tests protect the exact-boolean contract already present in the implementa
 The previously pending NORYX7 Foundation Verification subsequently completed successfully. On that exact code HEAD, all six PR workflows succeeded: NORYX7 Tests, Core Verification, JARVIS Polyglot Verification, Source Secrecy, Runner Smoke and Foundation Verification. The earlier **1,815 passed / 34 subtests passed** result applies to the Python/Core suites on `f6eecf7`; it is not a count of Android tests. Foundation success confirms the configured workflow, including its Android build/test steps, for that code HEAD.
 
 The two new adversarial tests above were added after `f6eecf7`; they require a fresh CI run on their new code head before being counted as verified.
+
+
+
+### W01 / W04 — AgentRuntime clock and router-failure closure — 2026-12-20
+
+A second lifecycle audit found that identity-registry exceptions were handled, but the clock and router inventory/lookup were still outside equivalent fail-closed handling in `start()` and `heartbeat()`.
+
+Changes on the integration branch:
+- Centralized clock reads in `_read_clock()`; exceptions, booleans, non-numeric values, NaN and infinities are rejected.
+- `start()` and `heartbeat()` now fail closed on invalid clock state and mark any cached agents UNTRUSTED instead of preserving stale ONLINE state.
+- Router inventory failure during `start()` marks cached agents UNTRUSTED and raises `agent_router_unavailable`.
+- Router lookup failure during `heartbeat()` marks that agent UNTRUSTED; the aggregate online flag is recomputed from refreshed states.
+- `require_online()` shares the same validated clock path and retains point-of-use identity revalidation.
+
+Added regression tests for invalid clocks at start/heartbeat, router inventory outage, and per-agent router lookup outage. These checks cover lifecycle reporting and its use gate; they are not a substitute for revalidation in each actual dispatch implementation.
+
+The exact current branch HEAD after these changes is `b6ecd7e974ba0f14afc5d205ca767a2b9f0ce999`. Its complete six-workflow PR verification has been started and is still running/pending; do not carry the earlier `f6eecf7` or `8db2a29` green status forward to this new HEAD.
