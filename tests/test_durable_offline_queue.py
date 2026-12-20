@@ -81,8 +81,8 @@ def test_prepared_records_cannot_be_acknowledged_or_promoted_twice(tmp_path):
     queue.enqueue(execution(), b"approved")
     with pytest.raises(OfflineConflictError, match="prepared"):
         queue.acknowledge("exec-1")
-    queue.mark_committed("exec-1")
-    queue.mark_committed("exec-1")
+    queue.mark_committed("exec-1", _authority=_OFFLINE_RECONCILIATION_AUTHORITY)
+    queue.mark_committed("exec-1", _authority=_OFFLINE_RECONCILIATION_AUTHORITY)
     queue.close()
 
 
