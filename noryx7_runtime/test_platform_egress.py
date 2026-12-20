@@ -196,6 +196,26 @@ def test_network_action_denies_platform_without_connected_socket_seam():
 
 
 
+
+def test_denied_device_capability_does_not_trigger_dns_resolution():
+    identity = DeviceIdentity("phone", "android", trust=DeviceTrust.VERIFIED)
+    gate = DeviceCapabilityGate(identity)
+    boundary = AssistantIntegrationBoundary(device_boundary=DeviceRuntimeBoundary(gate))
+    platform = FakePlatform()
+    policy = EgressPolicy(clock=lambda: 10)
+    policy.allow("agent-1", "api.example.com", 443, "tcp")
+    policy.open_network_lease("denied-device", expires_at=100)
+    resolutions = []
+    adapter = PlatformExecutionAdapter(
+        platform, boundary, agent_id="agent-1", epoch=3,
+        clock=lambda: 10, egress_policy=policy,
+        resolver=lambda *args: resolutions.append(args) or ("127.0.0.1",),
+    )
+    with pytest.raises(PermissionError, match="platform_capability_denied"):
+        adapter.execute(envelope())
+    assert resolutions == []
+    assert not platform.executed
+
 def test_network_action_requires_adapter_owned_resolver():
     identity = DeviceIdentity("phone", "android", trust=DeviceTrust.VERIFIED)
     gate = DeviceCapabilityGate(identity)
