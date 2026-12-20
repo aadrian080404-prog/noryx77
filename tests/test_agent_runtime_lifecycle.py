@@ -88,3 +88,26 @@ def test_agent_runtime_heartbeat_marks_agent_untrusted_when_registry_raises():
     assert runtime.online is False
     with pytest.raises(RuntimeError, match="agent_offline"):
         runtime.require_online("agent-1")
+
+
+
+def test_agent_runtime_start_rejects_invalid_clock():
+    runtime = AgentRuntime(Router(), IdentityRegistry(), clock=lambda: float("nan"))
+
+    with pytest.raises(RuntimeError, match="agent_runtime_clock_invalid"):
+        runtime.start()
+
+    assert runtime.online is False
+    assert runtime.status() == ()
+
+
+def test_agent_runtime_heartbeat_marks_all_agents_untrusted_on_invalid_clock():
+    clock_values = iter((10, float("inf")))
+    runtime = AgentRuntime(Router(), IdentityRegistry(), clock=lambda: next(clock_values))
+    assert runtime.start()[0].state == "ONLINE"
+
+    with pytest.raises(RuntimeError, match="agent_runtime_clock_invalid"):
+        runtime.heartbeat()
+
+    assert runtime.status()[0].state == "UNTRUSTED"
+    assert runtime.online is False
