@@ -679,3 +679,10 @@ The protected HYPERSYNTH checks were also tightened to exact True. A dedicated e
 ### Worker execution identity trust return contract — 2026-12-20
 
 Extended exact-boolean trust enforcement across WorkerExecutionEnvelope construction, CanonicalWorkerAdapter admission, authenticated-principal checks, revalidation during envelope binding, and post-execution current-identity checks. The worker admission regression test supplies a registry result of integer 1 and verifies rejection occurs before ActionGate/agent execution. This closes truthiness acceptance at the inspected worker execution sites; it does not authenticate the registry itself or provide a cross-process trust authority.
+
+
+### Egress socket provenance hardening — 2026-12-20
+
+A further adversarial check found that isinstance(socket, socket.socket) also accepts Python socket subclasses that can override getpeername(). Such a subclass could report an allowed peer without representing the actual connected endpoint. The egress boundary now accepts only the exact built-in socket.socket type; a regression test supplies a subclass with a spoofed peer and verifies denial.
+
+This prevents Python-level method substitution at this API boundary. It does not stop callers from opening sockets outside the NORYX7 connector or replace OS-level network policy enforcement.
