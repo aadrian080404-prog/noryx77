@@ -231,6 +231,7 @@ class NORYXRuntime:
             clock=clock,
             snapshot_authenticator=snapshot_authenticator,
             queue_path=queue_path,
+            state_store=self.state,
         )
         self.audit.record(
             "offline_runtime_configured",
@@ -256,7 +257,7 @@ class NORYXRuntime:
         """Resolve crash-window outbox records against authoritative state commits."""
         if self._offline is None:
             raise RuntimeError("offline_runtime_not_configured")
-        return self._offline.reconcile_with_state(self.state)
+        return self._offline.reconcile_with_state()
 
     def reconcile_committed_memory(self) -> dict[str, int]:
         """Repair post-commit memory gaps from the durable state journal.
