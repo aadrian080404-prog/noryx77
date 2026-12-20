@@ -802,3 +802,17 @@ Changes:
 - Added regression tests for a throwing `role` property after a prior ONLINE state and for a list-shaped malformed router inventory.
 
 This is lifecycle registry hardening. It still does not replace dispatch-time principal/agent proof checks or isolate the agent process from the runtime.
+
+
+
+### W03 / W09 — StateJournal authenticated-envelope binding — 2026-12-20
+
+A persistence-boundary audit found that `StateJournal._serialize_state()` serialized fields returned by the configured cipher without independently checking that the returned envelope was a well-formed `EncryptedEnvelope` bound to the exact journal key ID and associated data derived from the commit identity.
+
+Changes:
+- Require the exact `EncryptedEnvelope` type and `is_well_formed()` result before persistence.
+- Require the envelope key ID to match the journal's configured key ID.
+- Require envelope AAD to match the exact commit-bound AAD (execution ID, task ID, verification stage, sequence, principal ID and principal key fingerprint).
+- Added an adversarial cipher-subclass regression test returning a structurally plausible but AAD-mismatched envelope; the journal rejects it and publishes no state.
+
+This closes an envelope-substitution gap at the journal serialization boundary. It does not change the explicit legacy plaintext compatibility mode: deployments requiring confidentiality must still configure `require_encryption=True`, an authenticated cipher, and appropriate key custody.
