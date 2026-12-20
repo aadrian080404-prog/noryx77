@@ -1,0 +1,74 @@
+import pytest
+
+from core.agent_runtime import AgentRuntime
+
+
+class Agent:
+    def __init__(self):
+        self.identity = object()
+        self.role = "worker"
+        self.creator = "test"
+        self.purpose = "bounded execution"
+        self.capabilities = ("local.read",)
+
+
+class Router:
+    def __init__(self):
+        self.agent = Agent()
+
+    def available(self):
+        return ("agent-1",)
+
+    def get(self, agent_id):
+        if agent_id != "agent-1":
+            raise KeyError(agent_id)
+        return self.agent
+
+
+class IdentityRegistry:
+    def __init__(self):
+        self.trusted = True
+
+    def is_trusted(self, identity):
+        return self.trusted
+
+
+def test_require_online_rechecks_revocation_after_cached_heartbeat():
+    router = Router()
+    registry = IdentityRegistry()
+    runtime = AgentRuntime(router, registry, clock=lambda: 10)
+
+    assert runtime.start()[0].state == "ONLINE"
+    registry.trusted = False
+
+    with pytest.raises(RuntimeError, match="agent_identity_not_trusted"):
+        runtime.require_online("agent-1")
+
+    assert runtime.status()[0].state == "UNTRUSTED"
+    assert runtime.online is False
+
+
+def test_require_online_requires_exact_boolean_trust_result():
+    router = Router()
+
+    class NonBooleanRegistry:
+        def is_trusted(self, identity):
+            return 1
+
+    runtime = AgentRuntime(router, NonBooleanRegistry(), clock=lambda: 10)
+    assert runtime.start()[0].state == "UNTRUSTED"
+    with pytest.raises(RuntimeError, match="agent_offline"):
+        runtime.require_online("agent-1")
+
+
+def test_require_online_fails_closed_on_invalid_clock():
+    router = Router()
+    registry = IdentityRegistry()
+    runtime = AgentRuntime(router, registry, clock=lambda: float("nan"))
+    assert runtime.start()[0].state == "ONLINE"
+
+    with pytest.raises(RuntimeError, match="agent_runtime_clock_invalid"):
+        runtime.require_online("agent-1")
+
+    assert runtime.status()[0].state == "UNTRUSTED"
+    assert runtime.online is False
