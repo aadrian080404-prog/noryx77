@@ -248,7 +248,7 @@ class WorkerExecutionEnvelope:
                 type(identity) is not AgentIdentity
                 or identity.agent_id != self.agent_id
                 or type(identity_registry) is not IdentityRegistry
-                or not identity_registry.is_trusted(identity)
+                or identity_registry.is_trusted(identity) is not True
             ):
                 raise ValueError("worker_identity_not_trusted")
         if recovery_epoch is not None:
@@ -423,7 +423,7 @@ class CanonicalWorkerAdapter:
             if (
                 type(agent_identity) is not AgentIdentity
                 or agent_identity.agent_id != agent_id
-                or not self.identity_registry.is_trusted(agent_identity)
+                or self.identity_registry.is_trusted(agent_identity) is not True
             ):
                 return WorkerStepExecution(None, VerificationResult(False, "identity", "worker_agent_identity_not_trusted"))
         # Strict envelope mode is opt-in for callers that can supply every
@@ -443,7 +443,7 @@ class CanonicalWorkerAdapter:
             from .identity import IdentityRegistry
             if (
                 type(principal_registry) is not IdentityRegistry
-                or not principal_registry.is_trusted(authenticated_principal)
+                or principal_registry.is_trusted(authenticated_principal) is not True
             ):
                 return WorkerStepExecution(None, VerificationResult(False, "identity", "worker_authenticated_principal_not_trusted"))
             # A caller-supplied epoch is only a claim. Strict mode requires the
@@ -460,7 +460,7 @@ class CanonicalWorkerAdapter:
                 current_principal_registry = current_bindings.get("principal_registry")
                 if (
                     type(current_principal_registry) is not IdentityRegistry
-                    or not current_principal_registry.is_trusted(authenticated_principal)
+                    or current_principal_registry.is_trusted(authenticated_principal) is not True
                 ):
                     raise ValueError("worker_authenticated_principal_revoked")
                 if self.recovery is not None:
@@ -612,7 +612,7 @@ class CanonicalWorkerAdapter:
         return (
             type(identity) is AgentIdentity
             and identity.agent_id == agent_id
-            and self.identity_registry.is_trusted(identity)
+            and self.identity_registry.is_trusted(identity) is True
         )
 
     @staticmethod
