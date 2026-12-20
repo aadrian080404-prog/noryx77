@@ -155,6 +155,13 @@ class StateJournal:
             commit.sequence, commit.principal_id, commit.principal_key_fingerprint,
         )
         envelope = self._cipher.encrypt(plaintext, key_id=self._key_id, aad=aad)
+        if (
+            type(envelope) is not EncryptedEnvelope
+            or not envelope.is_well_formed()
+            or envelope.key_id != self._key_id
+            or envelope.aad != aad
+        ):
+            raise RuntimeError("state_journal_encryption_envelope_invalid")
         return json.dumps({
             "__noryx7_encrypted__": True,
             "key_id": envelope.key_id,
