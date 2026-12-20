@@ -34,9 +34,9 @@ class FakePlatform:
             listener.close()
 
 
-def _connected_loopback_pair():
+def _connected_loopback_pair(host="127.0.0.1"):
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    listener.bind(("127.0.0.1", 0))
+    listener.bind((host, 0))
     listener.listen(1)
     client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     client.connect(listener.getsockname())
@@ -195,10 +195,39 @@ def test_network_action_denies_platform_without_connected_socket_seam():
     assert not platform.executed
 
 
+
+def test_network_action_requires_adapter_owned_resolver():
+    identity = DeviceIdentity("phone", "android", trust=DeviceTrust.VERIFIED)
+    gate = DeviceCapabilityGate(identity)
+    gate.grant(CapabilityGrant("network.request", "phone", 1000, 3))
+    boundary = AssistantIntegrationBoundary(device_boundary=DeviceRuntimeBoundary(gate))
+    platform = FakePlatform()
+    policy = EgressPolicy(clock=lambda: 10)
+    policy.allow("agent-1", "api.example.com", 443, "tcp")
+    policy.open_network_lease("missing-resolver", expires_at=100)
+    adapter = PlatformExecutionAdapter(
+        platform, boundary, agent_id="agent-1", epoch=3,
+        clock=lambda: 10, egress_policy=policy,
+    )
+    with pytest.raises(PermissionError, match="egress_resolver_required"):
+        adapter.execute(envelope())
+    assert not platform.executed
+
+
+def test_invalid_or_duplicate_resolver_answers_fail_closed():
+    policy = EgressPolicy(clock=lambda: 10)
+    policy.allow("agent-1", "api.example.com", 443, "tcp")
+    policy.open_network_lease("invalid-resolver", expires_at=100)
+    adapter, platform = make_adapter(egress_policy=policy)
+    adapter.resolver = lambda *_: ("127.0.0.1", "127.0.0.1")
+    with pytest.raises(PermissionError, match="egress_resolution_failed"):
+        adapter.execute(envelope())
+    assert not platform.executed
+
 def test_connected_socket_peer_must_match_dns_snapshot_before_send():
     class MismatchedPeer(FakePlatform):
         def execute_network(self, action, request, resolved_addresses, authorize_peer):
-            listener, client, server = _connected_loopback_pair()
+            listener, client, server = _connected_loopback_pair("127.0.0.2")
             try:
                 accepted = authorize_peer(client)
             finally:
