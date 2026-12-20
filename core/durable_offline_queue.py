@@ -19,6 +19,7 @@ from .offline import (
     OfflineDeniedError,
     OfflineExecution,
     _OFFLINE_RECONCILIATION_AUTHORITY,
+    _OFFLINE_ACKNOWLEDGEMENT_AUTHORITY,
     SyncEnvelope,
     _bounded,
     _digest,
@@ -291,7 +292,9 @@ class DurableOfflineSyncQueue:
                 result.append(SyncEnvelope(execution, bytes(ciphertext), digest, sequence))
             return tuple(result)
 
-    def acknowledge(self, execution_id: str) -> None:
+    def acknowledge(self, execution_id: str, *, _authority=None) -> None:
+        if _authority is not _OFFLINE_ACKNOWLEDGEMENT_AUTHORITY:
+            raise PermissionError("offline_acknowledgement_requires_runtime_authority")
         _bounded(execution_id, "execution_id")
         with self._lock:
             self._ensure_open()
