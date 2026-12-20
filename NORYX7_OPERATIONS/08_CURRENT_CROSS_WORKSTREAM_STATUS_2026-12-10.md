@@ -755,3 +755,19 @@ After correcting the two remaining offline acknowledgement test compositions, th
 The prior run on code HEAD `8d2d9e3499df1bac532cb964da189245a061214a` reported 1,813 passed and two failures because two signed-acknowledgement tests still used the old test runtime composition. Those two test setups were corrected in `f6eecf7`; the passing 1,815-test result above is from the subsequent exact-head run.
 
 PR #213 remains open, draft and unmerged. The integration branch remains separate; `main` and `architecture-freeze-2026-09-06` were not modified.
+
+
+
+### W08 / W05 — exact authorization-result regression gates — 2026-12-20
+
+Added two adversarial regression tests at separate dispatch boundaries:
+- Offline reconnect: a composed connector verifier returning integer `1` is rejected; only the exact boolean `True` can authenticate the challenge-bound channel evidence.
+- Pure provider dispatch: an authorization callback returning integer `1` is rejected by ExecutionFabric and the provider handler is never invoked.
+
+These tests protect the exact-boolean contract already present in the implementation. They do not make a test callback a production TLS verifier or establish that a provider's declared `pure` effect class is truthful; those still depend on trusted composition and provider contract governance.
+
+### Foundation verification closure — code HEAD `f6eecf7b1da9ffb79901a9d497f53faa72f56bef` (2026-12-20)
+
+The previously pending NORYX7 Foundation Verification subsequently completed successfully. On that exact code HEAD, all six PR workflows succeeded: NORYX7 Tests, Core Verification, JARVIS Polyglot Verification, Source Secrecy, Runner Smoke and Foundation Verification. The earlier **1,815 passed / 34 subtests passed** result applies to the Python/Core suites on `f6eecf7`; it is not a count of Android tests. Foundation success confirms the configured workflow, including its Android build/test steps, for that code HEAD.
+
+The two new adversarial tests above were added after `f6eecf7`; they require a fresh CI run on their new code head before being counted as verified.
