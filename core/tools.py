@@ -203,6 +203,24 @@ class ToolExecutor:
         # runtimes by require_explicit_effect_class; non-strict legacy runtimes
         # retain their compatibility handler path and are not production-safe.
         if metadata.effect_class in {"idempotent", "non_idempotent"}:
+            # Effectful provider dispatch must never inherit authorization from
+            # an unconditional inner callback. Require a one-shot ActionGate
+            # grant bound to an identity currently trusted by the configured
+            # registry; otherwise a default ActionSpec (authorization=False)
+            # could reach the provider with a self-asserted AgentIdentity.
+            authority = self.action_gate.authorization
+            if (
+                action.requires_authorization is not True
+                or grant is None
+                or type(principal) is not AgentIdentity
+                or not principal.is_well_formed()
+                or type(getattr(authority, "has_trusted_identity_registry", None)) is not bool
+                or authority.has_trusted_identity_registry is not True
+            ):
+                return None, VerificationResult(
+                    False, "tool_identity",
+                    "trusted_provider_action_authorization_required",
+                )
             if self.provider_executor is None or self.provider_executor.operation_ledger is None:
                 return None, VerificationResult(
                     False, "tool_policy", "provider_operation_ledger_required",
