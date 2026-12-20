@@ -816,3 +816,15 @@ Changes:
 - Added an adversarial cipher-subclass regression test returning a structurally plausible but AAD-mismatched envelope; the journal rejects it and publishes no state.
 
 This closes an envelope-substitution gap at the journal serialization boundary. It does not change the explicit legacy plaintext compatibility mode: deployments requiring confidentiality must still configure `require_encryption=True`, an authenticated cipher, and appropriate key custody.
+
+
+
+### W01 / W04 — AgentRuntime numeric overflow edge — 2026-12-20
+
+A final clock-boundary review found that an arbitrarily large exact integer passed the type check but could raise `OverflowError` during `float(now)` conversion outside the helper's exception boundary. That could bypass the intended normalized `agent_runtime_clock_invalid` failure path.
+
+- Moved type validation, numeric conversion and finite-value validation into one guarded operation.
+- Any conversion failure now becomes the same fail-closed runtime error, allowing `start()` and `heartbeat()` to mark cached agents UNTRUSTED.
+- Added a regression test that starts an agent successfully, then supplies a huge integer clock value and verifies the cached ONLINE state is invalidated.
+
+This closes a Python numeric-conversion edge in the local lifecycle clock. It does not provide a trusted hardware clock or monotonic attestation.
