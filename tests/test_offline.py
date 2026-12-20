@@ -1,8 +1,16 @@
 from dataclasses import replace
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from hashlib import sha256
 
 import pytest
 
+from core.offline_receipt import (
+    OfflineSyncAcknowledgement,
+    OfflineSyncAcknowledgementKey,
+    OfflineSyncAcknowledgementTrustStore,
+)
 from core.offline import (
     OfflineConflictError,
     OfflineDeniedError,
@@ -58,7 +66,7 @@ def make_snapshot(now=100, snapshot_id="snap-1", state_version="state-1"):
     return replace(base, integrity_digest=sha256(base.canonical_bytes()).hexdigest())
 
 
-def make_runtime(recovery=None, policy=None, verifier=None, now=100, max_snapshot_age=86_400, authenticator=None, state_store=None):
+def make_runtime(recovery=None, policy=None, verifier=None, now=100, max_snapshot_age=86_400, authenticator=None, state_store=None, sync_acknowledgement_trust_store=None):
     return OfflineRuntime(
         recovery=recovery or Recovery(),
         policy=policy or Policy(),
@@ -68,12 +76,41 @@ def make_runtime(recovery=None, policy=None, verifier=None, now=100, max_snapsho
         snapshot_authenticator=authenticator or (lambda snapshot: snapshot.snapshot_id in {"snap-1", "snap-2"}),
         max_snapshot_age=max_snapshot_age,
         state_store=state_store,
+        sync_acknowledgement_trust_store=sync_acknowledgement_trust_store,
     )
 
 
 def make_execution(payload=b"approved"):
     return OfflineExecution("exec-1", "principal-1", "local-op", "local.execute", sha256(payload).hexdigest(), "state-1")
 
+
+
+def make_sync_acknowledgement(envelope, private_key, *, remote_state_version="state-1", issued_at=100, expires_at=160):
+    unsigned = OfflineSyncAcknowledgement(
+        authority_id="sync-authority-1",
+        key_id="sync-key-1",
+        key_version=1,
+        execution_id=envelope.execution.execution_id,
+        envelope_digest=envelope.record_digest,
+        sequence=envelope.sequence,
+        remote_state_version=remote_state_version,
+        issued_at=issued_at,
+        expires_at=expires_at,
+        signature=b"\\x00" * 64,
+    )
+    return replace(unsigned, signature=private_key.sign(unsigned.statement()))
+
+
+def make_sync_acknowledgement_trust_store(private_key, *, now=100, revoked=()):
+    public_key = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    return OfflineSyncAcknowledgementTrustStore(
+        (OfflineSyncAcknowledgementKey("sync-authority-1", "sync-key-1", 1, public_key),),
+        revoked=revoked,
+        clock=lambda: now,
+    )
 
 def test_offline_executes_approved_local_task_and_queues_encrypted_sync():
     runtime = make_runtime()
@@ -200,3 +237,87 @@ def test_commit_exception_keeps_prepared_record_out_of_sync_until_reconciliation
         "promoted": 0, "discarded": 1,
     }
     assert len(runtime.queue) == 0
+
+
+def test_offline_queue_cannot_be_acknowledged_without_pinned_signed_receipt():
+    runtime = make_runtime()
+    runtime.install_snapshot(make_snapshot())
+    envelope = runtime.execute(
+        execution=make_execution(), payload=b"approved", result=True,
+        commit=lambda *_: None,
+    )
+    runtime.reconnect(authenticated=True, channel_verified=True)
+
+    with pytest.raises(OfflineDeniedError, match="signed_offline_sync_acknowledgement_required"):
+        runtime.acknowledge_synced(
+            "exec-1", remote_state_version="state-1",
+        )
+
+    assert runtime.queue.snapshot() == (envelope,)
+    assert len(runtime.queue) == 1
+
+
+def test_offline_queue_accepts_acknowledgement_bound_to_exact_envelope():
+    private_key = Ed25519PrivateKey.generate()
+    trust_store = make_sync_acknowledgement_trust_store(private_key)
+    runtime = make_runtime(sync_acknowledgement_trust_store=trust_store)
+    runtime.install_snapshot(make_snapshot())
+    envelope = runtime.execute(
+        execution=make_execution(), payload=b"approved", result=True,
+        commit=lambda *_: None,
+    )
+    runtime.reconnect(authenticated=True, channel_verified=True)
+    acknowledgement = make_sync_acknowledgement(envelope, private_key)
+
+    runtime.acknowledge_synced(
+        "exec-1", remote_state_version="state-1",
+        acknowledgement=acknowledgement,
+    )
+
+    assert runtime.queue.snapshot() == ()
+    assert len(runtime.queue) == 0
+
+
+def test_offline_queue_rejects_signed_acknowledgement_for_different_envelope():
+    private_key = Ed25519PrivateKey.generate()
+    trust_store = make_sync_acknowledgement_trust_store(private_key)
+    runtime = make_runtime(sync_acknowledgement_trust_store=trust_store)
+    runtime.install_snapshot(make_snapshot())
+    envelope = runtime.execute(
+        execution=make_execution(), payload=b"approved", result=True,
+        commit=lambda *_: None,
+    )
+    runtime.reconnect(authenticated=True, channel_verified=True)
+    acknowledgement = make_sync_acknowledgement(envelope, private_key)
+    altered = replace(acknowledgement, sequence=acknowledgement.sequence + 1)
+
+    with pytest.raises(OfflineDeniedError, match="offline_sync_acknowledgement_invalid"):
+        runtime.acknowledge_synced(
+            "exec-1", remote_state_version="state-1",
+            acknowledgement=altered,
+        )
+
+    assert runtime.queue.snapshot() == (envelope,)
+
+
+def test_offline_queue_rejects_revoked_sync_acknowledgement_key():
+    private_key = Ed25519PrivateKey.generate()
+    trust_store = make_sync_acknowledgement_trust_store(
+        private_key, revoked=(("sync-authority-1", "sync-key-1", 1),),
+    )
+    runtime = make_runtime(sync_acknowledgement_trust_store=trust_store)
+    runtime.install_snapshot(make_snapshot())
+    envelope = runtime.execute(
+        execution=make_execution(), payload=b"approved", result=True,
+        commit=lambda *_: None,
+    )
+    runtime.reconnect(authenticated=True, channel_verified=True)
+    acknowledgement = make_sync_acknowledgement(envelope, private_key)
+
+    with pytest.raises(OfflineDeniedError, match="offline_sync_acknowledgement_invalid"):
+        runtime.acknowledge_synced(
+            "exec-1", remote_state_version="state-1",
+            acknowledgement=acknowledgement,
+        )
+
+    assert runtime.queue.snapshot() == (envelope,)
