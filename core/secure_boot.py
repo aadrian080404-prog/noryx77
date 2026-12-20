@@ -10,6 +10,7 @@ from dataclasses import dataclass
 import hashlib
 import hmac
 import json
+from typing import Callable
 
 DEFAULT_REQUIRED_STAGES = (
     "firmware",
@@ -53,6 +54,7 @@ class SecureBootChain:
         anchor: TrustAnchor,
         *,
         required_stages: tuple[str, ...] = DEFAULT_REQUIRED_STAGES,
+        system_measurement: Callable[[], str] | None = None,
     ) -> None:
         if type(anchor) is not TrustAnchor:
             raise TypeError("trust_anchor_required")
@@ -69,8 +71,13 @@ class SecureBootChain:
             or len(set(required_stages)) != len(required_stages)
         ):
             raise ValueError("invalid_required_boot_stages")
+        if system_measurement is not None and not callable(system_measurement):
+            raise TypeError("system_measurement_provider_required")
         self.anchor = anchor
         self.required_stages = required_stages
+        # Bind the measurement source at trusted composition time; never accept
+        # the final digest from an execution/request caller.
+        self._system_measurement = system_measurement
         self._verified: list[tuple[str, str]] = []
 
     @staticmethod
@@ -128,15 +135,20 @@ class SecureBootChain:
         self._verified.append((stage, artifact_digest))
         return True
 
-    def admit(self, system_digest: str) -> bool:
+    def admit(self) -> bool:
+        if self._system_measurement is None or len(self._verified) != len(self.required_stages):
+            return False
+        if tuple(stage for stage, _ in self._verified) != self.required_stages:
+            return False
+        try:
+            system_digest = self._system_measurement()
+        except Exception:
+            return False
         if (
             type(system_digest) is not str
             or len(system_digest) != 64
             or any(char not in "0123456789abcdef" for char in system_digest)
-            or len(self._verified) != len(self.required_stages)
         ):
-            return False
-        if tuple(stage for stage, _ in self._verified) != self.required_stages:
             return False
         measured_chain = self.chain_digest(self.anchor.anchor_id, tuple(self._verified))
         return (
