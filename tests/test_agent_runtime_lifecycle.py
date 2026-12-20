@@ -174,3 +174,16 @@ def test_agent_runtime_start_rejects_malformed_router_inventory():
 
     assert runtime.online is False
     assert runtime.status()[0].state == "UNTRUSTED"
+
+
+
+def test_agent_runtime_start_marks_cached_agents_untrusted_when_clock_integer_overflows_float():
+    clock_values = iter((10, 10 ** 10000))
+    runtime = AgentRuntime(Router(), IdentityRegistry(), clock=lambda: next(clock_values))
+    assert runtime.start()[0].state == "ONLINE"
+
+    with pytest.raises(RuntimeError, match="agent_runtime_clock_invalid"):
+        runtime.start()
+
+    assert runtime.status()[0].state == "UNTRUSTED"
+    assert runtime.online is False
