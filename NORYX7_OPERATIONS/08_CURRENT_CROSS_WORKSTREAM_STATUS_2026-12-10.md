@@ -623,3 +623,10 @@ A second boundary review found that the first authority hardening still accepted
 The state reader is now fixed when `OfflineRuntime` is constructed. The canonical `NORYXRuntime.configure_offline` composition injects its own state store, and `reconcile_with_state()` no longer accepts a per-call reader. Missing composition-time state authority fails closed. Regression coverage asserts that a caller cannot substitute a different reader at reconciliation time.
 
 This closes the per-call state-reader substitution path at the runtime API boundary. It does not sandbox hostile Python executing inside the same process, and it does not authenticate remote synchronization acknowledgements. Queue `acknowledge` remains a destructive data-retention operation that must be reached only after a separately authenticated remote acknowledgement; the current boolean reconnect/channel contract is not itself a cryptographic acknowledgement receipt. That sync-finality gate remains open.
+
+
+### Offline acknowledgement API guard — 2026-12-20
+
+Direct deletion of committed outbox records is now denied by both in-memory and durable queue APIs unless invoked through the OfflineRuntime acknowledgement path. Regression tests cover direct-call denial and ensure PREPARED records cannot be acknowledged even if the internal queue guard is reached.
+
+This is an API-boundary hardening only. The current `OfflineRuntime.acknowledge_synced(execution_id, remote_state_version, conflict)` still accepts caller-supplied synchronization outcome fields and does not yet require a signed, replay-protected server acknowledgement receipt bound to the exact envelope digest, execution ID, remote state version and sync nonce. Therefore the remote acknowledgement authenticity/finality gate remains OPEN; do not treat this change as cryptographic sync proof. The internal marker is not a same-process Python sandbox.
