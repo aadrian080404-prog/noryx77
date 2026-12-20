@@ -1,16 +1,50 @@
 import pytest
 
-from core.provider_execution import ProviderExecutionGateway
+from core.provider_execution import ProviderExecutionGateway, _JARVIS_PROVIDER_GATEWAY_AUTHORITY
 from core.provider_operation_ledger import ProviderOperationLedger
 from core.provider_resilience import ProviderOutcomeIndeterminate
 from core.provider_router import Provider
 from core.recovery import RecoveryController, RecoveryState
 
 
+def _trusted_gateway(*args, **kwargs):
+    """Test helper simulating JarvisRuntime's post-ActionGate dispatch."""
+    gateway = _trusted_gateway(*args, **kwargs)
+    gateway._bind_canonical_dispatch()
+    original_execute = gateway.execute
+
+    def execute(*call_args, **call_kwargs):
+        call_kwargs["_dispatch_authority"] = _JARVIS_PROVIDER_GATEWAY_AUTHORITY
+        return original_execute(*call_args, **call_kwargs)
+
+    gateway.execute = execute
+    return gateway
+
+
+def test_gateway_rejects_direct_caller_supplied_authorizer_without_canonical_dispatch(tmp_path):
+    ledger = ProviderOperationLedger(str(tmp_path / "direct-gateway-denied.sqlite"))
+    calls = []
+    gateway = ProviderExecutionGateway(operation_ledger=ledger)
+    gateway.register(Provider(
+        "primary", frozenset({"payment"}),
+        lambda payload: calls.append(payload) or {"charged": True},
+        effect_class="non_idempotent",
+    ))
+    with pytest.raises(PermissionError, match="provider_gateway_requires_canonical_dispatch"):
+        gateway.execute(
+            "payment", {"amount": 1}, principal_id="principal",
+            logical_target="merchant:1", authorize_capability="payment_execute",
+            authorize=lambda *_: True, operation_id="direct-gateway-1",
+        )
+    assert calls == []
+    assert ledger.get("direct-gateway-1") is None
+    ledger.close()
+
+
 def test_gateway_uses_durable_ledger_and_stable_operation_id(tmp_path):
     ledger = ProviderOperationLedger(str(tmp_path / "gateway.sqlite"))
     calls = []
-    gateway = ProviderExecutionGateway(operation_ledger=ledger)
+    gateway = _trusted_gateway(operation_ledger=ledger)
     gateway.register(Provider("primary", frozenset({"chat"}), lambda p: calls.append(p) or {"ok": True}, effect_class="non_idempotent"))
 
     with pytest.raises(ValueError, match="stable_provider_operation_id_required_with_ledger"):
@@ -45,7 +79,7 @@ def test_gateway_uses_durable_ledger_and_stable_operation_id(tmp_path):
 def test_gateway_ledger_denies_before_provider_dispatch(tmp_path):
     ledger = ProviderOperationLedger(str(tmp_path / "gateway-denied.sqlite"))
     calls = []
-    gateway = ProviderExecutionGateway(operation_ledger=ledger)
+    gateway = _trusted_gateway(operation_ledger=ledger)
     gateway.register(Provider("primary", frozenset({"chat"}), lambda p: calls.append(p), effect_class="non_idempotent"))
     with pytest.raises(PermissionError, match="execution_not_authorized"):
         gateway.execute(
@@ -65,7 +99,7 @@ def test_gateway_ledger_marks_lost_provider_response_indeterminate(tmp_path):
     def provider(payload):
         calls.append(payload)
         raise TimeoutError("response lost")
-    gateway = ProviderExecutionGateway(operation_ledger=ledger)
+    gateway = _trusted_gateway(operation_ledger=ledger)
     gateway.register(Provider("primary", frozenset({"payment"}), provider, effect_class="non_idempotent"))
     with pytest.raises(ProviderOutcomeIndeterminate):
         gateway.execute(
@@ -88,7 +122,7 @@ def test_crash_after_provider_success_before_ledger_commit_is_reconcilable(tmp_p
     path = str(tmp_path / "gateway-crash-after-effect.sqlite")
     calls = []
     ledger = ProviderOperationLedger(path)
-    gateway = ProviderExecutionGateway(operation_ledger=ledger)
+    gateway = _trusted_gateway(operation_ledger=ledger)
 
     def provider(payload):
         calls.append(payload)
@@ -131,7 +165,7 @@ def test_crash_after_provider_success_before_ledger_commit_is_reconcilable(tmp_p
     )
     assert reconciled.status == "reconciled_applied"
 
-    recovered_gateway = ProviderExecutionGateway(operation_ledger=recovered_ledger)
+    recovered_gateway = _trusted_gateway(operation_ledger=recovered_ledger)
     recovered_gateway.register(Provider(
         "primary", frozenset({"payment"}), provider,
         effect_class="non_idempotent",
@@ -158,7 +192,7 @@ def test_reconciled_applied_operation_remains_fenced_against_replay(tmp_path):
         calls.append(payload)
         raise TimeoutError("response lost after dispatch")
 
-    gateway = ProviderExecutionGateway(operation_ledger=ledger)
+    gateway = _trusted_gateway(operation_ledger=ledger)
     gateway.register(Provider("primary", frozenset({"payment"}), provider, effect_class="non_idempotent"))
     with pytest.raises(ProviderOutcomeIndeterminate):
         gateway.execute(
@@ -198,7 +232,7 @@ def test_reconciled_not_applied_operation_can_resume_with_same_stable_id(tmp_pat
             raise TimeoutError("response lost")
         return {"settled": True}
 
-    gateway = ProviderExecutionGateway(operation_ledger=ledger)
+    gateway = _trusted_gateway(operation_ledger=ledger)
     gateway.register(Provider("primary", frozenset({"payment"}), provider, effect_class="non_idempotent"))
     with pytest.raises(ProviderOutcomeIndeterminate):
         gateway.execute(
@@ -247,7 +281,7 @@ def test_gateway_rejects_malformed_dispatch_identity_before_provider_call(
             raise AssertionError("untrusted_string_method_called")
 
     calls = []
-    gateway = ProviderExecutionGateway()
+    gateway = _trusted_gateway()
     gateway.register(Provider("primary", frozenset({"chat"}), lambda p: calls.append(p)))
     values = {
         "capability": "chat",
@@ -270,7 +304,7 @@ def test_gateway_rejects_hostile_principal_without_invoking_string_methods():
             raise AssertionError("untrusted_string_method_called")
 
     calls = []
-    gateway = ProviderExecutionGateway()
+    gateway = _trusted_gateway()
     gateway.register(Provider("primary", frozenset({"chat"}), lambda p: calls.append(p)))
     with pytest.raises(PermissionError, match="provider_principal_required"):
         gateway.execute(
@@ -293,7 +327,7 @@ def test_gateway_rechecks_authorization_after_dispatch_reservation(tmp_path):
     calls = []
     # preflight allowed -> pre-dispatch allowed -> revoked after reservation
     decisions = iter((True, True, False))
-    gateway = ProviderExecutionGateway(operation_ledger=ledger)
+    gateway = _trusted_gateway(operation_ledger=ledger)
     gateway.register(Provider("primary", frozenset({"payment"}), lambda payload: calls.append(payload), effect_class="non_idempotent"))
     with pytest.raises(PermissionError, match="execution_not_authorized"):
         gateway.execute(
@@ -311,7 +345,7 @@ def test_gateway_rechecks_authorization_after_dispatch_reservation(tmp_path):
 
 def test_gateway_strict_mode_denies_unknown_effect_before_dispatch():
     calls = []
-    gateway = ProviderExecutionGateway()
+    gateway = _trusted_gateway()
     gateway.register(Provider("legacy", frozenset({"custom"}), lambda payload: calls.append(payload)))
     with pytest.raises(PermissionError, match="provider_effect_class_required"):
         gateway.execute(
@@ -324,7 +358,7 @@ def test_gateway_strict_mode_denies_unknown_effect_before_dispatch():
 def test_gateway_pure_provider_does_not_require_or_write_side_effect_ledger(tmp_path):
     ledger = ProviderOperationLedger(str(tmp_path / "pure-provider.sqlite"))
     calls = []
-    gateway = ProviderExecutionGateway(operation_ledger=ledger)
+    gateway = _trusted_gateway(operation_ledger=ledger)
     gateway.register(Provider("reader", frozenset({"lookup"}), lambda p: calls.append(p) or {"value": 1}, effect_class="pure"))
     result = gateway.execute(
         "lookup", {"key": "x"}, principal_id="principal", logical_target="cache:x",
@@ -338,7 +372,7 @@ def test_gateway_pure_provider_does_not_require_or_write_side_effect_ledger(tmp_
 
 def test_gateway_effectful_provider_requires_ledger_and_stable_operation_id():
     calls = []
-    gateway = ProviderExecutionGateway()
+    gateway = _trusted_gateway()
     gateway.register(Provider("writer", frozenset({"write"}), lambda p: calls.append(p), effect_class="idempotent"))
     with pytest.raises(PermissionError, match="provider_operation_ledger_required"):
         gateway.execute(
@@ -365,7 +399,7 @@ def test_gateway_failover_rejects_provider_with_mismatched_effect_contract(tmp_p
     def primary(_payload):
         raise ProviderExecutionFailure("rejected before dispatch", effect_status="not_applied")
 
-    gateway = ProviderExecutionGateway(operation_ledger=ledger)
+    gateway = _trusted_gateway(operation_ledger=ledger)
     gateway.register(
         Provider(
             "primary", frozenset({"payment"}), primary,
@@ -398,7 +432,7 @@ def test_gateway_failover_rejects_provider_with_mismatched_effect_contract(tmp_p
 def test_gateway_retries_prepared_operation_after_authorization_is_restored(tmp_path):
     ledger = ProviderOperationLedger(str(tmp_path / "gateway-auth-retry.sqlite"))
     calls = []
-    gateway = ProviderExecutionGateway(operation_ledger=ledger)
+    gateway = _trusted_gateway(operation_ledger=ledger)
     gateway.register(
         Provider(
             "primary", frozenset({"write"}),
@@ -618,7 +652,7 @@ def test_gateway_recovery_transition_during_effectful_provider_call_is_indetermi
         recovery.incident()
         return {"charged": True}
 
-    gateway = ProviderExecutionGateway(
+    gateway = _trusted_gateway(
         operation_ledger=ledger, recovery_controller=recovery,
     )
     gateway.register(Provider(
@@ -648,7 +682,7 @@ def test_gateway_pure_provider_is_denied_during_recovery_incident():
     recovery = RecoveryController()
     recovery.incident()
     calls = []
-    gateway = ProviderExecutionGateway(recovery_controller=recovery)
+    gateway = _trusted_gateway(recovery_controller=recovery)
     gateway.register(Provider(
         "reader", frozenset({"lookup"}),
         lambda payload: calls.append(payload) or {"value": 1},
@@ -674,7 +708,7 @@ def test_gateway_rejects_invalid_recovery_controller():
 
 def test_gateway_pure_provider_rejects_truthy_non_boolean_authorization():
     calls = []
-    gateway = ProviderExecutionGateway()
+    gateway = _trusted_gateway()
     gateway.register(Provider(
         "reader", frozenset({"lookup"}),
         lambda payload: calls.append(payload) or {"value": "should-not-run"},
