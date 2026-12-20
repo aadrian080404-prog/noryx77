@@ -238,13 +238,17 @@ class OfflineRuntime:
                  snapshot_authenticator: Callable[[OfflineSnapshot], bool],
                  max_snapshot_age: int = MAX_SNAPSHOT_AGE,
                  monotonic_anchor: MonotonicAnchorLike | None = None,
-                 queue_path: str | None = None) -> None:
+                 queue_path: str | None = None,
+                 state_store: object | None = None) -> None:
         if not callable(snapshot_authenticator) or not callable(clock):
             raise TypeError("offline_authenticator_and_clock_required")
         if isinstance(max_snapshot_age, bool) or not isinstance(max_snapshot_age, int) or max_snapshot_age < 0:
             raise ValueError("invalid_max_snapshot_age")
         self._recovery, self._policy, self._verifier = recovery, policy, verifier
         self._clock, self._snapshot_authenticator = clock, snapshot_authenticator
+        # The authoritative commit reader is fixed at composition time. Callers
+        # cannot substitute a fabricated commit list during crash reconciliation.
+        self._state_store = state_store
         if queue_path is None:
             self._queue = OfflineSyncQueue(cipher)
         else:
@@ -280,10 +284,13 @@ class OfflineRuntime:
         if callable(close_queue):
             close_queue()
 
-    def reconcile_with_state(self, state_store) -> dict[str, int]:
+    def reconcile_with_state(self) -> dict[str, int]:
         # Serialize reconciliation against admission. Otherwise a live operation
         # could be mistaken for an abandoned PREPARED record before its commit.
         with self._lock:
+            state_store = self._state_store
+            if state_store is None:
+                raise RuntimeError("offline_authoritative_state_store_required")
             if self._state == OfflineState.EXECUTING:
                 raise RuntimeError("offline_reconciliation_during_execution")
             list_commits = getattr(state_store, "list_commits", None)
