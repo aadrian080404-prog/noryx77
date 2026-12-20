@@ -605,3 +605,12 @@ Implementation commits: `4ed57ef6457b64f0f23357a7102d70f9aadc9ec5` and `226284e8
 Remaining W06/W01/W09/W03/W05/W12 work: authority-controlled key enrollment/rotation and live revocation distribution; durable attestation receipt and audit linkage; binding to Recovery epoch and provider operation identity where relevant; UIF/runtime integration with strict profile behavior; and end-to-end tests proving no unsigned callback can cross the protected commit boundary. A signature authenticates the signer and signed bytes, not semantic truth, calibration or independence of the verifier's operation.
 
 At the time this section was written, CI for the test-bearing HEAD `082cc152df5230f31511e9b81936c75ad9b7f241` was still running. A subsequent code-only hardening commit `226284e817c9d7e8d2260b47ecb00810bdf9ee63` corrected the default epoch clock to return integer seconds and wrapped the pinned-key map in a read-only mapping. No passing CI claim is made for either commit until workflows complete on the exact latest HEAD.
+
+
+## Offline outbox authority hardening — 2026-12-20
+
+A direct-entry audit found that both offline queue implementations exposed promotion methods accepting caller-supplied execution IDs or commit sets. Although the normal `OfflineRuntime` derived those sets from the StateJournal, direct callers could invoke queue promotion without going through that lookup.
+
+The queue promotion and reconciliation methods now require the internal runtime authority capability. `OfflineRuntime.reconcile_with_state` supplies it only after deriving the committed/uncommitted partition from the authoritative state-store commit snapshot; the normal execution path supplies it only after the state commit succeeds. Direct queue calls without that capability fail closed and leave PREPARED records invisible to synchronization.
+
+Tests cover direct promotion denial, direct reconciliation denial, and the existing runtime-mediated crash-window recovery paths. This is an in-process API boundary, not a sandbox against hostile code executing inside the same Python process; process isolation and authenticated cross-process sync authority remain separate deployment requirements.
