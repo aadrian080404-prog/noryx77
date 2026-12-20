@@ -20,11 +20,11 @@ class FakePlatform:
         self.executed.append(action)
         return True
 
-    def execute_network(self, action, request, authorize_peer):
+    def execute_network(self, action, request, resolved_addresses, authorize_peer):
         # Model the trusted transport order using an actual connected socket.
         listener, client, accepted = _connected_loopback_pair()
         try:
-            if authorize_peer(client, ("127.0.0.1",)) is not True:
+            if authorize_peer(client) is not True:
                 return False
             self.executed.append(action)
             return True
@@ -51,7 +51,7 @@ def make_adapter(*, agent_id="agent-1", egress_policy=None, clock=lambda: 10):
     gate.grant(CapabilityGrant("notification", "phone", 1000, 3))
     boundary = AssistantIntegrationBoundary(device_boundary=DeviceRuntimeBoundary(gate))
     platform = FakePlatform()
-    adapter = PlatformExecutionAdapter(platform, boundary, agent_id=agent_id, epoch=3, clock=clock, egress_policy=egress_policy)
+    adapter = PlatformExecutionAdapter(platform, boundary, agent_id=agent_id, epoch=3, clock=clock, egress_policy=egress_policy, resolver=lambda _host, _port, _protocol: ("127.0.0.1",))
     return adapter, platform
 
 
@@ -188,6 +188,7 @@ def test_network_action_denies_platform_without_connected_socket_seam():
     adapter = PlatformExecutionAdapter(
         platform, boundary, agent_id="agent-1", epoch=3,
         clock=lambda: 10, egress_policy=policy,
+        resolver=lambda _host, _port, _protocol: ("127.0.0.1",),
     )
     with pytest.raises(PermissionError, match="connected_socket_peer_evidence_required"):
         adapter.execute(envelope())
@@ -196,10 +197,10 @@ def test_network_action_denies_platform_without_connected_socket_seam():
 
 def test_connected_socket_peer_must_match_dns_snapshot_before_send():
     class MismatchedPeer(FakePlatform):
-        def execute_network(self, action, request, authorize_peer):
+        def execute_network(self, action, request, resolved_addresses, authorize_peer):
             listener, client, server = _connected_loopback_pair()
             try:
-                accepted = authorize_peer(client, ("203.0.113.10",))
+                accepted = authorize_peer(client)
             finally:
                 client.close()
                 server.close()
@@ -219,6 +220,7 @@ def test_connected_socket_peer_must_match_dns_snapshot_before_send():
     adapter = PlatformExecutionAdapter(
         platform, boundary, agent_id="agent-1", epoch=3,
         clock=lambda: 10, egress_policy=policy,
+        resolver=lambda _host, _port, _protocol: ("127.0.0.1",),
     )
     with pytest.raises(PermissionError, match="connected_socket_egress_denied"):
         adapter.execute(envelope())
@@ -228,10 +230,10 @@ def test_connected_socket_peer_must_match_dns_snapshot_before_send():
 
 def test_connected_socket_callback_exception_fails_closed_before_send():
     class CallbackFailure(FakePlatform):
-        def execute_network(self, action, request, authorize_peer):
+        def execute_network(self, action, request, resolved_addresses, authorize_peer):
             listener, client, server = _connected_loopback_pair()
             try:
-                authorize_peer(client, ("127.0.0.1",))
+                authorize_peer(client)
             finally:
                 client.close()
                 server.close()
@@ -249,6 +251,7 @@ def test_connected_socket_callback_exception_fails_closed_before_send():
     adapter = PlatformExecutionAdapter(
         platform, boundary, agent_id="agent-1", epoch=3,
         clock=lambda: 10, egress_policy=policy,
+        resolver=lambda _host, _port, _protocol: ("127.0.0.1",),
     )
     with pytest.raises(PermissionError, match="connected_socket_egress_denied"):
         adapter.execute(envelope())
@@ -257,10 +260,10 @@ def test_connected_socket_callback_exception_fails_closed_before_send():
 
 def test_connected_socket_transport_must_return_exact_true():
     class NonBooleanSuccess(FakePlatform):
-        def execute_network(self, action, request, authorize_peer):
+        def execute_network(self, action, request, resolved_addresses, authorize_peer):
             listener, client, server = _connected_loopback_pair()
             try:
-                authorized = authorize_peer(client, ("127.0.0.1",))
+                authorized = authorize_peer(client)
             finally:
                 client.close()
                 server.close()
@@ -281,6 +284,7 @@ def test_connected_socket_transport_must_return_exact_true():
     adapter = PlatformExecutionAdapter(
         platform, boundary, agent_id="agent-1", epoch=3,
         clock=lambda: 10, egress_policy=policy,
+        resolver=lambda _host, _port, _protocol: ("127.0.0.1",),
     )
     with pytest.raises(PermissionError, match="connected_socket_egress_denied"):
         adapter.execute(envelope())
@@ -289,10 +293,10 @@ def test_connected_socket_transport_must_return_exact_true():
 
 def test_connected_socket_policy_exception_fails_closed():
     class CallbackTransport(FakePlatform):
-        def execute_network(self, action, request, authorize_peer):
+        def execute_network(self, action, request, resolved_addresses, authorize_peer):
             listener, client, server = _connected_loopback_pair()
             try:
-                authorized = authorize_peer(client, ("127.0.0.1",))
+                authorized = authorize_peer(client)
             finally:
                 client.close()
                 server.close()
@@ -316,6 +320,7 @@ def test_connected_socket_policy_exception_fails_closed():
     adapter = PlatformExecutionAdapter(
         platform, boundary, agent_id="agent-1", epoch=3,
         clock=lambda: 10, egress_policy=policy,
+        resolver=lambda _host, _port, _protocol: ("127.0.0.1",),
     )
     with pytest.raises(PermissionError, match="connected_socket_egress_denied"):
         adapter.execute(envelope())
@@ -323,11 +328,11 @@ def test_connected_socket_policy_exception_fails_closed():
 
 def test_connected_socket_seam_must_authorize_exactly_once():
     class DoubleAuthorization(FakePlatform):
-        def execute_network(self, action, request, authorize_peer):
+        def execute_network(self, action, request, resolved_addresses, authorize_peer):
             listener, client, server = _connected_loopback_pair()
             try:
-                first = authorize_peer(client, ("127.0.0.1",))
-                second = authorize_peer(client, ("127.0.0.1",))
+                first = authorize_peer(client)
+                second = authorize_peer(client)
             finally:
                 client.close()
                 server.close()
@@ -347,6 +352,7 @@ def test_connected_socket_seam_must_authorize_exactly_once():
     adapter = PlatformExecutionAdapter(
         platform, boundary, agent_id="agent-1", epoch=3,
         clock=lambda: 10, egress_policy=policy,
+        resolver=lambda _host, _port, _protocol: ("127.0.0.1",),
     )
     with pytest.raises(PermissionError, match="connected_socket_egress_denied"):
         adapter.execute(envelope())
