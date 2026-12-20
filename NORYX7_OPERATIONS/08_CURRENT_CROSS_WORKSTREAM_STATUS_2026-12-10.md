@@ -731,3 +731,11 @@ The first CI run after replacing the offline reconnect booleans completed the Py
 - The existing principal-binding test expected the runtime's established `PermissionError(agent_identity_untrusted)` contract, while the stricter ResourceRouter correctly surfaced a `LookupError` first.
 
 Corrected the three test compositions and normalized the router trust failure to the runtime's established permission-denial contract. These changes are on the current branch; the failing run is retained as a real failed result, not represented as a pass. A fresh exact-HEAD CI result is still required. The earlier Source Secrecy, Runner Smoke and JARVIS Polyglot workflows passed on the preceding code head; Foundation was cancelled and the Python/Core suites failed there.
+
+
+
+### W01 / W04 — AgentRuntime trust-registry outage handling — 2026-12-20
+
+Extended the earlier point-of-use identity revalidation: `AgentRuntime.start()` and `heartbeat()` now treat an exception from the identity registry as an untrusted agent instead of propagating the exception while leaving a previously cached ONLINE state intact. The heartbeat refresh marks the agent UNTRUSTED and clears the aggregate online flag. A regression test covers registry outage between successful start and heartbeat.
+
+This closes a stale-status reporting path in the lifecycle registry. It does not replace point-of-use identity checks in the actual worker dispatch path or provide an independently authenticated registry service.
