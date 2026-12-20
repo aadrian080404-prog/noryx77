@@ -804,3 +804,69 @@ def test_tool_executor_linearizes_identity_revocation_through_provider_dispatch(
         )
     ledger.close()
     registry.close()
+
+
+
+def test_tool_executor_denies_effectful_provider_without_trusted_one_shot_grant(tmp_path):
+    from core.actions import ActionGate, AuthorizationAuthority
+    from core.contracts import ActionSpec
+    from core.identity import AgentIdentityAuthority, IdentityRegistry
+    from core.limits import RuntimeLimits
+    from core.policy import PolicyEngine
+    from core.provider_resilience import ResilientProviderExecutor
+    from core.provider_router import ProviderRouter
+    from core.security import SecurityBoundary
+    from core.tools import ToolExecutor
+    from core.verification import VerificationEngine
+
+    ledger = ProviderOperationLedger(str(tmp_path / "provider-auth-required.sqlite"))
+    calls = []
+    router = ProviderRouter()
+    router.register(Provider(
+        "writer", frozenset({"payments"}),
+        lambda payload: calls.append(payload) or {"applied": True},
+        effect_class="non_idempotent", contract_version="v1",
+    ))
+    verifier = VerificationEngine()
+    policy = PolicyEngine()
+    registry = IdentityRegistry()
+    principal, _ = AgentIdentityAuthority.generate("untrusted-dispatch-attempt")
+    registry.register(principal)
+    authority = AuthorizationAuthority(
+        b"t" * 32, identity_registry=registry,
+    )
+    tool = ToolExecutor(
+        ActionGate(
+            policy, SecurityBoundary(policy, verifier), RuntimeLimits(),
+            authorization=authority,
+        ),
+        verifier,
+        provider_executor=ResilientProviderExecutor(
+            router, operation_ledger=ledger,
+        ),
+        require_explicit_effect_class=True,
+    )
+    tool.capabilities.register(
+        "payments", lambda *_: {"legacy_handler_must_not_run": True},
+        effect_class="non_idempotent",
+    )
+
+    output, check = tool.execute(
+        ActionSpec(
+            "unauthorized-payment", "payments", target="merchant:1",
+            execution_id="unauthorized-execution",
+        ),
+        execution_id="unauthorized-execution", principal=principal,
+    )
+
+    assert output is None
+    assert check.valid is False
+    assert check.reason == "trusted_provider_action_authorization_required"
+    assert calls == []
+    assert ledger.get(
+        __import__("core.tools", fromlist=["provider_operation_id"]).provider_operation_id(
+            "unauthorized-execution", "unauthorized-payment",
+        )
+    ) is None
+    ledger.close()
+    registry.close()
