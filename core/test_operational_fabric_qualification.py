@@ -263,3 +263,20 @@ def test_protected_dispatch_rejects_arbitrary_worker_callback():
         )
     assert direct_calls == []
 
+
+
+
+def test_resource_router_rejects_truthy_non_boolean_identity_trust():
+    class TruthyRegistry(IdentityRegistry):
+        def is_trusted(self, identity):
+            return 1
+
+    registry = TruthyRegistry()
+    identity, _ = AgentIdentityAuthority.generate("truthy-agent")
+    registry.register(identity)
+    router = ResourceRouter(registry)
+    agent = QualifiedAgent("truthy-agent", identity, VerificationEngine())
+
+    with pytest.raises(ValueError, match="untrusted"):
+        router.register(agent)
+    assert router.identity_is_trusted("truthy-agent") is False
