@@ -39,7 +39,7 @@ def test_prepared_record_survives_restart_but_is_not_sync_visible(tmp_path):
     assert len(reopened) == 1
     assert reopened.decrypt("exec-1") == b"approved"
     assert reopened.snapshot() == ()
-    reopened.mark_committed("exec-1")
+    reopened.mark_committed("exec-1", _authority=_OFFLINE_RECONCILIATION_AUTHORITY)
     assert len(reopened.snapshot()) == 1
     reopened.close()
 
@@ -48,7 +48,7 @@ def test_committed_record_survives_restart_and_acknowledgement(tmp_path):
     path = tmp_path / "offline.db"
     queue = DurableOfflineSyncQueue(str(path), Cipher())
     queue.enqueue(execution(), b"approved")
-    queue.mark_committed("exec-1")
+    queue.mark_committed("exec-1", _authority=_OFFLINE_RECONCILIATION_AUTHORITY)
     queue.close()
 
     reopened = DurableOfflineSyncQueue(str(path), Cipher())
@@ -107,6 +107,16 @@ def test_queue_reconciliation_rejects_caller_supplied_authority_sets(tmp_path):
     queue.enqueue(execution("exec-1"), b"approved")
     with pytest.raises(PermissionError, match="authoritative_runtime"):
         queue.reconcile(committed={"exec-1"}, not_committed=set())
+    assert queue.snapshot() == ()
+    assert queue.prepared_execution_ids() == ("exec-1",)
+    queue.close()
+
+
+def test_queue_commit_promotion_rejects_direct_caller(tmp_path):
+    queue = DurableOfflineSyncQueue(str(tmp_path / "offline.db"), Cipher())
+    queue.enqueue(execution("exec-1"), b"approved")
+    with pytest.raises(PermissionError, match="authoritative_runtime"):
+        queue.mark_committed("exec-1")
     assert queue.snapshot() == ()
     assert queue.prepared_execution_ids() == ("exec-1",)
     queue.close()
