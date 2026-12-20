@@ -74,7 +74,7 @@ class ProviderExecutionGateway:
             recovery_controller=recovery_controller,
         )
         self._providers: dict[str, Provider] = {}
-        self._require_canonical_dispatch = False
+        self._require_canonical_dispatch = True
 
     def _bind_canonical_dispatch(self) -> None:
         """Require the JARVIS composition's post-ActionGate dispatch marker."""
