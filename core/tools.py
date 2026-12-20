@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 import hashlib
 
-from .actions import ActionGate
+from .actions import ActionGate, AuthorizationAuthority
 from .contracts import ActionSpec, VerificationResult
 from .limits import RuntimeLimits
 from .policy import PolicyEngine
@@ -214,7 +214,7 @@ class ToolExecutor:
                 or grant is None
                 or type(principal) is not AgentIdentity
                 or not principal.is_well_formed()
-                or type(getattr(authority, "has_trusted_identity_registry", None)) is not bool
+                or type(authority) is not AuthorizationAuthority
                 or authority.has_trusted_identity_registry is not True
             ):
                 return None, VerificationResult(
