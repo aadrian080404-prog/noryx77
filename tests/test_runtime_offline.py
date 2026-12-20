@@ -280,3 +280,27 @@ def test_protected_profile_rejects_offline_commit_without_independent_semantic_e
         runtime.close()
         recovery.close()
         qualifications.close()
+
+
+def test_in_memory_offline_queue_rejects_direct_commit_and_reconciliation(tmp_path):
+    import pytest
+    from core.offline import OfflineExecution
+
+    runtime = _runtime()
+    runtime.install_offline_snapshot(_snapshot("exec-1"))
+    payload = b"prepared"
+    execution = OfflineExecution(
+        "exec-1", "exec-1", "local-analysis", "compute_local",
+        hashlib.sha256(payload).hexdigest(), "0",
+    )
+    queue = runtime.offline.queue
+    queue.enqueue(execution, payload)
+
+    with pytest.raises(PermissionError, match="authoritative_runtime"):
+        queue.mark_committed("exec-1")
+    with pytest.raises(PermissionError, match="authoritative_runtime"):
+        queue.reconcile(committed={"exec-1"}, not_committed=set())
+
+    assert queue.snapshot() == ()
+    assert queue.prepared_execution_ids() == ("exec-1",)
+    runtime.close()
