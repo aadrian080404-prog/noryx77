@@ -51,9 +51,9 @@ def test_unknown_capability_has_no_metadata():
 
 
 def test_side_effecting_capability_uses_durable_provider_executor(tmp_path):
-    from core.actions import ActionGate
+    from core.actions import ActionGate, AuthorizationAuthority
     from core.contracts import ActionSpec, VerificationResult
-    from core.identity import AgentIdentityAuthority
+    from core.identity import AgentIdentityAuthority, IdentityRegistry
     from core.limits import RuntimeLimits
     from core.provider_operation_ledger import ProviderOperationLedger
     from core.provider_resilience import ResilientProviderExecutor
@@ -73,7 +73,16 @@ def test_side_effecting_capability_uses_durable_provider_executor(tmp_path):
 
     policy = AllowPolicy()
     verifier = Verifier()
-    gate = ActionGate(policy, SecurityBoundary(policy, verifier), RuntimeLimits())
+    registry = IdentityRegistry()
+    identity, _ = AgentIdentityAuthority.generate("principal-1")
+    registry.register(identity)
+    authorization = AuthorizationAuthority(
+        b"c" * 32, identity_registry=registry,
+    )
+    gate = ActionGate(
+        policy, SecurityBoundary(policy, verifier), RuntimeLimits(),
+        authorization=authorization,
+    )
     ledger = ProviderOperationLedger(str(tmp_path / "tool-provider-ledger.sqlite"))
     provider = ResilientProviderExecutor(operation_ledger=ledger)
     calls = []
@@ -88,14 +97,16 @@ def test_side_effecting_capability_uses_durable_provider_executor(tmp_path):
         "charge", lambda *_: pytest.fail("raw handler must not execute"),
         effect_class="non_idempotent",
     )
-    identity, _ = AgentIdentityAuthority.generate("principal-1")
     action = ActionSpec(
         action_id="stable-charge-1", action_type="charge",
         target="merchant:42", parameters={"amount": 125},
-        execution_id="execution-1",
+        requires_authorization=True, execution_id="execution-1",
     )
+    grant = authorization.issue(action, "execution-1", principal=identity)
 
-    output, check = tools.execute(action, execution_id="execution-1", principal=identity)
+    output, check = tools.execute(
+        action, execution_id="execution-1", principal=identity, grant=grant,
+    )
     assert check.valid is True
     assert output == {"receipt": "accepted"}
     import hashlib
@@ -111,7 +122,9 @@ def test_side_effecting_capability_uses_durable_provider_executor(tmp_path):
     assert record.attempt_count == 1
     assert calls == [{"payload": {"amount": 125}, "operation_id": operation_id}]
 
-    replay_output, replay_check = tools.execute(action, execution_id="execution-1", principal=identity)
+    replay_output, replay_check = tools.execute(
+        action, execution_id="execution-1", principal=identity, grant=grant,
+    )
     assert replay_output is None
     assert replay_check.valid is False
     assert ledger.get(operation_id).attempt_count == 1
@@ -132,6 +145,7 @@ def test_side_effecting_capability_uses_durable_provider_executor(tmp_path):
         )
     assert len(calls) == 1
     ledger.close()
+    registry.close()
 
 
 def test_side_effecting_capability_fails_closed_without_ledger():
