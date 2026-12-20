@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from enum import Enum
 import hashlib
 import json
+import secrets
 import threading
 from typing import Callable, Protocol, TypeVar
 
@@ -20,6 +21,27 @@ MAX_SNAPSHOT_AGE = 86_400
 # deriving the decision from the authoritative StateJournal.
 _OFFLINE_RECONCILIATION_AUTHORITY = object()
 _OFFLINE_ACKNOWLEDGEMENT_AUTHORITY = object()
+
+@dataclass(frozen=True, slots=True)
+class OfflineReconnectChallenge:
+    nonce: str
+    principal_id: str
+    snapshot_id: str
+    issued_at: int
+    expires_at: int
+
+
+@dataclass(frozen=True, slots=True)
+class OfflineReconnectEvidence:
+    nonce: str
+    principal_id: str
+    snapshot_id: str
+    peer_identity: str
+    channel_binding_digest: str
+    issued_at: int
+    expires_at: int
+    proof: bytes
+
 
 class OfflineState(str, Enum):
     ONLINE = "online"
@@ -245,7 +267,8 @@ class OfflineRuntime:
                  monotonic_anchor: MonotonicAnchorLike | None = None,
                  queue_path: str | None = None,
                  state_store: object | None = None,
-                 sync_acknowledgement_trust_store: OfflineSyncAcknowledgementTrustStore | None = None) -> None:
+                 sync_acknowledgement_trust_store: OfflineSyncAcknowledgementTrustStore | None = None,
+                 reconnect_evidence_verifier: Callable[[OfflineReconnectChallenge, OfflineReconnectEvidence], bool] | None = None) -> None:
         if not callable(snapshot_authenticator) or not callable(clock):
             raise TypeError("offline_authenticator_and_clock_required")
         if isinstance(max_snapshot_age, bool) or not isinstance(max_snapshot_age, int) or max_snapshot_age < 0:
@@ -258,6 +281,10 @@ class OfflineRuntime:
         if sync_acknowledgement_trust_store is not None and type(sync_acknowledgement_trust_store) is not OfflineSyncAcknowledgementTrustStore:
             raise TypeError("offline_sync_acknowledgement_trust_store_required")
         self._sync_acknowledgement_trust_store = sync_acknowledgement_trust_store
+        if reconnect_evidence_verifier is not None and not callable(reconnect_evidence_verifier):
+            raise TypeError("offline_reconnect_evidence_verifier_required")
+        self._reconnect_evidence_verifier = reconnect_evidence_verifier
+        self._pending_reconnect_challenge: OfflineReconnectChallenge | None = None
         if queue_path is None:
             self._queue = OfflineSyncQueue(cipher)
         else:
@@ -420,12 +447,68 @@ class OfflineRuntime:
             self._state = OfflineState.SYNC_PENDING
         return envelope
 
-    def reconnect(self, *, authenticated: bool, channel_verified: bool) -> tuple[SyncEnvelope, ...]:
-        if authenticated is not True or channel_verified is not True:
-            raise OfflineDeniedError("secure_reconnect_required")
+    def begin_reconnect(self) -> OfflineReconnectChallenge:
+        """Create a one-use challenge for the trusted transport connector."""
         with self._lock:
-            if self._snapshot is None or not self._authenticated_snapshot(self._snapshot):
+            snapshot = self._snapshot
+            if snapshot is None or not self._authenticated_snapshot(snapshot):
                 raise OfflineDeniedError("offline_snapshot_required")
+            if self._reconnect_evidence_verifier is None:
+                raise OfflineDeniedError("offline_reconnect_connector_verifier_required")
+            try:
+                now = self._clock()
+            except Exception:
+                raise OfflineDeniedError("offline_reconnect_clock_unavailable") from None
+            if type(now) is not int or now <= 0:
+                raise OfflineDeniedError("offline_reconnect_clock_invalid")
+            challenge = OfflineReconnectChallenge(
+                nonce=secrets.token_hex(32), principal_id=snapshot.principal_id,
+                snapshot_id=snapshot.snapshot_id, issued_at=now, expires_at=now + 60,
+            )
+            self._pending_reconnect_challenge = challenge
+            self._state = OfflineState.RECONNECTING
+            return challenge
+
+    def reconnect(self, *, challenge: OfflineReconnectChallenge,
+                  evidence: OfflineReconnectEvidence) -> tuple[SyncEnvelope, ...]:
+        """Accept evidence only after the composed connector verifies live channel binding."""
+        with self._lock:
+            pending = self._pending_reconnect_challenge
+            snapshot = self._snapshot
+            verifier = self._reconnect_evidence_verifier
+            self._pending_reconnect_challenge = None
+            if (verifier is None or type(challenge) is not OfflineReconnectChallenge
+                    or type(evidence) is not OfflineReconnectEvidence or pending is None
+                    or challenge != pending or snapshot is None
+                    or not self._authenticated_snapshot(snapshot)):
+                raise OfflineDeniedError("offline_reconnect_evidence_required")
+            try:
+                now = self._clock()
+                valid = (
+                    type(now) is int and challenge.issued_at <= now < challenge.expires_at
+                    and evidence.nonce == challenge.nonce
+                    and evidence.principal_id == challenge.principal_id == snapshot.principal_id
+                    and evidence.snapshot_id == challenge.snapshot_id == snapshot.snapshot_id
+                    and type(evidence.peer_identity) is str and bool(evidence.peer_identity.strip())
+                    and type(evidence.channel_binding_digest) is str
+                    and len(evidence.channel_binding_digest) == 64
+                    and all(ch in "0123456789abcdef" for ch in evidence.channel_binding_digest)
+                    and type(evidence.issued_at) is int
+                    and challenge.issued_at <= evidence.issued_at <= now
+                    and type(evidence.expires_at) is int
+                    and now < evidence.expires_at <= challenge.expires_at
+                    and type(evidence.proof) is bytes and 1 <= len(evidence.proof) <= 4096
+                )
+            except Exception:
+                valid = False
+            if not valid:
+                raise OfflineDeniedError("offline_reconnect_evidence_invalid")
+            try:
+                verified = verifier(challenge, evidence)
+            except Exception:
+                verified = False
+            if verified is not True:
+                raise OfflineDeniedError("offline_reconnect_channel_not_authenticated")
             self._state = OfflineState.SYNCING
             return self._queue.snapshot()
 
