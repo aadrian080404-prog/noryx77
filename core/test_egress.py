@@ -378,47 +378,75 @@ def test_egress_policy_rejects_malformed_or_oversized_sqlite_paths(path, message
 
 
 
-def test_connected_peer_must_match_exact_dns_resolution_snapshot():
+def _connected_loopback_pair():
+    import socket
+
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+    client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    client.connect(listener.getsockname())
+    accepted, _ = listener.accept()
+    return listener, client, accepted
+
+
+def test_connected_peer_is_derived_from_actual_socket_and_matches_dns_snapshot():
     policy = EgressPolicy(clock=lambda: 10)
     policy.allow("browser", "example.com", 443)
     policy.open_network_lease("dns-bound", expires_at=20)
     request = EgressRequest("browser", "example.com", 443)
-
-    assert policy.authorize_connected_peer(
-        request, peer_address="203.0.113.8",
-        resolved_addresses=("203.0.113.8", "2001:db8::8"),
-    )
-    assert not policy.authorize_connected_peer(
-        request, peer_address="203.0.113.9",
-        resolved_addresses=("203.0.113.8", "2001:db8::8"),
-    )
-    assert not policy.authorize_connected_peer(
-        request, peer_address="203.0.113.8",
-        resolved_addresses=("203.0.113.8", "203.0.113.8"),
-    )
-    policy.close()
+    listener, client, accepted = _connected_loopback_pair()
+    try:
+        assert policy.authorize_connected_peer(
+            request, connected_socket=client,
+            resolved_addresses=("127.0.0.1",),
+        )
+        assert not policy.authorize_connected_peer(
+            request, connected_socket=client,
+            resolved_addresses=("203.0.113.8",),
+        )
+        assert not policy.authorize_connected_peer(
+            request, connected_socket=client,
+            resolved_addresses=("127.0.0.1", "127.0.0.1"),
+        )
+        with pytest.raises(TypeError):
+            policy.authorize_connected_peer(
+                request, peer_address="127.0.0.1",
+                resolved_addresses=("127.0.0.1",),
+            )
+    finally:
+        client.close()
+        accepted.close()
+        listener.close()
+        policy.close()
 
 
 @pytest.mark.parametrize(
-    "peer, resolved",
+    "resolved",
     [
-        ("127.0.0.1%lo", ("127.0.0.1",)),
-        ("not-an-ip", ("127.0.0.1",)),
-        ("127.0.0.1", ("not-an-ip",)),
-        ("::ffff:127.0.0.1", ("::ffff:127.0.0.1",)),
-        ("127.0.0.1", ()),
-        ("127.0.0.1", tuple(f"192.0.2.{i}" for i in range(65))),
+        ("127.0.0.1%lo",),
+        ("not-an-ip",),
+        ("::ffff:127.0.0.1",),
+        (),
+        tuple(f"192.0.2.{i}" for i in range(65)),
+        ("127.0.0.1", "127.0.0.1"),
     ],
 )
-def test_connected_peer_binding_rejects_malformed_or_ambiguous_dns_evidence(peer, resolved):
+def test_connected_peer_binding_rejects_malformed_or_ambiguous_dns_evidence(resolved):
     policy = EgressPolicy(clock=lambda: 10)
     policy.allow("browser", "example.com", 443)
     policy.open_network_lease("dns-bound", expires_at=20)
     request = EgressRequest("browser", "example.com", 443)
-    assert not policy.authorize_connected_peer(
-        request, peer_address=peer, resolved_addresses=resolved,
-    )
-    policy.close()
+    listener, client, accepted = _connected_loopback_pair()
+    try:
+        assert not policy.authorize_connected_peer(
+            request, connected_socket=client, resolved_addresses=resolved,
+        )
+    finally:
+        client.close()
+        accepted.close()
+        listener.close()
+        policy.close()
 
 
 def test_connected_peer_binding_still_obeys_live_lease_and_host_rule():
@@ -427,13 +455,19 @@ def test_connected_peer_binding_still_obeys_live_lease_and_host_rule():
     policy.allow("browser", "example.com", 443)
     policy.open_network_lease("dns-bound", expires_at=20)
     request = EgressRequest("browser", "example.com", 443)
-    assert policy.authorize_connected_peer(
-        request, peer_address="203.0.113.8",
-        resolved_addresses=("203.0.113.8",),
-    )
-    now[0] = 20
-    assert not policy.authorize_connected_peer(
-        request, peer_address="203.0.113.8",
-        resolved_addresses=("203.0.113.8",),
-    )
-    policy.close()
+    listener, client, accepted = _connected_loopback_pair()
+    try:
+        assert policy.authorize_connected_peer(
+            request, connected_socket=client,
+            resolved_addresses=("127.0.0.1",),
+        )
+        now[0] = 20
+        assert not policy.authorize_connected_peer(
+            request, connected_socket=client,
+            resolved_addresses=("127.0.0.1",),
+        )
+    finally:
+        client.close()
+        accepted.close()
+        listener.close()
+        policy.close()
