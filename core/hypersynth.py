@@ -351,7 +351,7 @@ class Hypersynth:
                     if (
                         type(authenticated_principal) is not AgentIdentity
                         or not authenticated_principal.is_well_formed()
-                        or not self.principal_registry.is_trusted(authenticated_principal)
+                        or self.principal_registry.is_trusted(authenticated_principal) is not True
                     ):
                         raise PermissionError("worker_authenticated_principal_not_trusted")
                     if (
@@ -367,7 +367,7 @@ class Hypersynth:
                     if (
                         type(worker_identity) is not AgentIdentity
                         or type(identity_registry) is not type(self.principal_registry)
-                        or not identity_registry.is_trusted(worker_identity)
+                        or identity_registry.is_trusted(worker_identity) is not True
                     ):
                         raise PermissionError("worker_agent_identity_not_trusted")
                     capability_metadata = (
