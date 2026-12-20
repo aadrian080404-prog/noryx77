@@ -156,7 +156,9 @@ class OfflineSyncQueue:
             self._statuses[execution.execution_id] = "prepared"
             return envelope
 
-    def mark_committed(self, execution_id: str) -> None:
+    def mark_committed(self, execution_id: str, *, _authority=None) -> None:
+        if _authority is not _OFFLINE_RECONCILIATION_AUTHORITY:
+            raise PermissionError("offline_commit_requires_authoritative_runtime")
         _bounded(execution_id, "execution_id")
         with self._lock:
             if execution_id not in self._records:
@@ -385,7 +387,10 @@ class OfflineRuntime:
                     raise OfflineDeniedError("offline_result_unverified")
                 commit_attempted = True
                 commit(execution, produced)  # type: ignore[arg-type]
-                self._queue.mark_committed(execution.execution_id)
+                self._queue.mark_committed(
+                    execution.execution_id,
+                    _authority=_OFFLINE_RECONCILIATION_AUTHORITY,
+                )
             self._recovery.run_if_normal(critical, expected_epoch=epoch)
         except Exception:
             if envelope is not None and not commit_attempted:
