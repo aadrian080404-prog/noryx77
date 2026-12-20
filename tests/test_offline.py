@@ -188,7 +188,11 @@ def test_commit_exception_keeps_prepared_record_out_of_sync_until_reconciliation
     assert len(runtime.queue) == 1
     assert runtime.queue.snapshot() == ()
     assert runtime.queue.prepared_execution_ids() == ("exec-1",)
-    assert runtime.queue.reconcile(committed=set(), not_committed={"exec-1"}) == {
+    class EmptyAuthoritativeState:
+        def list_commits(self):
+            return ()
+
+    assert runtime.reconcile_with_state(EmptyAuthoritativeState()) == {
         "promoted": 0, "discarded": 1,
     }
     assert len(runtime.queue) == 0
