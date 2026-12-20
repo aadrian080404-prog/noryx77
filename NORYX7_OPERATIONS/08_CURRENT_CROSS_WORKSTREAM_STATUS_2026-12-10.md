@@ -614,3 +614,12 @@ A direct-entry audit found that both offline queue implementations exposed promo
 The queue promotion and reconciliation methods now require the internal runtime authority capability. `OfflineRuntime.reconcile_with_state` supplies it only after deriving the committed/uncommitted partition from the authoritative state-store commit snapshot; the normal execution path supplies it only after the state commit succeeds. Direct queue calls without that capability fail closed and leave PREPARED records invisible to synchronization.
 
 Tests cover direct promotion denial, direct reconciliation denial, and the existing runtime-mediated crash-window recovery paths. This is an in-process API boundary, not a sandbox against hostile code executing inside the same Python process; process isolation and authenticated cross-process sync authority remain separate deployment requirements.
+
+
+### Offline reconciliation follow-up — 2026-12-20
+
+A second boundary review found that the first authority hardening still accepted the state reader as an argument to `reconcile_with_state`. A caller with access to the runtime could therefore supply a substitute object implementing `list_commits` and influence the promotion/discard decision while the queue itself correctly required its internal marker.
+
+The state reader is now fixed when `OfflineRuntime` is constructed. The canonical `NORYXRuntime.configure_offline` composition injects its own state store, and `reconcile_with_state()` no longer accepts a per-call reader. Missing composition-time state authority fails closed. Regression coverage asserts that a caller cannot substitute a different reader at reconciliation time.
+
+This closes the per-call state-reader substitution path at the runtime API boundary. It does not sandbox hostile Python executing inside the same process, and it does not authenticate remote synchronization acknowledgements. Queue `acknowledge` remains a destructive data-retention operation that must be reached only after a separately authenticated remote acknowledgement; the current boolean reconnect/channel contract is not itself a cryptographic acknowledgement receipt. That sync-finality gate remains open.
