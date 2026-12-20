@@ -471,3 +471,26 @@ def test_connected_peer_binding_still_obeys_live_lease_and_host_rule():
         accepted.close()
         listener.close()
         policy.close()
+
+
+def test_connected_peer_binding_rejects_socket_subclass_with_spoofed_peer(tmp_path):
+    import socket
+
+    policy = EgressPolicy(clock=lambda: 10)
+    policy.allow("browser", "example.com", 443)
+    policy.open_network_lease("dns-bound", expires_at=20)
+    request = EgressRequest("browser", "example.com", 443)
+
+    class SpoofedSocket(socket.socket):
+        def getpeername(self):
+            return ("127.0.0.1", 443)
+
+    spoofed = SpoofedSocket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        assert not policy.authorize_connected_peer(
+            request, connected_socket=spoofed,
+            resolved_addresses=("127.0.0.1",),
+        )
+    finally:
+        spoofed.close()
+        policy.close()
