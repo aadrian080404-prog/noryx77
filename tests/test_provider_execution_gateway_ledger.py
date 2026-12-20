@@ -816,7 +816,7 @@ def test_tool_executor_denies_effectful_provider_without_trusted_one_shot_grant(
     from core.provider_resilience import ResilientProviderExecutor
     from core.provider_router import ProviderRouter
     from core.security import SecurityBoundary
-    from core.tools import ToolExecutor
+    from core.tools import ToolExecutor, provider_operation_id
     from core.verification import VerificationEngine
 
     ledger = ProviderOperationLedger(str(tmp_path / "provider-auth-required.sqlite"))
@@ -863,10 +863,9 @@ def test_tool_executor_denies_effectful_provider_without_trusted_one_shot_grant(
     assert check.valid is False
     assert check.reason == "trusted_provider_action_authorization_required"
     assert calls == []
-    assert ledger.get(
-        __import__("core.tools", fromlist=["provider_operation_id"]).provider_operation_id(
-            "unauthorized-execution", "unauthorized-payment",
-        )
-    ) is None
+    operation_id = provider_operation_id(
+        "unauthorized-execution", "unauthorized-payment",
+    )
+    assert ledger.get(operation_id) is None
     ledger.close()
     registry.close()
