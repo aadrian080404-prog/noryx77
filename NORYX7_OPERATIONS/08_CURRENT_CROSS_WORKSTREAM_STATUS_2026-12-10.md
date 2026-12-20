@@ -660,3 +660,10 @@ A cross-fabric audit found that the canonical ExecutionFabric.execute boundary t
 The execution boundary now admits an action only when the callback returns the exact boolean True. Regression tests exercise integer, string, object and None results and verify that the adapter is never invoked; a positive exact-True case confirms normal execution remains available.
 
 This is a local decision-contract hardening. It does not authenticate the callback's origin, provide process isolation, or prove that every external side effect is forced through ExecutionFabric. Those remain separate composition and OS/platform enforcement requirements.
+
+
+### Exact-boolean identity trust at protected admission — 2026-12-20
+
+The protected HYPERSYNTH worker-envelope admission path and the runtime principal-binding helper now require the identity registry to return the exact boolean True. This removes truthiness-based admission through integer 1 or other non-boolean values at these two identity checks.
+
+This does not replace cryptographic principal proof, live revalidation at every dispatch and result-admission edge, nor authenticated registry provenance. It is a strict return-contract check at the inspected call sites.
