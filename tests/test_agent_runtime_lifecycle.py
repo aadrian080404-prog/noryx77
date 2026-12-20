@@ -76,7 +76,9 @@ def test_require_online_fails_closed_on_invalid_clock():
 
 
 def test_agent_runtime_heartbeat_marks_agent_untrusted_when_registry_raises():
-    runtime, agent, registry = build_runtime()
+    router = Router()
+    registry = IdentityRegistry()
+    runtime = AgentRuntime(router, registry, clock=lambda: 10)
     runtime.start()
     registry.is_trusted = lambda identity: (_ for _ in ()).throw(RuntimeError("registry unavailable"))
 
@@ -85,4 +87,4 @@ def test_agent_runtime_heartbeat_marks_agent_untrusted_when_registry_raises():
     assert statuses[0].state == "UNTRUSTED"
     assert runtime.online is False
     with pytest.raises(RuntimeError, match="agent_offline"):
-        runtime.require_online(agent.agent_id)
+        runtime.require_online("agent-1")
