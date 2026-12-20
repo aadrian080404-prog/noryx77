@@ -806,9 +806,9 @@ def test_tool_executor_linearizes_identity_revocation_through_provider_dispatch(
     try:
         assert provider_started.wait(timeout=5)
         revoker.start()
-        # The authorization/identity locks remain held across the admitted
-        # provider call, so revocation cannot linearize in the dispatch window.
-        assert not revoked.wait(timeout=0.1)
+        # Grant admission has already linearized. Revocation may complete
+        # while this admitted provider operation remains in flight.
+        assert revoked.wait(timeout=0.2)
     finally:
         release_provider.set()
         worker.join(timeout=5)
