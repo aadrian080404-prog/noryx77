@@ -637,3 +637,10 @@ This is an API-boundary hardening only. The current `OfflineRuntime.acknowledge_
 `EgressPolicy.authorize_connected_peer` no longer accepts a caller-supplied peer IP string. It now requires an actual connected Python socket and derives the remote address from `getpeername()`, then checks membership in the supplied DNS resolution snapshot and re-evaluates the live egress lease/rule. Tests now use real loopback sockets and cover mismatched/duplicate/malformed DNS evidence, expiry and rejection of the old string-based API.
 
 The resolver snapshot remains an input from the trusted connector path; this method does not independently perform DNS resolution. It also does not install an OS firewall, constrain arbitrary socket creation outside the NORYX7 connector, or prove that every egress path uses this policy. OS-level enforcement remains OPEN.
+
+
+### Secure-boot final measurement binding — 2026-12-20
+
+`SecureBootChain.admit` no longer accepts a caller-supplied final digest. The final system measurement provider is bound when the chain is composed; admission fails closed when no provider exists, the provider raises, or its output is malformed. Tests reject the old argument-injection path.
+
+This closes caller-supplied digest substitution at the API boundary only. It does not create a TPM/TEE/UEFI measurement adapter. Until a trusted hardware/platform measurement provider is implemented and independently validated, this remains a software chain verifier, not verified boot or hardware attestation.
