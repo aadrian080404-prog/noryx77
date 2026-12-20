@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import ipaddress
+import socket
 import sqlite3
 import threading
 import time
@@ -322,26 +323,29 @@ class EgressPolicy:
         self,
         request: EgressRequest,
         *,
-        peer_address: str,
+        connected_socket: socket.socket,
         resolved_addresses: tuple[str, ...] | list[str],
     ) -> bool:
-        """Bind the connected socket peer to the exact DNS resolution snapshot.
+        """Bind authorization to the peer reported by an actual connected socket.
 
-        The caller must pass addresses returned by its resolver and the peer
-        address reported by the connected socket, immediately before sending
-        application data. This detects resolution/connect substitution; it
-        does not itself perform DNS resolution or install an OS firewall.
+        The peer address is read here via getpeername(); it is never accepted
+        as a caller-supplied string. DNS addresses must come from the trusted
+        resolver snapshot used by the connector. This still does not install
+        an OS firewall or prevent a caller from bypassing this API entirely.
         """
-        if type(request) is not EgressRequest:
+        if type(request) is not EgressRequest or not isinstance(connected_socket, socket.socket):
             return False
         if type(resolved_addresses) not in (tuple, list) or not 1 <= len(resolved_addresses) <= 64:
             return False
         try:
-            peer = self._canonical_peer_address(peer_address)
+            peer_info = connected_socket.getpeername()
+            if type(peer_info) not in (tuple, list) or not peer_info:
+                return False
+            peer = self._canonical_peer_address(peer_info[0])
             resolved = tuple(
                 self._canonical_peer_address(address) for address in resolved_addresses
             )
-        except (TypeError, ValueError, UnicodeError):
+        except (OSError, TypeError, ValueError, UnicodeError):
             return False
         if len(set(resolved)) != len(resolved) or peer not in resolved:
             return False
