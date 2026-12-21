@@ -378,6 +378,80 @@ def test_reconnect_rejects_truthy_non_boolean_connector_verification():
         runtime.reconnect(challenge=challenge, evidence=evidence)
 
 
+def test_offline_runtime_rejects_concurrent_execution_and_snapshot_replacement():
+    import threading
+
+    runtime = make_runtime()
+    runtime.install_snapshot(make_snapshot())
+    entered = threading.Event()
+    release = threading.Event()
+    errors = []
+
+    def execute():
+        entered.set()
+        assert release.wait(timeout=2)
+        return {"ok": True}
+
+    worker = threading.Thread(target=lambda: _capture_error(
+        errors,
+        lambda: runtime.execute(
+            execution=make_execution(),
+            payload=b"approved",
+            execute=execute,
+            commit=lambda *_: None,
+        ),
+    ))
+    worker.start()
+    assert entered.wait(timeout=1)
+    second_payload = b"second"
+    second_execution = replace(
+        make_execution(second_payload),
+        execution_id="exec-2",
+    )
+    with pytest.raises(OfflineDeniedError, match="execution_already_in_progress"):
+        runtime.execute(
+            execution=second_execution,
+            payload=second_payload,
+            result={"ok": True},
+            commit=lambda *_: None,
+        )
+    with pytest.raises(OfflineDeniedError, match="snapshot_change_during_execution"):
+        runtime.install_snapshot(make_snapshot(snapshot_id="snap-2"))
+    release.set()
+    worker.join(timeout=2)
+    assert not worker.is_alive()
+    assert not errors
+    assert runtime.state.value == "sync_pending"
+
+
+def test_reconnect_clock_callback_runs_outside_runtime_lock():
+    import threading
+
+    runtime = make_runtime(reconnect_evidence_verifier=lambda challenge, evidence: True)
+    runtime.install_snapshot(make_snapshot())
+    challenge = runtime.begin_reconnect()
+    from core.offline import OfflineReconnectEvidence
+
+    evidence = OfflineReconnectEvidence(
+        nonce=challenge.nonce, principal_id=challenge.principal_id,
+        snapshot_id=challenge.snapshot_id, peer_identity="peer",
+        channel_binding_digest="e" * 64, issued_at=challenge.issued_at,
+        expires_at=challenge.expires_at, proof=b"connector-proof",
+    )
+    observed = threading.Event()
+
+    def clock():
+        worker = threading.Thread(target=lambda: (runtime.state, observed.set()))
+        worker.start()
+        worker.join(timeout=1)
+        assert observed.is_set(), "runtime lock held while clock callback ran"
+        return 100
+
+    runtime._clock = clock
+    runtime.reconnect(challenge=challenge, evidence=evidence)
+    assert runtime.state.value == "syncing"
+
+
 def test_reconnect_connector_verifier_runs_outside_runtime_lock():
     import threading
 
