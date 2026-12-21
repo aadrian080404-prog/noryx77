@@ -534,6 +534,10 @@ class OfflineRuntime:
             if (verifier is None or type(challenge) is not OfflineReconnectChallenge
                     or type(evidence) is not OfflineReconnectEvidence
                     or challenge != pending or not authenticated):
+                self._state = (
+                    OfflineState.SYNC_PENDING if len(self._queue)
+                    else OfflineState.READY
+                )
                 raise OfflineDeniedError("offline_reconnect_evidence_required")
             self._reconnect_verification_in_progress = True
 
@@ -581,6 +585,11 @@ class OfflineRuntime:
         finally:
             with self._lock:
                 self._reconnect_verification_in_progress = False
+                if self._snapshot is snapshot and self._state is OfflineState.RECONNECTING:
+                    self._state = (
+                        OfflineState.SYNC_PENDING if len(self._queue)
+                        else OfflineState.READY
+                    )
 
     def acknowledge_synced(
         self,
