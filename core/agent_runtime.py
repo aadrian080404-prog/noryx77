@@ -72,6 +72,13 @@ class AgentRuntime:
 
         try:
             now = self._read_clock()
+        except RuntimeError:
+            with self._lock:
+                if self._generation == generation:
+                    self._mark_all_untrusted()
+            raise
+
+        try:
             agent_ids = self.router.available()
             if (
                 type(agent_ids) is not tuple
@@ -79,11 +86,6 @@ class AgentRuntime:
                 or len(set(agent_ids)) != len(agent_ids)
             ):
                 raise ValueError("invalid_agent_inventory")
-        except RuntimeError as exc:
-            with self._lock:
-                if self._generation == generation:
-                    self._mark_all_untrusted()
-            raise
         except Exception:
             with self._lock:
                 if self._generation == generation:
