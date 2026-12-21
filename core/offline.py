@@ -381,6 +381,11 @@ class OfflineRuntime:
 
     def disconnect(self) -> None:
         with self._lock:
+            if self._state is OfflineState.EXECUTING:
+                raise OfflineDeniedError("offline_disconnect_during_execution")
+            if self._reconnect_verification_in_progress or self._state is OfflineState.SYNCING:
+                raise OfflineDeniedError("offline_disconnect_during_reconnect")
+            self._pending_reconnect_challenge = None
             self._state = OfflineState.READY if self._snapshot is not None else OfflineState.DISCONNECTED
 
     def _admit(self, execution: OfflineExecution, payload: bytes) -> int:
@@ -600,6 +605,10 @@ class OfflineRuntime:
         conflict: bool = False,
     ) -> None:
         with self._lock:
+            if self._state is OfflineState.EXECUTING:
+                raise OfflineDeniedError("offline_acknowledgement_during_execution")
+            if self._reconnect_verification_in_progress or self._state is OfflineState.RECONNECTING:
+                raise OfflineDeniedError("offline_acknowledgement_during_reconnect")
             if conflict:
                 self._state = OfflineState.CONFLICT
                 raise OfflineConflictError("offline_sync_conflict")
@@ -620,14 +629,42 @@ class OfflineRuntime:
             trust_store = self._sync_acknowledgement_trust_store
             if trust_store is None or type(acknowledgement) is not OfflineSyncAcknowledgement:
                 raise OfflineDeniedError("signed_offline_sync_acknowledgement_required")
-            if trust_store.verify(
-                acknowledgement,
-                execution_id=matching.execution.execution_id,
-                envelope_digest=matching.record_digest,
-                sequence=matching.sequence,
-                remote_state_version=remote_state_version,
-            ) is not True:
-                raise OfflineDeniedError("offline_sync_acknowledgement_invalid")
+            observed_state = self._state
+            observed_digest = matching.record_digest
+            observed_sequence = matching.sequence
+
+        # Trust-store verification invokes its configured clock. Treat it as
+        # an external composition callback and keep it outside the runtime lock.
+        if trust_store.verify(
+            acknowledgement,
+            execution_id=execution_id,
+            envelope_digest=observed_digest,
+            sequence=observed_sequence,
+            remote_state_version=remote_state_version,
+        ) is not True:
+            raise OfflineDeniedError("offline_sync_acknowledgement_invalid")
+
+        with self._lock:
+            if (
+                self._state is not observed_state
+                or self._state is OfflineState.EXECUTING
+                or self._reconnect_verification_in_progress
+                or self._state is OfflineState.RECONNECTING
+                or self._sync_acknowledgement_trust_store is not trust_store
+            ):
+                raise OfflineDeniedError("offline_acknowledgement_state_changed")
+            current = next(
+                (item for item in self._queue.snapshot()
+                 if item.execution.execution_id == execution_id),
+                None,
+            )
+            if (
+                current is None
+                or current.record_digest != observed_digest
+                or current.sequence != observed_sequence
+                or current.execution.base_state_version != remote_state_version
+            ):
+                raise OfflineDeniedError("offline_acknowledgement_envelope_changed")
             self._queue.acknowledge(
                 execution_id, _authority=_OFFLINE_ACKNOWLEDGEMENT_AUTHORITY
             )
