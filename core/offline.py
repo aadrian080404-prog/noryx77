@@ -388,31 +388,42 @@ class OfflineRuntime:
             snapshot = self._snapshot
         if snapshot is None or not self._authenticated_snapshot(snapshot):
             raise OfflineDeniedError("offline_snapshot_required")
+        now = self._clock()
+        if snapshot.issued_at > now or now - snapshot.issued_at > self._max_snapshot_age:
+            with self._lock:
+                if self._snapshot is snapshot:
+                    self._state = OfflineState.RECOVERY
+            raise OfflineDeniedError("stale_offline_snapshot")
+        if snapshot.principal_id != execution.principal_id:
+            raise OfflineDeniedError("offline_identity_mismatch")
+        if execution.capability not in snapshot.capabilities:
+            raise OfflineDeniedError("offline_capability_denied")
+        if not isinstance(payload, bytes) or not 0 < len(payload) <= MAX_PAYLOAD_BYTES:
+            raise ValueError("invalid_payload")
+        if _digest(payload) != execution.payload_digest:
+            raise OfflineDeniedError("offline_payload_mismatch")
+        try:
+            policy_allowed = self._policy.authorize(
+                principal_id=execution.principal_id,
+                operation=execution.operation,
+                offline=True,
+            )
+        except Exception:
+            policy_allowed = False
+        if policy_allowed is not True:
+            raise OfflineDeniedError("offline_policy_denied")
+        try:
+            recovery_state, epoch = self._recovery.snapshot()
+        except Exception:
+            raise OfflineDeniedError("offline_recovery_unavailable") from None
+        if str(getattr(recovery_state, "value", recovery_state)).lower() != "normal":
+            with self._lock:
+                if self._snapshot is snapshot:
+                    self._state = OfflineState.RECOVERY
+            raise OfflineDeniedError("offline_recovery_denied")
         with self._lock:
             if self._reconnect_verification_in_progress or self._snapshot is not snapshot:
                 raise OfflineDeniedError("offline_snapshot_changed_during_admission")
-            now = self._clock()
-            if snapshot.issued_at > now or now - snapshot.issued_at > self._max_snapshot_age:
-                self._state = OfflineState.RECOVERY
-                raise OfflineDeniedError("stale_offline_snapshot")
-            if snapshot.principal_id != execution.principal_id:
-                raise OfflineDeniedError("offline_identity_mismatch")
-            if execution.capability not in snapshot.capabilities:
-                raise OfflineDeniedError("offline_capability_denied")
-            if not isinstance(payload, bytes) or not 0 < len(payload) <= MAX_PAYLOAD_BYTES:
-                raise ValueError("invalid_payload")
-            if _digest(payload) != execution.payload_digest:
-                raise OfflineDeniedError("offline_payload_mismatch")
-            try:
-                policy_allowed = self._policy.authorize(principal_id=execution.principal_id, operation=execution.operation, offline=True)
-            except Exception:
-                policy_allowed = False
-            if policy_allowed is not True:
-                raise OfflineDeniedError("offline_policy_denied")
-            recovery_state, epoch = self._recovery.snapshot()
-            if str(getattr(recovery_state, "value", recovery_state)).lower() != "normal":
-                self._state = OfflineState.RECOVERY
-                raise OfflineDeniedError("offline_recovery_denied")
             self._state = OfflineState.EXECUTING
             return epoch
 
