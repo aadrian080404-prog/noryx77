@@ -634,3 +634,24 @@ def test_required_encryption_rejects_legacy_plaintext_records_on_recovery(tmp_pa
     with pytest.raises(RuntimeError, match="state_journal_plaintext_record_forbidden"):
         strict.recover()
     strict.close()
+
+
+def test_cipher_configured_journal_rejects_plaintext_downgrade(tmp_path):
+    path = str(tmp_path / "encrypted-downgrade.db")
+    key = b"r" * 32
+    cipher = AuthenticatedCipher(InMemoryKeyProvider({"journal-key": key}))
+    journal = StateJournal(path, cipher=cipher, key_id="journal-key")
+    StateStore(journal=journal).commit(
+        make_state(), execution_id="downgrade-exec", task_id="downgrade-task",
+        verification_valid=True, verification_stage="runtime_result",
+        principal_id="downgrade-principal", principal_key_fingerprint="c" * 64,
+    )
+    # Simulate a storage-level downgrade to a syntactically valid plaintext
+    # payload. The journal must reject it before trusting the row digest.
+    journal._db.execute(
+        "UPDATE state_commits SET state_json=? WHERE execution_id=?",
+        ('{"goal":"plaintext-downgrade"}', "downgrade-exec"),
+    )
+    with pytest.raises(RuntimeError, match="state_journal_plaintext_record_forbidden"):
+        journal.recover()
+    journal.close()
