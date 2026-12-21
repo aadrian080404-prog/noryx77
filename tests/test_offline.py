@@ -309,6 +309,8 @@ def test_offline_queue_accepts_acknowledgement_bound_to_exact_envelope():
     )
     _reconnect_with_test_connector(runtime)
     acknowledgement = make_sync_acknowledgement(envelope, private_key)
+    with pytest.raises(OfflineDeniedError, match="snapshot_change_during_sync"):
+        runtime.install_snapshot(make_snapshot())
 
     runtime.acknowledge_synced(
         "exec-1", remote_state_version="state-1",
