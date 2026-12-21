@@ -185,7 +185,10 @@ class StateJournal:
             type(payload) is dict
             and payload.get("__noryx7_encrypted__") is True
         )
-        if self._require_encryption and not encrypted_payload:
+        # Supplying a cipher is an explicit encrypted-storage configuration.
+        # Do not let a plaintext row downgrade that configuration merely
+        # because the stricter protected-profile flag was not also enabled.
+        if (self._require_encryption or self._cipher is not None) and not encrypted_payload:
             raise RuntimeError("state_journal_plaintext_record_forbidden")
         if encrypted_payload:
             if self._cipher is None:
