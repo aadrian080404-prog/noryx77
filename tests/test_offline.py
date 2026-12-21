@@ -200,6 +200,8 @@ def test_reconnect_requires_composed_connector_verifier():
     )
     with pytest.raises(OfflineDeniedError, match="not_authenticated"):
         runtime.reconnect(challenge=challenge, evidence=evidence)
+    assert runtime.state.value == "offline_ready"
+    assert runtime.begin_reconnect() is not None
 
 
 def test_reconnect_challenge_is_one_use_and_replay_is_rejected():
