@@ -1059,3 +1059,42 @@ The Android proof client validates a challenge-bound session response and fails 
 ### Repository integrity and non-claims
 
 All changes remain on `integration/postit-inventory-2026-12-02`. PR #213 is open/draft. No merge, production readiness, hardware attestation, universal dispatch enforcement, internet-independent global mesh deployment, or invulnerable-security claim is made. The frozen architecture branch and `main` are not targets of this work.
+
+
+## 35. Agent router identity binding and exact-HEAD verification (2026-12-21)
+
+Code HEAD: `4f4d5454a11d3d84a8048a6ab3cd8a0da0c5aaa1`.
+
+### AgentRuntime identity-to-route binding
+
+`AgentRuntime` now applies one shared strict predicate in `start()`, `heartbeat()`, and `require_online()`: the router-provided value must be an exact `AgentIdentity`, its `agent_id` must equal the requested/router inventory key, and its structure must pass `is_well_formed()`. Registry trust is consulted only after that binding succeeds. A substituted identity therefore cannot mark a different router entry ONLINE.
+
+Regression `test_agent_runtime_rejects_trusted_identity_bound_to_another_router_id` changes the identity behind an already registered router ID and confirms `require_online()` rejects it, status becomes UNTRUSTED, and a later `start()` does not restore trust.
+
+This closes an identity-label substitution at the lifecycle/status boundary. It does not make lifecycle status an atomic dispatch authorization. Every privileged execution path still needs its own dispatch-time authorization binding and revocation ordering; the SQLite admission primitive in `AuthorizationAuthority` applies only where that canonical path is actually used.
+
+### Exact-HEAD CI
+
+All six PR workflows completed successfully for this exact HEAD:
+
+- NORYX7 tests: success — 1,834 passed; 34 subtests passed.
+- NORYX7 Core Verification: success — 1,834 passed; 34 subtests passed.
+- NORYX7 Foundation Verification: success.
+- NORYX7 JARVIS Polyglot Verification: success (Python, Go, Rust).
+- NORYX7 Source Secrecy: success.
+- NORYX7 Runner Smoke: success.
+
+CI success is evidence for the tested commit and configured suites, not a proof of production security or complete coverage.
+
+### Remaining cross-workstream gates
+
+- Offline reconnect: no production transport verifier is installed by the current runtime composition. Caller-constructed evidence and test verifiers are not live channel authentication. Keep reconnect denied until a trusted adapter binds challenge, peer, principal and channel to the actual live transport.
+- Agent dispatch: map every privileged router/agent invocation to a canonical gate; lifecycle `require_online()` alone leaves a time-of-check/time-of-use gap if a caller dispatches separately.
+- Egress: adapter-level pinned peer checks do not constrain sockets opened outside the adapter; OS firewall/sandbox policy and trusted resolver/transport composition remain outstanding.
+- W03: state commit remains authoritative; memory repair is post-commit and cannot be described as a cross-store atomic transaction.
+- W05/W12: provider effect ledger does not establish provider-side finality or universal exactly-once effects.
+- W06/W07: structural verification and FINCH scoring are not independent semantic proof or independently governed holdout provenance.
+- W09/W10/W11: external key custody/recovery, independent signed qualification, and production membership/BFT lifecycle remain open.
+- Android/Secure Boot: no configured Android Keystore signer/enrollment; software measurement provider is not hardware-rooted verified boot.
+
+PR #213 remains open/draft/unmerged. Work stays on `integration/postit-inventory-2026-12-02`; `main` and `architecture-freeze-2026-09-06` are not modified.
