@@ -446,3 +446,21 @@ def _capture_error(errors, operation):
         operation()
     except Exception as exc:
         errors.append(exc)
+
+
+def test_snapshot_authenticator_runs_outside_runtime_lock_for_reconnect():
+    import threading
+
+    runtime = make_runtime(reconnect_evidence_verifier=lambda challenge, evidence: True)
+    runtime.install_snapshot(make_snapshot())
+    observed = threading.Event()
+
+    def authenticator(snapshot):
+        worker = threading.Thread(target=lambda: (runtime.state, observed.set()))
+        worker.start()
+        worker.join(timeout=1)
+        assert observed.is_set(), "runtime lock held while snapshot authenticator ran"
+        return True
+
+    runtime._snapshot_authenticator = authenticator
+    runtime.begin_reconnect()
