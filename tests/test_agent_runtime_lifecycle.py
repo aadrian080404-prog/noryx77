@@ -203,3 +203,61 @@ def test_agent_runtime_rejects_trusted_identity_bound_to_another_router_id():
     assert runtime.status()[0].state == "UNTRUSTED"
     assert runtime.start()[0].state == "UNTRUSTED"
     assert runtime.online is False
+
+
+def test_require_online_runs_external_callbacks_without_holding_runtime_lock():
+    from threading import Event, Thread
+
+    router = Router()
+    registry = IdentityRegistry()
+    runtime = AgentRuntime(router, registry, clock=lambda: 10)
+    assert runtime.start()[0].state == "ONLINE"
+
+    callback_completed = Event()
+
+    def trust_check(identity):
+        worker = Thread(target=lambda: (runtime.status(), callback_completed.set()))
+        worker.start()
+        worker.join(timeout=1)
+        assert callback_completed.is_set(), "runtime lock held during trust callback"
+        return True
+
+    registry.is_trusted = trust_check
+    assert runtime.require_online("agent-1").state == "ONLINE"
+
+
+def test_require_online_does_not_publish_after_concurrent_stop():
+    from threading import Event, Thread
+
+    router = Router()
+    registry = IdentityRegistry()
+    entered = Event()
+    release = Event()
+    runtime = AgentRuntime(router, registry, clock=lambda: 10)
+    assert runtime.start()[0].state == "ONLINE"
+
+    def trust_check(identity):
+        entered.set()
+        assert release.wait(timeout=2)
+        return True
+
+    registry.is_trusted = trust_check
+    errors = []
+
+    def require():
+        try:
+            runtime.require_online("agent-1")
+        except RuntimeError as exc:
+            errors.append(str(exc))
+
+    worker = Thread(target=require)
+    worker.start()
+    assert entered.wait(timeout=1)
+    runtime.stop()
+    release.set()
+    worker.join(timeout=2)
+
+    assert not worker.is_alive()
+    assert errors == ["agent_runtime_state_changed"]
+    assert runtime.status()[0].state == "OFFLINE"
+    assert runtime.online is False
