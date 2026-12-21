@@ -386,8 +386,11 @@ class OfflineRuntime:
             if self._reconnect_verification_in_progress:
                 raise OfflineDeniedError("offline_reconnect_verification_in_progress")
             snapshot = self._snapshot
-            if snapshot is None or not self._authenticated_snapshot(snapshot):
-                raise OfflineDeniedError("offline_snapshot_required")
+        if snapshot is None or not self._authenticated_snapshot(snapshot):
+            raise OfflineDeniedError("offline_snapshot_required")
+        with self._lock:
+            if self._reconnect_verification_in_progress or self._snapshot is not snapshot:
+                raise OfflineDeniedError("offline_snapshot_changed_during_admission")
             now = self._clock()
             if snapshot.issued_at > now or now - snapshot.issued_at > self._max_snapshot_age:
                 self._state = OfflineState.RECOVERY
@@ -451,43 +454,56 @@ class OfflineRuntime:
         return envelope
 
     def begin_reconnect(self) -> OfflineReconnectChallenge:
-        """Create a one-use challenge for the trusted transport connector."""
+        """Create a one-use challenge after validating the installed snapshot."""
         with self._lock:
+            if self._reconnect_verification_in_progress:
+                raise OfflineDeniedError("offline_reconnect_verification_in_progress")
             snapshot = self._snapshot
-            if snapshot is None or not self._authenticated_snapshot(snapshot):
-                raise OfflineDeniedError("offline_snapshot_required")
-            if self._reconnect_evidence_verifier is None:
-                raise OfflineDeniedError("offline_reconnect_connector_verifier_required")
-            try:
-                now = self._clock()
-            except Exception:
-                raise OfflineDeniedError("offline_reconnect_clock_unavailable") from None
-            if type(now) is not int or now <= 0:
-                raise OfflineDeniedError("offline_reconnect_clock_invalid")
-            challenge = OfflineReconnectChallenge(
-                nonce=secrets.token_hex(32), principal_id=snapshot.principal_id,
-                snapshot_id=snapshot.snapshot_id, issued_at=now, expires_at=now + 60,
-            )
+            verifier = self._reconnect_evidence_verifier
+        if snapshot is None or not self._authenticated_snapshot(snapshot):
+            raise OfflineDeniedError("offline_snapshot_required")
+        if verifier is None:
+            raise OfflineDeniedError("offline_reconnect_connector_verifier_required")
+        try:
+            now = self._clock()
+        except Exception:
+            raise OfflineDeniedError("offline_reconnect_clock_unavailable") from None
+        if type(now) is not int or now <= 0:
+            raise OfflineDeniedError("offline_reconnect_clock_invalid")
+        challenge = OfflineReconnectChallenge(
+            nonce=secrets.token_hex(32), principal_id=snapshot.principal_id,
+            snapshot_id=snapshot.snapshot_id, issued_at=now, expires_at=now + 60,
+        )
+        with self._lock:
+            if (self._reconnect_verification_in_progress or self._snapshot is not snapshot
+                    or self._reconnect_evidence_verifier is not verifier):
+                raise OfflineDeniedError("offline_reconnect_state_changed")
             self._pending_reconnect_challenge = challenge
             self._state = OfflineState.RECONNECTING
             return challenge
 
     def reconnect(self, *, challenge: OfflineReconnectChallenge,
                   evidence: OfflineReconnectEvidence) -> tuple[SyncEnvelope, ...]:
-        """Verify live channel evidence outside the runtime lock, then revalidate state."""
+        """Verify live channel evidence outside runtime locks, then revalidate state."""
         with self._lock:
             if self._reconnect_verification_in_progress:
                 raise OfflineDeniedError("offline_reconnect_verification_in_progress")
             pending = self._pending_reconnect_challenge
             snapshot = self._snapshot
             verifier = self._reconnect_evidence_verifier
-            # Consume before validation: every presented challenge is one-use,
-            # including malformed or rejected evidence.
+        authenticated = snapshot is not None and self._authenticated_snapshot(snapshot)
+        with self._lock:
+            if (self._reconnect_verification_in_progress or pending is None
+                    or self._pending_reconnect_challenge != pending
+                    or self._snapshot is not snapshot
+                    or self._reconnect_evidence_verifier is not verifier):
+                raise OfflineDeniedError("offline_reconnect_state_changed")
+            # Consume before evidence validation: every presented challenge is
+            # one-use, including malformed or rejected evidence.
             self._pending_reconnect_challenge = None
             if (verifier is None or type(challenge) is not OfflineReconnectChallenge
-                    or type(evidence) is not OfflineReconnectEvidence or pending is None
-                    or challenge != pending or snapshot is None
-                    or not self._authenticated_snapshot(snapshot)):
+                    or type(evidence) is not OfflineReconnectEvidence
+                    or challenge != pending or not authenticated):
                 raise OfflineDeniedError("offline_reconnect_evidence_required")
             try:
                 now = self._clock()
@@ -512,8 +528,6 @@ class OfflineRuntime:
                 raise OfflineDeniedError("offline_reconnect_evidence_invalid")
             self._reconnect_verification_in_progress = True
 
-        # The connector may perform cryptographic and transport checks. Never
-        # run that externally supplied callback while holding the runtime lock.
         try:
             try:
                 verified = verifier(challenge, evidence)
