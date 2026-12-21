@@ -438,7 +438,7 @@ def test_reconnect_rejects_snapshot_change_during_external_verification():
     assert not worker.is_alive()
     assert errors and isinstance(errors[0], OfflineDeniedError)
     assert "state_changed" in str(errors[0])
-    assert runtime.state.value == "ready"
+    assert runtime.state.value == "offline_ready"
 
 
 def _capture_error(errors, operation):
