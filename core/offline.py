@@ -367,6 +367,8 @@ class OfflineRuntime:
             if anchored is not True:
                 raise OfflineDeniedError("offline_snapshot_rollback")
         with self._lock:
+            if self._state is OfflineState.EXECUTING:
+                raise OfflineDeniedError("offline_snapshot_change_during_execution")
             if self._highest_snapshot_issued_at is not None:
                 if snapshot.issued_at < self._highest_snapshot_issued_at:
                     raise OfflineDeniedError("offline_snapshot_rollback")
@@ -385,6 +387,12 @@ class OfflineRuntime:
         with self._lock:
             if self._reconnect_verification_in_progress:
                 raise OfflineDeniedError("offline_reconnect_verification_in_progress")
+            if self._state is OfflineState.EXECUTING:
+                raise OfflineDeniedError("offline_execution_already_in_progress")
+            if self._state in {OfflineState.RECONNECTING, OfflineState.SYNCING}:
+                raise OfflineDeniedError("offline_reconnect_in_progress")
+            if self._state not in {OfflineState.READY, OfflineState.SYNC_PENDING}:
+                raise OfflineDeniedError("offline_runtime_not_admitting")
             snapshot = self._snapshot
         if snapshot is None or not self._authenticated_snapshot(snapshot):
             raise OfflineDeniedError("offline_snapshot_required")
@@ -424,6 +432,10 @@ class OfflineRuntime:
         with self._lock:
             if self._reconnect_verification_in_progress or self._snapshot is not snapshot:
                 raise OfflineDeniedError("offline_snapshot_changed_during_admission")
+            if self._state is OfflineState.EXECUTING:
+                raise OfflineDeniedError("offline_execution_already_in_progress")
+            if self._state not in {OfflineState.READY, OfflineState.SYNC_PENDING}:
+                raise OfflineDeniedError("offline_runtime_not_admitting")
             self._state = OfflineState.EXECUTING
             return epoch
 
@@ -469,6 +481,10 @@ class OfflineRuntime:
         with self._lock:
             if self._reconnect_verification_in_progress:
                 raise OfflineDeniedError("offline_reconnect_verification_in_progress")
+            if self._state is OfflineState.EXECUTING:
+                raise OfflineDeniedError("offline_reconnect_during_execution")
+            if self._state not in {OfflineState.READY, OfflineState.SYNC_PENDING}:
+                raise OfflineDeniedError("offline_reconnect_state_denied")
             snapshot = self._snapshot
             verifier = self._reconnect_evidence_verifier
         if snapshot is None or not self._authenticated_snapshot(snapshot):
@@ -511,13 +527,19 @@ class OfflineRuntime:
                     or self._snapshot is not snapshot
                     or self._reconnect_evidence_verifier is not verifier):
                 raise OfflineDeniedError("offline_reconnect_state_changed")
-            # Consume before evidence validation: every presented challenge is
-            # one-use, including malformed or rejected evidence.
+            # Consume before validation: every presented challenge is one-use.
+            # Set the fence before releasing the lock so no second reconnect or
+            # offline execution can enter while the clock/verifier runs.
             self._pending_reconnect_challenge = None
+            self._reconnect_verification_in_progress = True
             if (verifier is None or type(challenge) is not OfflineReconnectChallenge
                     or type(evidence) is not OfflineReconnectEvidence
                     or challenge != pending or not authenticated):
                 raise OfflineDeniedError("offline_reconnect_evidence_required")
+
+        try:
+            # Clock providers are composition callbacks too; never invoke one
+            # while holding the runtime lock.
             try:
                 now = self._clock()
                 valid = (
@@ -539,9 +561,6 @@ class OfflineRuntime:
                 valid = False
             if not valid:
                 raise OfflineDeniedError("offline_reconnect_evidence_invalid")
-            self._reconnect_verification_in_progress = True
-
-        try:
             try:
                 verified = verifier(challenge, evidence)
             except Exception:
@@ -551,8 +570,8 @@ class OfflineRuntime:
                     self._reconnect_verification_in_progress
                     and self._snapshot is snapshot
                     and self._state is OfflineState.RECONNECTING
+                    and self._reconnect_evidence_verifier is verifier
                 )
-                self._reconnect_verification_in_progress = False
                 if not current:
                     raise OfflineDeniedError("offline_reconnect_state_changed_during_verification")
                 if verified is not True:
