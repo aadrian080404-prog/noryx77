@@ -454,6 +454,8 @@ def test_offline_runtime_rejects_concurrent_execution_and_snapshot_replacement()
         runtime.install_snapshot(make_snapshot(snapshot_id="snap-2"))
     with pytest.raises(OfflineDeniedError, match="disconnect_during_execution"):
         runtime.disconnect()
+    with pytest.raises(OfflineDeniedError, match="acknowledgement_during_execution"):
+        runtime.acknowledge_synced("exec-1", remote_state_version="state-1")
     release.set()
     worker.join(timeout=2)
     assert not worker.is_alive()
