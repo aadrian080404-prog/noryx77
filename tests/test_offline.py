@@ -376,3 +376,73 @@ def test_reconnect_rejects_truthy_non_boolean_connector_verification():
     )
     with pytest.raises(OfflineDeniedError, match="not_authenticated"):
         runtime.reconnect(challenge=challenge, evidence=evidence)
+
+
+def test_reconnect_connector_verifier_runs_outside_runtime_lock():
+    import threading
+
+    runtime = make_runtime(reconnect_evidence_verifier=lambda challenge, evidence: True)
+    runtime.install_snapshot(make_snapshot())
+    challenge = runtime.begin_reconnect()
+    from core.offline import OfflineReconnectEvidence
+    evidence = OfflineReconnectEvidence(
+        nonce=challenge.nonce, principal_id=challenge.principal_id,
+        snapshot_id=challenge.snapshot_id, peer_identity="peer",
+        channel_binding_digest="c" * 64, issued_at=challenge.issued_at,
+        expires_at=challenge.expires_at, proof=b"connector-proof",
+    )
+    observed = threading.Event()
+    original_verifier = runtime._reconnect_evidence_verifier
+
+    def verifier(challenge, evidence):
+        def read_state():
+            runtime.state
+            observed.set()
+        worker = threading.Thread(target=read_state)
+        worker.start()
+        worker.join(timeout=1)
+        assert observed.is_set(), "runtime lock held while connector verifier ran"
+        return original_verifier(challenge, evidence)
+
+    runtime._reconnect_evidence_verifier = verifier
+    runtime.reconnect(challenge=challenge, evidence=evidence)
+    assert runtime.state.value == "syncing"
+
+
+def test_reconnect_rejects_snapshot_change_during_external_verification():
+    import threading
+
+    entered = threading.Event()
+    release = threading.Event()
+    runtime = make_runtime(reconnect_evidence_verifier=lambda challenge, evidence: (
+        entered.set() or release.wait(timeout=2) or True
+    ))
+    runtime.install_snapshot(make_snapshot())
+    challenge = runtime.begin_reconnect()
+    from core.offline import OfflineReconnectEvidence
+    evidence = OfflineReconnectEvidence(
+        nonce=challenge.nonce, principal_id=challenge.principal_id,
+        snapshot_id=challenge.snapshot_id, peer_identity="peer",
+        channel_binding_digest="d" * 64, issued_at=challenge.issued_at,
+        expires_at=challenge.expires_at, proof=b"connector-proof",
+    )
+    errors = []
+    worker = threading.Thread(target=lambda: _capture_error(
+        errors, lambda: runtime.reconnect(challenge=challenge, evidence=evidence)
+    ))
+    worker.start()
+    assert entered.wait(timeout=1)
+    runtime.install_snapshot(make_snapshot(snapshot_id="snap-2"))
+    release.set()
+    worker.join(timeout=2)
+    assert not worker.is_alive()
+    assert errors and isinstance(errors[0], OfflineDeniedError)
+    assert "state_changed" in str(errors[0])
+    assert runtime.state.value == "ready"
+
+
+def _capture_error(errors, operation):
+    try:
+        operation()
+    except Exception as exc:
+        errors.append(exc)
