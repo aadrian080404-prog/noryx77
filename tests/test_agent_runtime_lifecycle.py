@@ -195,7 +195,7 @@ def test_agent_runtime_rejects_trusted_identity_bound_to_another_router_id():
     runtime = AgentRuntime(router, IdentityRegistry(), clock=lambda: 10)
     assert runtime.start()[0].state == "ONLINE"
 
-    router.agent.identity = AgentIdentity("agent-2", b"\\x02" * 32)
+    router.agent.identity = AgentIdentity("agent-2", b"\x02" * 32)
 
     with pytest.raises(RuntimeError, match="agent_identity_not_trusted"):
         runtime.require_online("agent-1")
