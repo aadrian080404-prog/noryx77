@@ -1,11 +1,12 @@
 import pytest
 
 from core.agent_runtime import AgentRuntime
+from core.identity import AgentIdentity
 
 
 class Agent:
     def __init__(self):
-        self.identity = object()
+        self.identity = AgentIdentity("agent-1", b"\x01" * 32)
         self.role = "worker"
         self.creator = "test"
         self.purpose = "bounded execution"
@@ -186,4 +187,19 @@ def test_agent_runtime_start_marks_cached_agents_untrusted_when_clock_integer_ov
         runtime.start()
 
     assert runtime.status()[0].state == "UNTRUSTED"
+    assert runtime.online is False
+
+
+def test_agent_runtime_rejects_trusted_identity_bound_to_another_router_id():
+    router = Router()
+    runtime = AgentRuntime(router, IdentityRegistry(), clock=lambda: 10)
+    assert runtime.start()[0].state == "ONLINE"
+
+    router.agent.identity = AgentIdentity("agent-2", b"\\x02" * 32)
+
+    with pytest.raises(RuntimeError, match="agent_identity_not_trusted"):
+        runtime.require_online("agent-1")
+
+    assert runtime.status()[0].state == "UNTRUSTED"
+    assert runtime.start()[0].state == "UNTRUSTED"
     assert runtime.online is False
