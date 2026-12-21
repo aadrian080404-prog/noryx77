@@ -319,6 +319,39 @@ def test_offline_queue_accepts_acknowledgement_bound_to_exact_envelope():
     assert len(runtime.queue) == 0
 
 
+def test_sync_acknowledgement_clock_callback_runs_outside_runtime_lock():
+    import threading
+
+    private_key = Ed25519PrivateKey.generate()
+    trust_store = make_sync_acknowledgement_trust_store(private_key)
+    runtime = make_runtime(
+        sync_acknowledgement_trust_store=trust_store,
+        reconnect_evidence_verifier=lambda challenge, evidence: True,
+    )
+    runtime.install_snapshot(make_snapshot())
+    envelope = runtime.execute(
+        execution=make_execution(), payload=b"approved", result=True,
+        commit=lambda *_: None,
+    )
+    _reconnect_with_test_connector(runtime)
+    acknowledgement = make_sync_acknowledgement(envelope, private_key)
+    observed = threading.Event()
+
+    def clock():
+        worker = threading.Thread(target=lambda: (runtime.state, observed.set()))
+        worker.start()
+        worker.join(timeout=1)
+        assert observed.is_set(), "runtime lock held while trust-store clock ran"
+        return 100
+
+    trust_store._clock = clock
+    runtime.acknowledge_synced(
+        "exec-1", remote_state_version="state-1",
+        acknowledgement=acknowledgement,
+    )
+    assert runtime.queue.snapshot() == ()
+
+
 def test_offline_queue_rejects_signed_acknowledgement_for_different_envelope():
     private_key = Ed25519PrivateKey.generate()
     trust_store = make_sync_acknowledgement_trust_store(private_key)
@@ -419,6 +452,8 @@ def test_offline_runtime_rejects_concurrent_execution_and_snapshot_replacement()
         )
     with pytest.raises(OfflineDeniedError, match="snapshot_change_during_execution"):
         runtime.install_snapshot(make_snapshot(snapshot_id="snap-2"))
+    with pytest.raises(OfflineDeniedError, match="disconnect_during_execution"):
+        runtime.disconnect()
     release.set()
     worker.join(timeout=2)
     assert not worker.is_alive()
