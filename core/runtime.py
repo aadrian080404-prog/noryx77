@@ -216,8 +216,15 @@ class NORYXRuntime:
         snapshot_authenticator,
         clock,
         queue_path: str | None = None,
+        reconnect_evidence_verifier=None,
+        sync_acknowledgement_trust_store=None,
     ) -> None:
-        """Configure the canonical fail-closed offline runtime."""
+        """Configure the canonical fail-closed offline runtime.
+
+        Reconnect remains denied unless a trusted transport composition root
+        supplies a verifier for evidence derived from the live authenticated
+        channel. A caller-provided boolean or test stub is not transport proof.
+        """
         if queue_path is not None:
             if self.state_journal is None:
                 raise ValueError("durable_offline_queue_requires_state_journal")
@@ -232,6 +239,8 @@ class NORYXRuntime:
             snapshot_authenticator=snapshot_authenticator,
             queue_path=queue_path,
             state_store=self.state,
+            reconnect_evidence_verifier=reconnect_evidence_verifier,
+            sync_acknowledgement_trust_store=sync_acknowledgement_trust_store,
         )
         self.audit.record(
             "offline_runtime_configured",
