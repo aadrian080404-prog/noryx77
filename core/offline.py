@@ -504,7 +504,9 @@ class OfflineRuntime:
             verifier = self._reconnect_evidence_verifier
         authenticated = snapshot is not None and self._authenticated_snapshot(snapshot)
         with self._lock:
-            if (self._reconnect_verification_in_progress or pending is None
+            if pending is None:
+                raise OfflineDeniedError("offline_reconnect_evidence_required")
+            if (self._reconnect_verification_in_progress
                     or self._pending_reconnect_challenge != pending
                     or self._snapshot is not snapshot
                     or self._reconnect_evidence_verifier is not verifier):
