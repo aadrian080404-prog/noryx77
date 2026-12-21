@@ -39,6 +39,8 @@ class AgentRuntime:
         self._lock = RLock()
         self._states: dict[str, AgentRuntimeStatus] = {}
         self._online = False
+        # Invalidates an in-flight status refresh when lifecycle state changes.
+        self._generation = 0
 
     def _read_clock(self) -> float:
         try:
@@ -62,6 +64,7 @@ class AgentRuntime:
             for agent_id, item in self._states.items()
         }
         self._online = False
+        self._generation += 1
 
     def start(self) -> tuple[AgentRuntimeStatus, ...]:
         with self._lock:
@@ -116,6 +119,7 @@ class AgentRuntime:
                 ))
             self._states = {item.agent_id: item for item in statuses}
             self._online = bool(statuses) and all(item.state == "ONLINE" for item in statuses)
+            self._generation += 1
             return tuple(statuses)
 
     def heartbeat(self) -> tuple[AgentRuntimeStatus, ...]:
@@ -148,6 +152,7 @@ class AgentRuntime:
                 ))
             self._states = {item.agent_id: item for item in refreshed}
             self._online = bool(refreshed) and all(item.state == "ONLINE" for item in refreshed)
+            self._generation += 1
             return tuple(refreshed)
 
     def stop(self) -> None:
@@ -160,6 +165,7 @@ class AgentRuntime:
                     capabilities=item.capabilities, last_heartbeat=item.last_heartbeat,
                 ) for agent_id, item in self._states.items()
             }
+            self._generation += 1
 
     @property
     def online(self) -> bool:
@@ -171,42 +177,61 @@ class AgentRuntime:
             return tuple(self._states[key] for key in sorted(self._states))
 
     def require_online(self, agent_id: str) -> AgentRuntimeStatus:
-        """Revalidate current identity trust at use time, not from cached heartbeat state."""
+        """Revalidate identity outside the lifecycle lock, then compare-and-publish.
+
+        This is a fresh status check, not an authorization lease: callers must
+        still pass through the ActionGate and the identity admission boundary.
+        """
         with self._lock:
             item = self._states.get(agent_id)
             if item is None or item.state != "ONLINE":
                 raise RuntimeError("agent_offline")
-            try:
-                agent = self.router.get(agent_id)
-                identity = getattr(agent, "identity", None)
-                trusted = (
-                    self._identity_is_bound(agent_id, identity)
-                    and self.identity_registry.is_trusted(identity) is True
-                )
-            except Exception:
-                trusted = False
-            if not trusted:
+            generation = self._generation
+
+        # Router, registry and clock implementations are external composition
+        # dependencies. Never invoke them while holding the runtime state lock.
+        trusted = False
+        clock_error = None
+        try:
+            agent = self.router.get(agent_id)
+            identity = getattr(agent, "identity", None)
+            trusted = (
+                self._identity_is_bound(agent_id, identity)
+                and self.identity_registry.is_trusted(identity) is True
+            )
+        except Exception:
+            trusted = False
+        try:
+            now = self._read_clock()
+        except RuntimeError as exc:
+            clock_error = exc
+
+        with self._lock:
+            current = self._states.get(agent_id)
+            if (
+                self._generation != generation
+                or current is not item
+                or current.state != "ONLINE"
+            ):
+                raise RuntimeError("agent_runtime_state_changed")
+
+            if not trusted or clock_error is not None:
                 self._states[agent_id] = AgentRuntimeStatus(
                     agent_id=item.agent_id, role=item.role, state="UNTRUSTED",
                     creator=item.creator, purpose=item.purpose,
                     capabilities=item.capabilities, last_heartbeat=item.last_heartbeat,
                 )
                 self._online = False
+                self._generation += 1
+                if clock_error is not None:
+                    raise clock_error
                 raise RuntimeError("agent_identity_not_trusted")
-            try:
-                now = self._read_clock()
-            except RuntimeError:
-                self._states[agent_id] = AgentRuntimeStatus(
-                    agent_id=item.agent_id, role=item.role, state="UNTRUSTED",
-                    creator=item.creator, purpose=item.purpose,
-                    capabilities=item.capabilities, last_heartbeat=item.last_heartbeat,
-                )
-                self._online = False
-                raise
+
             refreshed = AgentRuntimeStatus(
                 agent_id=item.agent_id, role=item.role, state="ONLINE",
                 creator=item.creator, purpose=item.purpose,
                 capabilities=item.capabilities, last_heartbeat=now,
             )
             self._states[agent_id] = refreshed
+            self._generation += 1
             return refreshed
