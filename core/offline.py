@@ -508,7 +508,8 @@ class OfflineRuntime:
         )
         with self._lock:
             if (self._reconnect_verification_in_progress or self._snapshot is not snapshot
-                    or self._reconnect_evidence_verifier is not verifier):
+                    or self._reconnect_evidence_verifier is not verifier
+                    or self._state not in {OfflineState.READY, OfflineState.SYNC_PENDING}):
                 raise OfflineDeniedError("offline_reconnect_state_changed")
             self._pending_reconnect_challenge = challenge
             self._state = OfflineState.RECONNECTING
