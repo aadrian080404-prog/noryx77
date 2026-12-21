@@ -261,3 +261,99 @@ def test_require_online_does_not_publish_after_concurrent_stop():
     assert errors == ["agent_runtime_state_changed"]
     assert runtime.status()[0].state == "OFFLINE"
     assert runtime.online is False
+
+
+
+def test_agent_runtime_start_and_heartbeat_run_external_callbacks_without_lock():
+    from threading import Event, Thread
+
+    router = Router()
+    registry = IdentityRegistry()
+    runtime = AgentRuntime(router, registry, clock=lambda: 10)
+    callback_checks = []
+
+    def trust_check(identity):
+        completed = Event()
+        worker = Thread(target=lambda: (runtime.status(), completed.set()))
+        worker.start()
+        worker.join(timeout=1)
+        callback_checks.append(completed.is_set())
+        return True
+
+    registry.is_trusted = trust_check
+    assert runtime.start()[0].state == "ONLINE"
+    assert runtime.heartbeat()[0].state == "ONLINE"
+    assert callback_checks == [True, True]
+
+
+def test_agent_runtime_start_does_not_resurrect_after_concurrent_stop():
+    from threading import Event, Thread
+
+    router = Router()
+    registry = IdentityRegistry()
+    entered = Event()
+    release = Event()
+    runtime = AgentRuntime(router, registry, clock=lambda: 10)
+
+    def trust_check(identity):
+        entered.set()
+        assert release.wait(timeout=2)
+        return True
+
+    registry.is_trusted = trust_check
+    errors = []
+
+    def start():
+        try:
+            runtime.start()
+        except RuntimeError as exc:
+            errors.append(str(exc))
+
+    worker = Thread(target=start)
+    worker.start()
+    assert entered.wait(timeout=1)
+    runtime.stop()
+    release.set()
+    worker.join(timeout=2)
+
+    assert not worker.is_alive()
+    assert errors == ["agent_runtime_state_changed"]
+    assert runtime.status() == ()
+    assert runtime.online is False
+
+
+def test_agent_runtime_heartbeat_does_not_resurrect_after_concurrent_stop():
+    from threading import Event, Thread
+
+    router = Router()
+    registry = IdentityRegistry()
+    entered = Event()
+    release = Event()
+    runtime = AgentRuntime(router, registry, clock=lambda: 10)
+    assert runtime.start()[0].state == "ONLINE"
+
+    def trust_check(identity):
+        entered.set()
+        assert release.wait(timeout=2)
+        return True
+
+    registry.is_trusted = trust_check
+    errors = []
+
+    def heartbeat():
+        try:
+            runtime.heartbeat()
+        except RuntimeError as exc:
+            errors.append(str(exc))
+
+    worker = Thread(target=heartbeat)
+    worker.start()
+    assert entered.wait(timeout=1)
+    runtime.stop()
+    release.set()
+    worker.join(timeout=2)
+
+    assert not worker.is_alive()
+    assert errors == ["agent_runtime_state_changed"]
+    assert runtime.status()[0].state == "OFFLINE"
+    assert runtime.online is False
