@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+
+from .identity import AgentIdentity
 from threading import RLock
 import math
 import time
@@ -19,6 +21,14 @@ class AgentRuntimeStatus:
 
 class AgentRuntime:
     """Operational lifecycle registry for agents hosted by one NORYX7 runtime."""
+
+    @staticmethod
+    def _identity_is_bound(agent_id: str, identity: object) -> bool:
+        return (
+            type(identity) is AgentIdentity
+            and identity.agent_id == agent_id
+            and identity.is_well_formed()
+        )
 
     def __init__(self, router, identity_registry, *, clock=time.monotonic):
         if router is None or identity_registry is None or not callable(clock):
@@ -94,7 +104,7 @@ class AgentRuntime:
                             raw_role, raw_creator, raw_purpose, raw_capabilities
                         )
                     trusted = (
-                        metadata_valid and identity is not None
+                        metadata_valid and self._identity_is_bound(agent_id, identity)
                         and self.identity_registry.is_trusted(identity) is True
                     )
                 except Exception:
@@ -121,7 +131,10 @@ class AgentRuntime:
                 try:
                     agent = self.router.get(agent_id)
                     identity = getattr(agent, "identity", None)
-                    trusted = identity is not None and self.identity_registry.is_trusted(identity) is True
+                    trusted = (
+                        self._identity_is_bound(agent_id, identity)
+                        and self.identity_registry.is_trusted(identity) is True
+                    )
                 except Exception:
                     trusted = False
                 refreshed.append(AgentRuntimeStatus(
@@ -166,7 +179,10 @@ class AgentRuntime:
             try:
                 agent = self.router.get(agent_id)
                 identity = getattr(agent, "identity", None)
-                trusted = identity is not None and self.identity_registry.is_trusted(identity) is True
+                trusted = (
+                    self._identity_is_bound(agent_id, identity)
+                    and self.identity_registry.is_trusted(identity) is True
+                )
             except Exception:
                 trusted = False
             if not trusted:
