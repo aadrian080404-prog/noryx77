@@ -21,7 +21,7 @@ def _snapshot(principal: str, issued_at: int = 100) -> OfflineSnapshot:
     return OfflineSnapshot(**body, integrity_digest=hashlib.sha256(canonical).hexdigest())
 
 
-def _runtime(queue_path: str | None = None) -> NORYXRuntime:
+def _runtime(queue_path: str | None = None, *, reconnect_evidence_verifier=None) -> NORYXRuntime:
     provider = InMemoryKeyProvider({"offline-1": b"K" * 32})
     cipher = AuthenticatedCipher(provider)
     runtime = NORYXRuntime(
@@ -39,6 +39,7 @@ def _runtime(queue_path: str | None = None) -> NORYXRuntime:
         snapshot_authenticator=lambda snapshot: snapshot.snapshot_id == "snap-1",
         clock=lambda: 100,
         queue_path=queue_path,
+        reconnect_evidence_verifier=reconnect_evidence_verifier,
     )
     return runtime
 
@@ -304,3 +305,25 @@ def test_in_memory_offline_queue_rejects_direct_commit_and_reconciliation(tmp_pa
     assert queue.snapshot() == ()
     assert queue.prepared_execution_ids() == ("exec-1",)
     runtime.close()
+
+
+def test_runtime_offline_composes_reconnect_verifier_without_defaulting_open():
+    import pytest
+    from core.offline import OfflineDeniedError
+
+    denied = _runtime()
+    denied.install_offline_snapshot(_snapshot("exec-denied"))
+    with pytest.raises(OfflineDeniedError, match="connector_verifier_required"):
+        denied.offline.begin_reconnect()
+    denied.close()
+
+    verifier_calls = []
+    verifier = lambda challenge, evidence: verifier_calls.append((challenge, evidence)) or True
+    configured = _runtime(reconnect_evidence_verifier=verifier)
+    configured.install_offline_snapshot(_snapshot("exec-verified"))
+    challenge = configured.offline.begin_reconnect()
+
+    assert challenge.principal_id == "principal-1"
+    assert challenge.snapshot_id == "snap-1"
+    assert verifier_calls == []
+    configured.close()
