@@ -369,6 +369,8 @@ class OfflineRuntime:
         with self._lock:
             if self._state is OfflineState.EXECUTING:
                 raise OfflineDeniedError("offline_snapshot_change_during_execution")
+            if self._state is OfflineState.SYNCING:
+                raise OfflineDeniedError("offline_snapshot_change_during_sync")
             if self._highest_snapshot_issued_at is not None:
                 if snapshot.issued_at < self._highest_snapshot_issued_at:
                     raise OfflineDeniedError("offline_snapshot_rollback")
