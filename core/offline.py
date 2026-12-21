@@ -531,11 +531,11 @@ class OfflineRuntime:
             # Set the fence before releasing the lock so no second reconnect or
             # offline execution can enter while the clock/verifier runs.
             self._pending_reconnect_challenge = None
-            self._reconnect_verification_in_progress = True
             if (verifier is None or type(challenge) is not OfflineReconnectChallenge
                     or type(evidence) is not OfflineReconnectEvidence
                     or challenge != pending or not authenticated):
                 raise OfflineDeniedError("offline_reconnect_evidence_required")
+            self._reconnect_verification_in_progress = True
 
         try:
             # Clock providers are composition callbacks too; never invoke one
