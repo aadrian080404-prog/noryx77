@@ -1098,3 +1098,31 @@ CI success is evidence for the tested commit and configured suites, not a proof 
 - Android/Secure Boot: no configured Android Keystore signer/enrollment; software measurement provider is not hardware-rooted verified boot.
 
 PR #213 remains open/draft/unmerged. Work stays on `integration/postit-inventory-2026-12-02`; `main` and `architecture-freeze-2026-09-06` are not modified.
+
+
+## 36. Offline trust composition wiring and fail-closed regression (2026-12-21)
+
+Code HEAD before this documentation commit: `e49b373822c140c100428d3cc5d0c7b16cd43814`.
+
+### Runtime composition changes
+
+`NORYXRuntime.configure_offline()` now exposes two explicit trusted-composition inputs and forwards them into `OfflineRuntime`:
+
+- `reconnect_evidence_verifier`: required by `begin_reconnect()` before a reconnect challenge can be issued; the verifier must be owned by the trusted transport composition root and derive peer/channel evidence from the live authenticated connection.
+- `sync_acknowledgement_trust_store`: trust store used to verify signed remote sync acknowledgements, including key validity/revocation.
+
+Both default to `None`. Omitting either does not enable a permissive fallback. In particular, exposing the injection point does not mean a production connector now exists: the current runtime composition still has no built-in live transport verifier. A caller-provided lambda or fabricated evidence object is test scaffolding only, not channel authentication.
+
+### Regression coverage
+
+`tests/test_runtime_offline.py` now passes the verifier through its runtime factory and tests both behaviors:
+- without a verifier, reconnect challenge creation is denied with `connector_verifier_required`;
+- with a verifier supplied at composition, challenge creation is enabled, while the verifier is not called until evidence is submitted for reconnect.
+
+This test verifies composition wiring and fail-closed default behavior; it does not claim successful live-channel authentication.
+
+### Other architecture segments
+
+No changes in this cycle assert closure of Agent Fabric dispatch TOCTOU, provider settlement finality, cross-store memory atomicity, OS-level egress enforcement, KMS/HSM custody, hardware verified boot, independent semantic verification, or production BFT federation. Those remain separate end-to-end gates requiring concrete integrations and adversarial tests.
+
+CI for code HEAD `e49b373822c140c100428d3cc5d0c7b16cd43814` must be checked independently; prior all-green CI on `4f4d545` does not transfer to this new code HEAD. PR #213 remains open/draft/unmerged. `main` and `architecture-freeze-2026-09-06` remain untouched.
