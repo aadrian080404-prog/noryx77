@@ -1009,3 +1009,53 @@ This closes the pending Foundation status recorded in section 32. The six-workfl
 - Secure Boot: software chain verification remains dependent on an externally trusted measurement adapter; no TPM/UEFI/hardware-attestation claim is made.
 
 `main` and the frozen architecture baseline remain unchanged. No production-readiness or invulnerability claim is made.
+
+
+## 34. Cross-workstream revalidation — authorization ordering, offline transport gate, and exact-HEAD CI (2026-12-21)
+
+Code HEAD reviewed: `884d6c9d37eca59a0bc43d6fc32347116b898eb7`.
+
+All six GitHub Actions workflows completed successfully for this exact code HEAD:
+
+| Workflow | Exact result |
+|---|---|
+| NORYX7 tests | success — 1,833 passed; 34 subtests passed |
+| NORYX7 Core Verification | success — 1,833 passed; 34 subtests passed |
+| NORYX7 Foundation Verification | success — Android NORYX Browser verification completed successfully |
+| JARVIS Polyglot Verification | success |
+| Source Secrecy | success |
+| Runner Smoke | success |
+
+This is exact-commit CI evidence only. PR #213 remains open/draft/unmerged.
+
+### W01/W04 — persistent identity revocation ordering
+
+`AuthorizationAuthority.consume_and_execute()` now calls `IdentityRegistry.with_trusted_identity()` to linearize grant admission against revocation in a shared SQLite registry. The registry transaction covers only identity equality/admission; arbitrary executor code runs after the transaction and locks close. A dispatch admitted before a later revocation may finish in flight; later admissions must fail. Cross-instance ordering requires the shared persistent SQLite registry. In-memory registries remain process-local; this is not distributed consensus or retroactive cancellation.
+
+Regression coverage includes a two-registry SQLite race and rejection when the second registry revokes before admission. Tests that formerly expected locks to remain held throughout provider execution now assert the explicit in-flight semantics.
+
+### Offline reconnect — connector integration remains a hard gate
+
+`OfflineRuntime.begin_reconnect()` refuses to issue a challenge unless a reconnect evidence verifier was supplied at trusted composition time. `reconnect()` validates one-use challenge binding, principal, snapshot, peer identity, channel-binding digest, timestamps, expiry and proof shape, then requires the verifier to return exact `True`.
+
+The generic runtime does not itself obtain live transport state. A caller-constructed `OfflineReconnectEvidence` is not proof by itself; the verifier must be owned by a trusted transport composition root and derive peer/channel evidence from the live connection. Test callbacks that return `True` exercise the interface only and are not security evidence. The NORYXRuntime offline configuration currently does not install a production reconnect verifier, so authenticated reconnect/sync must remain unavailable until a concrete transport adapter binds the challenge to a live authenticated channel. Do not replace this gate with caller-supplied booleans or a freely constructible trusted-evidence object.
+
+### W02/W05/W06/W07 — execution and proof boundaries
+
+Canonical worker-envelope enforcement remains profile-dependent/opt-in. Provider ledger integration is not universal across all external-effect entrypoints; provider-specific finality and crash-after-effect reconciliation remain open. Structural result checks are not independent semantic proof. FINCH holdout provenance and operational drift governance remain open. Do not treat successful local tests as independent verifier attestations.
+
+### W08 — egress
+
+The platform adapter requires an explicit resolver, freezes a bounded canonical IP set after device-capability admission, and authorizes the actual connected socket peer against that set before accepting network dispatch. The transport implementation remains a trusted seam and must enforce authorization before sending application bytes. This does not prevent arbitrary sockets opened outside the adapter, does not provide OS firewall enforcement, and does not authenticate the resolver's upstream DNS source. Production composition must supply a trusted resolver and transport.
+
+### W09/W10/W11/W12 — authority, federation and financial effects
+
+External KMS/HSM custody, key recovery and distributed revocation remain open. SecureBootChain requires a constructor-bound system measurement provider, but no TPM/firmware/OS verified-boot attestation is established by this module. Independent signed qualification/reviewer authority remains open. Federation still lacks membership reconfiguration and production BFT consensus. Provider settlement receipts, double-entry accounting and independently auditable financial finality remain open.
+
+### Android and deployment boundary
+
+The Android proof client validates a challenge-bound session response and fails closed when no `PrincipalProofSigner` is configured. MainActivity remains unpaired; no Android Keystore signer or authority-governed enrollment flow is claimed complete. The authenticated gateway profile remains opt-in and must not silently fall back to a bootstrap identity.
+
+### Repository integrity and non-claims
+
+All changes remain on `integration/postit-inventory-2026-12-02`. PR #213 is open/draft. No merge, production readiness, hardware attestation, universal dispatch enforcement, internet-independent global mesh deployment, or invulnerable-security claim is made. The frozen architecture branch and `main` are not targets of this work.
