@@ -463,6 +463,41 @@ def test_offline_runtime_rejects_concurrent_execution_and_snapshot_replacement()
     assert runtime.state.value == "sync_pending"
 
 
+def test_concurrent_reconnect_starts_cannot_replace_live_challenge():
+    import threading
+
+    runtime = make_runtime(reconnect_evidence_verifier=lambda challenge, evidence: True)
+    runtime.install_snapshot(make_snapshot())
+    first_clock_entered = threading.Event()
+    release_first_clock = threading.Event()
+    calls_lock = threading.Lock()
+    calls = {"count": 0}
+
+    def clock():
+        with calls_lock:
+            calls["count"] += 1
+            call_number = calls["count"]
+        if call_number == 1:
+            first_clock_entered.set()
+            assert release_first_clock.wait(timeout=2)
+        return 100
+
+    runtime._clock = clock
+    first_errors = []
+    first = threading.Thread(target=lambda: _capture_error(
+        first_errors, runtime.begin_reconnect,
+    ))
+    first.start()
+    assert first_clock_entered.wait(timeout=1)
+    second_challenge = runtime.begin_reconnect()
+    release_first_clock.set()
+    first.join(timeout=2)
+    assert not first.is_alive()
+    assert first_errors and isinstance(first_errors[0], OfflineDeniedError)
+    assert runtime._pending_reconnect_challenge == second_challenge
+    assert runtime.state.value == "reconnecting"
+
+
 def test_reconnect_clock_callback_runs_outside_runtime_lock():
     import threading
 
