@@ -464,3 +464,37 @@ def test_snapshot_authenticator_runs_outside_runtime_lock_for_reconnect():
 
     runtime._snapshot_authenticator = authenticator
     runtime.begin_reconnect()
+
+
+def test_offline_policy_and_recovery_callbacks_run_outside_runtime_lock():
+    import threading
+
+    runtime = make_runtime()
+    runtime.install_snapshot(make_snapshot())
+    observed = []
+
+    def assert_lock_free(label):
+        completed = threading.Event()
+        worker = threading.Thread(target=lambda: (runtime.state, completed.set()))
+        worker.start()
+        worker.join(timeout=1)
+        assert completed.is_set(), f"runtime lock held during {label}"
+        observed.append(label)
+
+    class LockCheckingPolicy:
+        def authorize(self, **kwargs):
+            assert_lock_free("policy authorization")
+            return True
+
+    class LockCheckingRecovery(Recovery):
+        def snapshot(self):
+            assert_lock_free("recovery snapshot")
+            return super().snapshot()
+
+    runtime._policy = LockCheckingPolicy()
+    runtime._recovery = LockCheckingRecovery()
+    runtime.execute(
+        execution=make_execution(), payload=b"approved", result=True,
+        commit=lambda *_: None,
+    )
+    assert observed == ["policy authorization", "recovery snapshot"]
