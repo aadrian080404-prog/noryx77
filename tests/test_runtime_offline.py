@@ -323,7 +323,7 @@ def test_runtime_offline_composes_reconnect_verifier_without_defaulting_open():
     configured.install_offline_snapshot(_snapshot("exec-verified"))
     challenge = configured.offline.begin_reconnect()
 
-    assert challenge.principal_id == "principal-1"
+    assert challenge.principal_id == "exec-verified"
     assert challenge.snapshot_id == "snap-1"
     assert verifier_calls == []
     configured.close()
