@@ -432,7 +432,7 @@ def test_reconnect_rejects_snapshot_change_during_external_verification():
     ))
     worker.start()
     assert entered.wait(timeout=1)
-    runtime.install_snapshot(make_snapshot(snapshot_id="snap-2"))
+    runtime.install_snapshot(make_snapshot())  # fresh authenticated instance of the same snapshot
     release.set()
     worker.join(timeout=2)
     assert not worker.is_alive()
