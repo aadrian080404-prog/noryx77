@@ -734,13 +734,23 @@ class NORYXRuntime:
                 stage="runtime_result",
             )
 
-            if not runtime_verification.valid:
+            if not (
+                isinstance(runtime_verification, VerificationResult)
+                and runtime_verification.is_well_formed()
+                and runtime_verification.valid is True
+                and runtime_verification.stage == "runtime_result"
+            ):
+                reason = (
+                    runtime_verification.reason
+                    if isinstance(runtime_verification, VerificationResult)
+                    and runtime_verification.is_well_formed()
+                    else "runtime_verification_malformed"
+                )
                 return self._rejection(
-                    envelope,
-                    task_id,
-                    runtime_verification.reason or "runtime_verification_failed",
+                    envelope, task_id, reason or "runtime_verification_failed",
                     self.audit,
-                    verification=runtime_verification, execution_id=execution_id,
+                    verification=runtime_verification if isinstance(runtime_verification, VerificationResult) else None,
+                    execution_id=execution_id,
                 )
 
             plan_material = repr(result.get("plan", ""))
@@ -1317,16 +1327,35 @@ class NORYXRuntime:
                     child, result, selected_agent_id=agent.agent_id,
                     qualification_snapshot=qualification_snapshot,
                 )
-                if not admission.valid:
-                    return self._rejection(envelope, child.task_id, admission.reason, self.audit, verification=admission)
+                if not (
+                    isinstance(admission, VerificationResult)
+                    and admission.is_well_formed()
+                    and admission.valid is True
+                    and admission.stage == "agent_admission"
+                ):
+                    return self._rejection(
+                        envelope, child.task_id,
+                        admission.reason if isinstance(admission, VerificationResult) and admission.is_well_formed() else "agent_admission_verification_invalid",
+                        self.audit,
+                        verification=admission if isinstance(admission, VerificationResult) else None,
+                    )
             if deadline_exceeded():
                 return self._rejection(envelope, child.task_id, "max_task_seconds_exceeded", self.audit)
             output = result.output
             if not self.limits.validate_output(output) or not self.limits.validate_output_items(output):
                 return self._rejection(envelope, child.task_id, "output_limit_exceeded", self.audit)
             runtime_verification = self.verifier.verify_output(output, stage="runtime_result")
-            if not runtime_verification.valid:
-                return self._rejection(envelope, child.task_id, "runtime_output_verification_failed", self.audit, verification=runtime_verification)
+            if not (
+                isinstance(runtime_verification, VerificationResult)
+                and runtime_verification.is_well_formed()
+                and runtime_verification.valid is True
+                and runtime_verification.stage == "runtime_result"
+            ):
+                return self._rejection(
+                    envelope, child.task_id, "runtime_output_verification_failed",
+                    self.audit,
+                    verification=runtime_verification if isinstance(runtime_verification, VerificationResult) else None,
+                )
             results.append(result)
         if deadline_exceeded():
             return self._rejection(envelope, task_id, "max_task_seconds_exceeded", self.audit)
@@ -1335,10 +1364,33 @@ class NORYXRuntime:
         aggregate_verification = self.verifier.verify_agent_results(
             results, expected_agent_id=agent.agent_id, expected_execution_id=execution_id,
             expected_task_ids=expected_task_ids)
-        if not aggregate_verification or not all(check.valid for check in aggregate_verification):
-            failed = next((check for check in aggregate_verification if not check.valid),
-                          VerificationResult(False, "runtime_results", "aggregate_verification_failed"))
-            return self._rejection(envelope, task_id, failed.reason, self.audit, verification=failed)
+        if (
+            type(aggregate_verification) not in (tuple, list)
+            or not aggregate_verification
+            or any(
+                not isinstance(check, VerificationResult)
+                or not check.is_well_formed()
+                or check.valid is not True
+                or check.stage != "agent_result"
+                for check in aggregate_verification
+            )
+        ):
+            failed = next(
+                (
+                    check for check in aggregate_verification
+                    if not isinstance(check, VerificationResult)
+                    or not check.is_well_formed()
+                    or check.valid is not True
+                    or check.stage != "agent_result"
+                ),
+                VerificationResult(False, "runtime_results", "aggregate_verification_failed"),
+            )
+            return self._rejection(
+                envelope, task_id,
+                failed.reason if isinstance(failed, VerificationResult) and failed.is_well_formed() else "aggregate_verification_failed",
+                self.audit,
+                verification=failed if isinstance(failed, VerificationResult) else None,
+            )
         final_answer = results[-1].output if results else ""
         state = NORYXState(
             input_digest=hashlib.sha256(str(task.input).encode("utf-8")).hexdigest(),
