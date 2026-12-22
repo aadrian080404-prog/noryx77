@@ -349,9 +349,12 @@ class OfflineRuntime:
                 raise RuntimeError("offline_authoritative_state_store_required")
             if self._reconciliation_in_progress:
                 raise RuntimeError("offline_reconciliation_already_in_progress")
-            if observed_state in {
-                OfflineState.EXECUTING, OfflineState.RECONNECTING, OfflineState.SYNCING,
-            } or self._reconnect_verification_in_progress:
+            if observed_state is OfflineState.EXECUTING:
+                raise RuntimeError("offline_reconciliation_during_execution")
+            if (
+                observed_state in {OfflineState.RECONNECTING, OfflineState.SYNCING}
+                or self._reconnect_verification_in_progress
+            ):
                 raise RuntimeError("offline_reconciliation_during_transition")
             self._reconciliation_in_progress = True
         try:
