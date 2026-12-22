@@ -1412,7 +1412,8 @@ class NORYXRuntime:
             subtasks=[x.subtask_id for x in subtasks],
             selected_models=[agent_id],
             verification_results=[{"stage": check.stage, "valid": check.valid, "reason": check.reason} for check in aggregate_verification],
-            confidence=1.0,
+            # This legacy path has no calibrated confidence source.
+            confidence=0.0,
             final_answer=str(final_answer),
             status="verified",
         )
