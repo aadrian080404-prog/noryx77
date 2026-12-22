@@ -508,8 +508,11 @@ def test_capability_path_rejects_null_output_even_if_verifier_claims_valid():
         agent_id = "agent-1"
 
     task, action = runtime_pair()
+    gate = Gate()
+    tool_executor = ToolExecutor()
+    tool_executor.action_gate = gate
     outcome = CanonicalWorkerAdapter(
-        Gate(), tool_executor=ToolExecutor(),
+        gate, tool_executor=tool_executor,
     ).execute(Agent(), task, action, calls_used=0, execution_id="exec-1")
     assert outcome.result is None
     assert not outcome.verification.valid
