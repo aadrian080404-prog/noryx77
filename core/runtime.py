@@ -652,7 +652,7 @@ class NORYXRuntime:
                 fabric_result = result.get("universal_intelligence")
                 results = result.get("results")
                 if not (
-                    isinstance(verification, VerificationResult)
+                    type(verification) is VerificationResult
                     and verification.is_well_formed()
                     and verification.valid
                     and verification.stage == "hypersynth_result"
@@ -681,7 +681,7 @@ class NORYXRuntime:
             if result.get("status") != "completed":
                 verification = result.get("verification")
                 reason = "hypersynth_rejected"
-                if isinstance(verification, VerificationResult):
+                if type(verification) is VerificationResult:
                     reason = verification.reason or reason
                 return self._rejection(
                     envelope,
@@ -694,7 +694,7 @@ class NORYXRuntime:
             verification = result.get("verification")
 
             if not (
-                isinstance(verification, VerificationResult)
+                type(verification) is VerificationResult
                 and verification.is_well_formed()
                 and verification.valid
                 and verification.stage == "hypersynth_result"
@@ -735,21 +735,21 @@ class NORYXRuntime:
             )
 
             if not (
-                isinstance(runtime_verification, VerificationResult)
+                type(runtime_verification) is VerificationResult
                 and runtime_verification.is_well_formed()
                 and runtime_verification.valid is True
                 and runtime_verification.stage == "runtime_result"
             ):
                 reason = (
                     runtime_verification.reason
-                    if isinstance(runtime_verification, VerificationResult)
+                    if type(runtime_verification) is VerificationResult
                     and runtime_verification.is_well_formed()
                     else "runtime_verification_malformed"
                 )
                 return self._rejection(
                     envelope, task_id, reason or "runtime_verification_failed",
                     self.audit,
-                    verification=runtime_verification if isinstance(runtime_verification, VerificationResult) else None,
+                    verification=runtime_verification if type(runtime_verification) is VerificationResult else None,
                     execution_id=execution_id,
                 )
 
@@ -1328,16 +1328,16 @@ class NORYXRuntime:
                     qualification_snapshot=qualification_snapshot,
                 )
                 if not (
-                    isinstance(admission, VerificationResult)
+                    type(admission) is VerificationResult
                     and admission.is_well_formed()
                     and admission.valid is True
                     and admission.stage == "agent_result"
                 ):
                     return self._rejection(
                         envelope, child.task_id,
-                        admission.reason if isinstance(admission, VerificationResult) and admission.is_well_formed() else "agent_admission_verification_invalid",
+                        admission.reason if type(admission) is VerificationResult and admission.is_well_formed() else "agent_admission_verification_invalid",
                         self.audit,
-                        verification=admission if isinstance(admission, VerificationResult) else None,
+                        verification=admission if type(admission) is VerificationResult else None,
                     )
             if deadline_exceeded():
                 return self._rejection(envelope, child.task_id, "max_task_seconds_exceeded", self.audit)
@@ -1346,7 +1346,7 @@ class NORYXRuntime:
                 return self._rejection(envelope, child.task_id, "output_limit_exceeded", self.audit)
             runtime_verification = self.verifier.verify_output(output, stage="runtime_result")
             if not (
-                isinstance(runtime_verification, VerificationResult)
+                type(runtime_verification) is VerificationResult
                 and runtime_verification.is_well_formed()
                 and runtime_verification.valid is True
                 and runtime_verification.stage == "runtime_result"
@@ -1354,7 +1354,7 @@ class NORYXRuntime:
                 return self._rejection(
                     envelope, child.task_id, "runtime_output_verification_failed",
                     self.audit,
-                    verification=runtime_verification if isinstance(runtime_verification, VerificationResult) else None,
+                    verification=runtime_verification if type(runtime_verification) is VerificationResult else None,
                 )
             results.append(result)
         if deadline_exceeded():
@@ -1368,7 +1368,7 @@ class NORYXRuntime:
             type(aggregate_verification) not in (tuple, list)
             or not aggregate_verification
             or any(
-                not isinstance(check, VerificationResult)
+                type(check) is not VerificationResult
                 or not check.is_well_formed()
                 or check.valid is not True
                 or check.stage != "agent_result"
@@ -1378,7 +1378,7 @@ class NORYXRuntime:
             failed = next(
                 (
                     check for check in aggregate_verification
-                    if not isinstance(check, VerificationResult)
+                    if type(check) is not VerificationResult
                     or not check.is_well_formed()
                     or check.valid is not True
                     or check.stage != "agent_result"
@@ -1387,9 +1387,9 @@ class NORYXRuntime:
             )
             return self._rejection(
                 envelope, task_id,
-                failed.reason if isinstance(failed, VerificationResult) and failed.is_well_formed() else "aggregate_verification_failed",
+                failed.reason if type(failed) is VerificationResult and failed.is_well_formed() else "aggregate_verification_failed",
                 self.audit,
-                verification=failed if isinstance(failed, VerificationResult) else None,
+                verification=failed if type(failed) is VerificationResult else None,
             )
         final_answer = results[-1].output if results else ""
         state = NORYXState(
