@@ -433,9 +433,13 @@ def test_offline_reconciliation_runs_queue_cipher_without_runtime_lock(tmp_path)
 
         def decrypt(self, ciphertext, *, aad):
             completed = threading.Event()
-            worker = threading.Thread(target=lambda: (offline.state, completed.set()), daemon=True)
+            def inspect_locks():
+                offline.state
+                queue.prepared_execution_ids()
+                completed.set()
+            worker = threading.Thread(target=inspect_locks, daemon=True)
             worker.start()
-            assert completed.wait(2), "offline_runtime_lock_held_during_cipher_callback"
+            assert completed.wait(2), "runtime_or_queue_lock_held_during_cipher_callback"
             worker.join(timeout=2)
             return delegate.decrypt(ciphertext, aad=aad)
 
