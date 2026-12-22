@@ -2026,3 +2026,47 @@ Application-level egress policy is not an OS firewall, radio kill switch, DNS pi
 ### Repository safety
 
 At this audit, PR #213 remains open, draft and unmerged. `main` remains `7d900bc75843ea968aa5886d251dbfac83a5d93c`; `architecture-freeze-2026-09-06` remains `0eb4994d951327625e1fe0590f44b54d90f7dd22`. Neither reference was modified.
+
+
+
+## 69. Provider receipt transaction and Recovery lease boundary — 2026-12-23
+
+**Source audit:** PR #213 branch `integration/postit-inventory-2026-12-02`; code HEAD `5c8b52d670a4146eedb149fabf4aa5b5658c79ca`.
+
+### W05/W12 — signed provider proof is integrated at the ledger boundary
+
+The strict `ProviderOperationLedger.finish_with_provider_receipt()` path is more complete than the earlier inventory sections implied:
+- It opens a SQLite `BEGIN IMMEDIATE` transaction and loads the current operation.
+- It obtains execution ID and Recovery epoch from the configured authoritative provider-execution-context callback; callers cannot supply those bindings.
+- It verifies the provider-signed receipt against provider identity, operation ID, canonical request digest, independently observed expected result digest, execution ID, Recovery epoch and outcome.
+- When configured, it also verifies the independent verifier attestation against the task digest and the same operation/result context.
+- It persists the full signed provider envelope (and optional verifier envelope), binds their digests into the ledger transition, and commits the receipt plus operation status in the same SQLite transaction.
+- An indeterminate operation can be reconciled only through this proof-aware path under strict receipt policy; the legacy digest-only reconciliation method rejects that mode.
+
+This closes the local ledger acceptance/retention gap for the strict path. It still does not make the provider's statement intrinsically true, guarantee settlement/finality, or make the remote side effect atomic with local SQLite. The provider execution-context callback and trust-store clock/verifier callbacks are invoked while the ledger transaction is open; they must remain bounded and side-effect-free. A future refactor may capture immutable verification context before the transaction, then revalidate operation version and context under the write lock before committing, with concurrency tests for receipt races.
+
+### W02/W03/W05 — Recovery transaction currently spans provider dispatch
+
+The canonical WorkerAdapter wraps `ToolExecutor.execute()` in `RecoveryController.run_if_normal()` when Recovery is configured. In SQLite-backed mode, `run_if_normal()` begins an immediate write transaction and holds it until the wrapped operation returns. Because ToolExecutor may invoke the provider, this can hold the Recovery database write lock across external network I/O.
+
+This is a deliberate safety fence against Recovery transitions interleaving with the guarded operation, but it has two limits:
+1. A slow or stalled provider can hold the SQLite write lock for an unbounded interval, blocking Recovery transitions and other writers.
+2. A process crash after a remote effect but before the local transaction commits cannot roll back the remote effect; local Recovery transaction rollback is not distributed atomicity. The provider ledger and signed receipt/reconciliation path remain necessary.
+
+Do not simply move provider I/O outside the guard or remove the Recovery check. The replacement design is a durable operation-admission protocol: create a bounded, uniquely identified lease under a short Recovery transaction; bind it to execution ID, Recovery epoch, action digest and provider operation ID; release the database transaction before external I/O; require the provider result/receipt to carry the same fencing token; and make Recovery transitions stop new leases, drain or expire existing leases, and advance the epoch before reopening. Lease expiry alone must not authorize replay of an indeterminate provider operation. Cross-process crash reclamation, clock assumptions and stale-worker fencing need adversarial tests.
+
+### W03/W09 — offline reconciliation and persistent memory
+
+The offline reconciliation path now validates committed StateCommit identities against prepared queue executions and rechecks the StateStore version and runtime/queue identity before reconciliation. This is a local multi-store protocol, not one atomic transaction across StateStore and queue; restart tests must cover crashes before and after queue reconciliation and ensure replay is idempotent.
+
+Encrypted memory's SQLite backend provides WAL/FULL persistence when configured with a stable external key provider. The default in-memory mode remains process-local; record metadata/IDs remain visible. Runtime state commit precedes memory publication, and recovery of a post-commit memory failure must derive only from committed journal state. No claim is made that every runtime composition uses encrypted persistent memory or externally managed key custody.
+
+### Exact-HEAD CI observation
+
+The preceding code HEAD `5c8b52d670a4146eedb149fabf4aa5b5658c79ca` had six successful workflows (see section 68). This section is a source-audit/documentation update. On documentation HEAD `1badfdcb3184e8e76bf83a465afeaa6687c1a178`, NORYX7 Tests, Core Verification, JARVIS Polyglot, Runner Smoke and Source Secrecy completed successfully; Foundation Verification was still in progress at the time of this observation. Do not transfer the previous code-head's six-green result to a later HEAD without checking its own workflow runs.
+
+### Next acceptance gates
+1. Add durable Recovery operation leases and fencing before allowing provider I/O outside the current SQLite transaction.
+2. Test crash-after-effect/before-local-commit, provider receipt replay, stale lease holder and Recovery epoch transition races.
+3. Exercise strict receipt verification and independent-attestation paths through the actual canonical provider executor, not only direct ledger tests.
+4. Verify the exact runtime composition uses durable Recovery, identity, provider ledger, trust stores and encrypted memory when the protected profile claims those properties.
