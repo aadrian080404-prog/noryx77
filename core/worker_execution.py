@@ -383,6 +383,8 @@ class CanonicalWorkerAdapter:
 
         if identity_registry is not None and type(identity_registry) is not IdentityRegistry:
             raise ValueError("invalid_worker_identity_registry")
+        if tool_executor is not None and getattr(tool_executor, "action_gate", None) is not action_gate:
+            raise ValueError("worker_tool_action_gate_mismatch")
         self.action_gate = action_gate
         self.tool_executor = tool_executor
         self.recovery = recovery
