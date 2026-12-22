@@ -131,7 +131,7 @@ class AuthorizationAuthority:
         # Compute before issuing so unsupported/non-canonical parameters cannot receive a capability.
         self._action_fingerprint(action)
         if self._identity_registry is not None:
-            if not isinstance(principal, AgentIdentity) or not self._identity_registry.is_trusted(principal):
+            if type(principal) is not AgentIdentity or not self._identity_registry.is_trusted(principal):
                 raise ValueError("untrusted_authorization_principal")
         elif principal is not None and not isinstance(principal, AgentIdentity):
             raise ValueError("invalid_authorization_principal")
@@ -143,21 +143,46 @@ class AuthorizationAuthority:
         return AuthorizationGrant(action.action_id, action.action_type, action.target, execution_id, principal_id, fingerprint, nonce, expires_at, signature)
 
     def _verify_unconsumed(self, action: ActionSpec, execution_id: str, grant: AuthorizationGrant, principal: AgentIdentity | None = None) -> bool:
-        if not isinstance(grant, AuthorizationGrant) or not isinstance(execution_id, str) or not execution_id.strip():
+        if (
+            type(grant) is not AuthorizationGrant
+            or type(execution_id) is not str
+            or not execution_id.strip()
+            or type(grant.action_id) is not str
+            or type(grant.action_type) is not str
+            or type(grant.target) is not str
+            or type(grant.execution_id) is not str
+            or type(grant.principal_id) is not str
+            or type(grant.principal_key_fingerprint) is not str
+            or type(grant.nonce) is not str
+            or type(grant.signature) is not str
+            or type(grant.expires_at) is not float
+            or not math.isfinite(grant.expires_at)
+        ):
+            return False
+        if (
+            len(grant.nonce) != 43
+            or any(ch not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_" for ch in grant.nonce)
+            or len(grant.signature) != 64
+            or any(ch not in "0123456789abcdef" for ch in grant.signature)
+        ):
             return False
         try:
             action_fingerprint = self._action_fingerprint(action)
         except (TypeError, ValueError, OverflowError):
             return False
-        if grant.execution_id != execution_id or action.execution_id != execution_id:
-            return False
-        if not grant.nonce or not isinstance(grant.signature, str):
+        if (
+            grant.action_id != action.action_id
+            or grant.action_type != action.action_type
+            or grant.target != action.target
+            or grant.execution_id != execution_id
+            or action.execution_id != execution_id
+        ):
             return False
         if self._identity_registry is not None:
             if not isinstance(principal, AgentIdentity) or not self._identity_registry.is_trusted(principal):
                 return False
         if principal is not None:
-            if not isinstance(principal, AgentIdentity) or not principal.is_well_formed():
+            if type(principal) is not AgentIdentity or not principal.is_well_formed():
                 return False
             if grant.principal_id != principal.agent_id:
                 return False
