@@ -311,6 +311,7 @@ class OfflineRuntime:
         self._snapshot: OfflineSnapshot | None = None
         self._state = OfflineState.ONLINE
         self._lock = threading.RLock()
+        self._closed = False
         self._max_snapshot_age = max_snapshot_age
         self._monotonic_anchor = monotonic_anchor
         self._highest_snapshot_issued_at: int | None = None
@@ -324,19 +325,28 @@ class OfflineRuntime:
         except Exception:
             return False
 
+    def _ensure_open_locked(self) -> None:
+        if self._closed:
+            raise RuntimeError("offline_runtime_closed")
+
     @property
     def state(self) -> OfflineState:
         with self._lock:
+            self._ensure_open_locked()
             return self._state
 
     @property
     def queue(self) -> OfflineSyncQueue:
-        return self._queue
+        with self._lock:
+            self._ensure_open_locked()
+            return self._queue
 
     def close(self) -> None:
         # Closing between enqueue and mark_committed could strand a real state commit.
         # Refuse shutdown while an operation or reconciliation owns the queue.
         with self._lock:
+            if self._closed:
+                return
             if (
                 self._state in {OfflineState.EXECUTING, OfflineState.SYNCING}
                 or self._reconciliation_in_progress
@@ -346,11 +356,13 @@ class OfflineRuntime:
             close_queue = getattr(self._queue, "close", None)
             if callable(close_queue):
                 close_queue()
+            self._closed = True
 
     def reconcile_with_state(self) -> dict[str, int]:
         # Fence admission and lifecycle changes, but run state/cipher callbacks
         # outside the runtime lock to avoid lock inversion and callback stalls.
         with self._lock:
+            self._ensure_open_locked()
             state_store = self._state_store
             queue = self._queue
             observed_state = self._state
@@ -454,6 +466,7 @@ class OfflineRuntime:
             if anchored is not True:
                 raise OfflineDeniedError("offline_snapshot_rollback")
         with self._lock:
+            self._ensure_open_locked()
             if self._reconciliation_in_progress:
                 raise OfflineDeniedError("offline_snapshot_change_during_reconciliation")
             if self._state is OfflineState.EXECUTING:
@@ -472,6 +485,7 @@ class OfflineRuntime:
 
     def disconnect(self) -> None:
         with self._lock:
+            self._ensure_open_locked()
             if self._reconciliation_in_progress:
                 raise OfflineDeniedError("offline_disconnect_during_reconciliation")
             if self._state is OfflineState.EXECUTING:
@@ -483,6 +497,7 @@ class OfflineRuntime:
 
     def _admit(self, execution: OfflineExecution, payload: bytes) -> int:
         with self._lock:
+            self._ensure_open_locked()
             if self._reconciliation_in_progress:
                 raise OfflineDeniedError("offline_reconciliation_in_progress")
             if self._reconnect_verification_in_progress:
@@ -583,6 +598,7 @@ class OfflineRuntime:
     def begin_reconnect(self) -> OfflineReconnectChallenge:
         """Create a one-use challenge after validating the installed snapshot."""
         with self._lock:
+            self._ensure_open_locked()
             if self._reconciliation_in_progress:
                 raise OfflineDeniedError("offline_reconciliation_in_progress")
             if self._reconnect_verification_in_progress:
@@ -621,6 +637,7 @@ class OfflineRuntime:
                   evidence: OfflineReconnectEvidence) -> tuple[SyncEnvelope, ...]:
         """Verify live channel evidence outside runtime locks, then revalidate state."""
         with self._lock:
+            self._ensure_open_locked()
             if self._reconnect_verification_in_progress:
                 raise OfflineDeniedError("offline_reconnect_verification_in_progress")
             pending = self._pending_reconnect_challenge
@@ -708,6 +725,7 @@ class OfflineRuntime:
         conflict: bool = False,
     ) -> None:
         with self._lock:
+            self._ensure_open_locked()
             if self._reconciliation_in_progress:
                 raise OfflineDeniedError("offline_acknowledgement_during_reconciliation")
             if self._state is OfflineState.EXECUTING:
