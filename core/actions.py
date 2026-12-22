@@ -63,7 +63,7 @@ class AuthorizationAuthority:
 
     @staticmethod
     def _fingerprint(identity: AgentIdentity) -> str:
-        if not isinstance(identity, AgentIdentity) or not identity.is_well_formed():
+        if type(identity) is not AgentIdentity or not identity.is_well_formed():
             raise ValueError("invalid_agent_identity")
         return hashlib.sha256(identity.public_key).hexdigest()
 
@@ -133,7 +133,7 @@ class AuthorizationAuthority:
         if self._identity_registry is not None:
             if type(principal) is not AgentIdentity or not self._identity_registry.is_trusted(principal):
                 raise ValueError("untrusted_authorization_principal")
-        elif principal is not None and not isinstance(principal, AgentIdentity):
+        elif principal is not None and type(principal) is not AgentIdentity:
             raise ValueError("invalid_authorization_principal")
         principal_id = principal.agent_id if principal is not None else ""
         fingerprint = self._fingerprint(principal) if principal is not None else ""
@@ -179,7 +179,7 @@ class AuthorizationAuthority:
         ):
             return False
         if self._identity_registry is not None:
-            if not isinstance(principal, AgentIdentity) or not self._identity_registry.is_trusted(principal):
+            if type(principal) is not AgentIdentity or not self._identity_registry.is_trusted(principal):
                 return False
         if principal is not None:
             if type(principal) is not AgentIdentity or not principal.is_well_formed():
