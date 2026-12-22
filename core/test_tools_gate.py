@@ -68,5 +68,22 @@ class ToolExecutorGateTests(unittest.TestCase):
         self.assertEqual(calls, [])
 
 
+
+    def test_action_spec_subclass_cannot_reach_capability_handler(self):
+        class ForgedActionSpec(ActionSpec):
+            def is_well_formed(self):
+                return True
+
+        calls = []
+        self.executor.capabilities.register(
+            "search", lambda target, params: calls.append(target) or target,
+        )
+        forged = ForgedActionSpec("forged-tool-action", "search", target="must-not-run")
+        output, check = self.executor.execute(forged)
+        self.assertIsNone(output)
+        self.assertFalse(check.valid)
+        self.assertEqual(check.reason, "invalid_action")
+        self.assertEqual(calls, [])
+
 if __name__ == "__main__":
     unittest.main()
