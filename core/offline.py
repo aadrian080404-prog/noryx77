@@ -204,6 +204,16 @@ class OfflineSyncQueue:
                 if status == "prepared"
             )
 
+    def prepared_execution(self, execution_id: str) -> OfflineExecution | None:
+        _bounded(execution_id, "execution_id")
+        with self._lock:
+            if self._statuses.get(execution_id) != "prepared":
+                return None
+            envelope = self._records.get(execution_id)
+            if envelope is None or type(envelope.execution) is not OfflineExecution:
+                raise OfflineDeniedError("offline_prepared_execution_malformed")
+            return envelope.execution
+
     def reconcile(self, *, committed: set[str], not_committed: set[str], _authority=None) -> dict[str, int]:
         if _authority is not _OFFLINE_RECONCILIATION_AUTHORITY:
             raise PermissionError("offline_reconciliation_requires_authoritative_runtime")
@@ -338,21 +348,52 @@ class OfflineRuntime:
                 raise RuntimeError("offline_reconciliation_during_execution")
             list_commits = getattr(state_store, "list_commits", None)
             prepared_ids = getattr(self._queue, "prepared_execution_ids", None)
+            prepared_execution = getattr(self._queue, "prepared_execution", None)
             reconcile = getattr(self._queue, "reconcile", None)
-            if not callable(list_commits) or not callable(prepared_ids) or not callable(reconcile):
+            if (
+                not callable(list_commits) or not callable(prepared_ids)
+                or not callable(prepared_execution) or not callable(reconcile)
+            ):
                 raise RuntimeError("offline_state_reconciliation_contract_required")
+            from .state import NORYXState, StateCommit
             commits = list_commits()
             if type(commits) not in (tuple, list):
                 raise RuntimeError("offline_state_commit_snapshot_invalid")
-            committed_ids = set()
+            committed_by_id = {}
             for item in commits:
-                execution_id = getattr(item, "execution_id", None)
-                if type(execution_id) is not str or not execution_id:
+                if (
+                    type(item) is not StateCommit
+                    or type(item.execution_id) is not str or not item.execution_id
+                    or type(item.state) is not NORYXState
+                ):
                     raise RuntimeError("offline_state_commit_identity_invalid")
-                committed_ids.add(execution_id)
-            prepared = set(prepared_ids())
-            committed = prepared & committed_ids
-            not_committed = prepared - committed_ids
+                if item.execution_id in committed_by_id:
+                    raise RuntimeError("offline_state_commit_identity_conflict")
+                committed_by_id[item.execution_id] = item
+            raw_prepared = prepared_ids()
+            if type(raw_prepared) not in (tuple, list):
+                raise RuntimeError("offline_prepared_execution_snapshot_invalid")
+            if any(type(item) is not str or not item for item in raw_prepared):
+                raise RuntimeError("offline_prepared_execution_identity_invalid")
+            if len(set(raw_prepared)) != len(raw_prepared):
+                raise RuntimeError("offline_prepared_execution_identity_conflict")
+            prepared = set(raw_prepared)
+            committed = set()
+            not_committed = set()
+            for execution_id in prepared:
+                execution = prepared_execution(execution_id)
+                if type(execution) is not OfflineExecution or execution.execution_id != execution_id:
+                    raise RuntimeError("offline_prepared_execution_malformed")
+                state_commit = committed_by_id.get(execution_id)
+                if state_commit is None:
+                    not_committed.add(execution_id)
+                    continue
+                if (
+                    state_commit.principal_id != execution.principal_id
+                    or state_commit.state.input_digest != execution.payload_digest
+                ):
+                    raise OfflineConflictError("offline_state_commit_binding_conflict")
+                committed.add(execution_id)
             return reconcile(
                 committed=committed,
                 not_committed=not_committed,
@@ -419,6 +460,8 @@ class OfflineRuntime:
             raise OfflineDeniedError("offline_identity_mismatch")
         if execution.capability not in snapshot.capabilities:
             raise OfflineDeniedError("offline_capability_denied")
+        if execution.base_state_version != snapshot.state_version:
+            raise OfflineDeniedError("offline_state_version_mismatch")
         if not isinstance(payload, bytes) or not 0 < len(payload) <= MAX_PAYLOAD_BYTES:
             raise ValueError("invalid_payload")
         if _digest(payload) != execution.payload_digest:
