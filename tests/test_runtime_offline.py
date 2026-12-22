@@ -409,3 +409,87 @@ def test_offline_admission_rejects_snapshot_state_version_mismatch():
         )
     assert len(runtime.offline.queue) == 0
     runtime.close()
+
+
+def test_offline_reconciliation_runs_queue_cipher_without_runtime_lock(tmp_path):
+    import threading
+    from core.offline import OfflineExecution
+
+    runtime = _runtime(str(tmp_path / "offline-reconcile-lock.sqlite3"))
+    runtime.install_offline_snapshot(_snapshot("exec-1"))
+    payload = b"prepared"
+    execution = OfflineExecution(
+        "exec-1", "exec-1", "local-analysis", "compute_local",
+        hashlib.sha256(payload).hexdigest(), "0",
+    )
+    runtime.offline.queue.enqueue(execution, payload)
+    queue = runtime.offline.queue
+    delegate = queue._cipher
+    offline = runtime.offline
+
+    class LockProbeCipher:
+        def encrypt(self, plaintext, *, aad):
+            return delegate.encrypt(plaintext, aad=aad)
+
+        def decrypt(self, ciphertext, *, aad):
+            completed = threading.Event()
+            worker = threading.Thread(target=lambda: (offline.state, completed.set()), daemon=True)
+            worker.start()
+            assert completed.wait(2), "offline_runtime_lock_held_during_cipher_callback"
+            worker.join(timeout=2)
+            return delegate.decrypt(ciphertext, aad=aad)
+
+    queue._cipher = LockProbeCipher()
+    assert runtime.reconcile_offline_queue() == {"promoted": 0, "discarded": 1}
+    runtime.close()
+
+
+def test_offline_reconciliation_fences_concurrent_admission(tmp_path):
+    import threading
+    from core.offline import OfflineExecution
+
+    runtime = _runtime(str(tmp_path / "offline-reconcile-fence.sqlite3"))
+    runtime.install_offline_snapshot(_snapshot("exec-1"))
+    payload = b"prepared"
+    execution = OfflineExecution(
+        "exec-1", "exec-1", "local-analysis", "compute_local",
+        hashlib.sha256(payload).hexdigest(), "0",
+    )
+    runtime.offline.queue.enqueue(execution, payload)
+    queue = runtime.offline.queue
+    delegate = queue._cipher
+    entered, release = threading.Event(), threading.Event()
+
+    class BlockingCipher:
+        def encrypt(self, plaintext, *, aad):
+            return delegate.encrypt(plaintext, aad=aad)
+
+        def decrypt(self, ciphertext, *, aad):
+            entered.set()
+            assert release.wait(2)
+            return delegate.decrypt(ciphertext, aad=aad)
+
+    queue._cipher = BlockingCipher()
+    outcome = {}
+
+    def reconcile():
+        try:
+            outcome["value"] = runtime.reconcile_offline_queue()
+        except Exception as exc:
+            outcome["error"] = exc
+
+    worker = threading.Thread(target=reconcile, daemon=True)
+    worker.start()
+    assert entered.wait(2)
+    denied = runtime.run_offline(
+        TaskSpec("task-2", "local-analysis", "analyze", {"x": 1}, execution_id="exec-2"),
+        capability="compute_local",
+        local_executor=lambda _task: "must-not-run",
+    )
+    assert denied["status"] == "rejected"
+    assert denied["reason"] == "offline_reconciliation_in_progress"
+    release.set()
+    worker.join(timeout=3)
+    assert not worker.is_alive()
+    assert outcome["value"] == {"promoted": 0, "discarded": 1}
+    runtime.close()
