@@ -225,6 +225,26 @@ def test_runtime_persists_zero_confidence_when_reflection_evidence_is_invalid(
         return result
 
     monkeypatch.setattr(runtime.hypersynth, "run", altered_reflection)
+    result = runtime.run_hypersynth(task)
+
+    assert result["status"] == "completed"
+    assert result["state_commit"].state.confidence == 0.0
+    runtime.close()
+
+
+def test_legacy_runtime_path_does_not_claim_confidence_without_calibration():
+    from core.contracts import TaskSpec
+
+    runtime = NORYXRuntime()
+    task = TaskSpec(
+        "legacy-un calibrated-confidence-task",
+        "compute",
+        "produce a deterministic verified result",
+        "bounded input",
+        verification_requirements=("agent_result",),
+        execution_id="legacy-uncalibrated-confidence-execution",
+    )
+
     result = runtime.run(task)
 
     assert result["status"] == "completed"
