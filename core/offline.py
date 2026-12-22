@@ -302,6 +302,7 @@ class OfflineRuntime:
         self._reconnect_evidence_verifier = reconnect_evidence_verifier
         self._pending_reconnect_challenge: OfflineReconnectChallenge | None = None
         self._reconnect_verification_in_progress = False
+        self._reconciliation_in_progress = False
         if queue_path is None:
             self._queue = OfflineSyncQueue(cipher)
         else:
@@ -338,24 +339,30 @@ class OfflineRuntime:
             close_queue()
 
     def reconcile_with_state(self) -> dict[str, int]:
-        # Serialize reconciliation against admission. Otherwise a live operation
-        # could be mistaken for an abandoned PREPARED record before its commit.
+        # Fence admission and lifecycle changes, but run state/cipher callbacks
+        # outside the runtime lock to avoid lock inversion and callback stalls.
         with self._lock:
             state_store = self._state_store
+            queue = self._queue
+            observed_state = self._state
             if state_store is None:
                 raise RuntimeError("offline_authoritative_state_store_required")
-            if self._state == OfflineState.EXECUTING:
-                raise RuntimeError("offline_reconciliation_during_execution")
+            if self._reconciliation_in_progress:
+                raise RuntimeError("offline_reconciliation_already_in_progress")
+            if observed_state in {
+                OfflineState.EXECUTING, OfflineState.RECONNECTING, OfflineState.SYNCING,
+            } or self._reconnect_verification_in_progress:
+                raise RuntimeError("offline_reconciliation_during_transition")
+            self._reconciliation_in_progress = True
+        try:
             list_commits = getattr(state_store, "list_commits", None)
-            prepared_ids = getattr(self._queue, "prepared_execution_ids", None)
-            prepared_execution = getattr(self._queue, "prepared_execution", None)
-            reconcile = getattr(self._queue, "reconcile", None)
-            if (
-                not callable(list_commits) or not callable(prepared_ids)
-                or not callable(prepared_execution) or not callable(reconcile)
-            ):
+            prepared_ids = getattr(queue, "prepared_execution_ids", None)
+            prepared_execution = getattr(queue, "prepared_execution", None)
+            reconcile = getattr(queue, "reconcile", None)
+            if not all(callable(item) for item in (list_commits, prepared_ids, prepared_execution, reconcile)):
                 raise RuntimeError("offline_state_reconciliation_contract_required")
             from .state import NORYXState, StateCommit
+            state_version = state_store.version
             commits = list_commits()
             if type(commits) not in (tuple, list):
                 raise RuntimeError("offline_state_commit_snapshot_invalid")
@@ -377,10 +384,10 @@ class OfflineRuntime:
                 raise RuntimeError("offline_prepared_execution_identity_invalid")
             if len(set(raw_prepared)) != len(raw_prepared):
                 raise RuntimeError("offline_prepared_execution_identity_conflict")
-            prepared = set(raw_prepared)
-            committed = set()
-            not_committed = set()
-            for execution_id in prepared:
+            committed, not_committed = set(), set()
+            for execution_id in raw_prepared:
+                # Durable queue decryption invokes a configured cipher; never
+                # perform that callback under the runtime lifecycle lock.
                 execution = prepared_execution(execution_id)
                 if type(execution) is not OfflineExecution or execution.execution_id != execution_id:
                     raise RuntimeError("offline_prepared_execution_malformed")
@@ -394,11 +401,32 @@ class OfflineRuntime:
                 ):
                     raise OfflineConflictError("offline_state_commit_binding_conflict")
                 committed.add(execution_id)
-            return reconcile(
-                committed=committed,
-                not_committed=not_committed,
-                _authority=_OFFLINE_RECONCILIATION_AUTHORITY,
-            )
+            if state_store.version != state_version:
+                raise OfflineConflictError("offline_state_changed_during_reconciliation")
+            with self._lock:
+                if (
+                    not self._reconciliation_in_progress
+                    or self._state is not observed_state
+                    or self._state in {
+                        OfflineState.EXECUTING, OfflineState.RECONNECTING, OfflineState.SYNCING,
+                    }
+                    or self._reconnect_verification_in_progress
+                    or self._state_store is not state_store
+                    or self._queue is not queue
+                ):
+                    raise OfflineConflictError("offline_runtime_changed_during_reconciliation")
+                if prepared_ids() != raw_prepared:
+                    raise OfflineConflictError("offline_queue_changed_during_reconciliation")
+                if state_store.version != state_version:
+                    raise OfflineConflictError("offline_state_changed_during_reconciliation")
+                return reconcile(
+                    committed=committed,
+                    not_committed=not_committed,
+                    _authority=_OFFLINE_RECONCILIATION_AUTHORITY,
+                )
+        finally:
+            with self._lock:
+                self._reconciliation_in_progress = False
 
     def install_snapshot(self, snapshot: OfflineSnapshot) -> None:
         if not self._authenticated_snapshot(snapshot):
@@ -414,6 +442,8 @@ class OfflineRuntime:
             if anchored is not True:
                 raise OfflineDeniedError("offline_snapshot_rollback")
         with self._lock:
+            if self._reconciliation_in_progress:
+                raise OfflineDeniedError("offline_snapshot_change_during_reconciliation")
             if self._state is OfflineState.EXECUTING:
                 raise OfflineDeniedError("offline_snapshot_change_during_execution")
             if self._state is OfflineState.SYNCING:
@@ -430,8 +460,9 @@ class OfflineRuntime:
 
     def disconnect(self) -> None:
         with self._lock:
+            if self._reconciliation_in_progress:
+                raise OfflineDeniedError("offline_disconnect_during_reconciliation")
             if self._state is OfflineState.EXECUTING:
-                raise OfflineDeniedError("offline_disconnect_during_execution")
             if self._reconnect_verification_in_progress or self._state is OfflineState.SYNCING:
                 raise OfflineDeniedError("offline_disconnect_during_reconnect")
             self._pending_reconnect_challenge = None
@@ -439,6 +470,8 @@ class OfflineRuntime:
 
     def _admit(self, execution: OfflineExecution, payload: bytes) -> int:
         with self._lock:
+            if self._reconciliation_in_progress:
+                raise OfflineDeniedError("offline_reconciliation_in_progress")
             if self._reconnect_verification_in_progress:
                 raise OfflineDeniedError("offline_reconnect_verification_in_progress")
             if self._state is OfflineState.EXECUTING:
@@ -486,6 +519,8 @@ class OfflineRuntime:
                     self._state = OfflineState.RECOVERY
             raise OfflineDeniedError("offline_recovery_denied")
         with self._lock:
+            if self._reconciliation_in_progress:
+                raise OfflineDeniedError("offline_reconciliation_in_progress")
             if self._reconnect_verification_in_progress or self._snapshot is not snapshot:
                 raise OfflineDeniedError("offline_snapshot_changed_during_admission")
             if self._state is OfflineState.EXECUTING:
@@ -535,6 +570,8 @@ class OfflineRuntime:
     def begin_reconnect(self) -> OfflineReconnectChallenge:
         """Create a one-use challenge after validating the installed snapshot."""
         with self._lock:
+            if self._reconciliation_in_progress:
+                raise OfflineDeniedError("offline_reconciliation_in_progress")
             if self._reconnect_verification_in_progress:
                 raise OfflineDeniedError("offline_reconnect_verification_in_progress")
             if self._state is OfflineState.EXECUTING:
@@ -657,8 +694,9 @@ class OfflineRuntime:
         conflict: bool = False,
     ) -> None:
         with self._lock:
+            if self._reconciliation_in_progress:
+                raise OfflineDeniedError("offline_acknowledgement_during_reconciliation")
             if self._state is OfflineState.EXECUTING:
-                raise OfflineDeniedError("offline_acknowledgement_during_execution")
             if self._reconnect_verification_in_progress or self._state is OfflineState.RECONNECTING:
                 raise OfflineDeniedError("offline_acknowledgement_during_reconnect")
             if conflict:
