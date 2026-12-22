@@ -167,3 +167,25 @@ def test_runtime_rejects_malformed_aggregate_verification_before_commit(monkeypa
     assert result["reason"] == "wrong_aggregate_stage"
     assert len(runtime.state) == 0
     runtime.close()
+
+
+
+def test_runtime_contains_non_collection_aggregate_verification(monkeypatch):
+    from core.contracts import TaskSpec
+
+    runtime = NORYXRuntime()
+    task = TaskSpec(
+        "missing-aggregate-task",
+        "compute",
+        "produce a deterministic verified result",
+        "bounded input",
+        verification_requirements=("agent_result",),
+        execution_id="missing-aggregate-execution",
+    )
+    monkeypatch.setattr(runtime.verifier, "verify_agent_results", lambda *args, **kwargs: None)
+    result = runtime.run(task)
+
+    assert result["status"] == "rejected"
+    assert result["reason"] == "aggregate_verification_malformed"
+    assert len(runtime.state) == 0
+    runtime.close()
