@@ -159,6 +159,9 @@ def test_runtime_offline_reconciliation_rejects_active_execution(tmp_path):
     runtime.offline._state = OfflineState.EXECUTING
     with pytest.raises(RuntimeError, match="during_execution"):
         runtime.reconcile_offline_queue()
+    # The test forced EXECUTING without starting an operation; restore the
+    # lifecycle state before exercising normal resource shutdown.
+    runtime.offline._state = OfflineState.READY
     runtime.close()
 
 
