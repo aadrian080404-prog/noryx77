@@ -334,9 +334,18 @@ class OfflineRuntime:
         return self._queue
 
     def close(self) -> None:
-        close_queue = getattr(self._queue, "close", None)
-        if callable(close_queue):
-            close_queue()
+        # Closing between enqueue and mark_committed could strand a real state commit.
+        # Refuse shutdown while an operation or reconciliation owns the queue.
+        with self._lock:
+            if (
+                self._state in {OfflineState.EXECUTING, OfflineState.SYNCING}
+                or self._reconciliation_in_progress
+                or self._reconnect_verification_in_progress
+            ):
+                raise RuntimeError("offline_runtime_close_during_active_operation")
+            close_queue = getattr(self._queue, "close", None)
+            if callable(close_queue):
+                close_queue()
 
     def reconcile_with_state(self) -> dict[str, int]:
         # Fence admission and lifecycle changes, but run state/cipher callbacks
