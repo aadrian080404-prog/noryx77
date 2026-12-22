@@ -264,5 +264,21 @@ class AuthorizationGrantTests(unittest.TestCase):
             registry.close()
             revoker.close()
 
+
+    def test_action_spec_subclass_is_rejected_at_authority_and_gate_boundaries(self):
+        class ForgedActionSpec(ActionSpec):
+            def is_well_formed(self):
+                return True
+
+        forged = ForgedActionSpec(
+            "forged-action", "compute", target="local",
+            requires_authorization=True, execution_id="exec-forged",
+        )
+        with self.assertRaisesRegex(ValueError, "invalid action"):
+            self.authority.issue(forged, "exec-forged")
+        decision = self.gate.authorize(forged, execution_id="exec-forged")
+        self.assertFalse(decision.allowed)
+        self.assertEqual(decision.verification.reason, "invalid_action_contract")
+
 if __name__ == "__main__":
     unittest.main()
