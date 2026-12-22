@@ -1375,15 +1375,20 @@ class NORYXRuntime:
                 for check in aggregate_verification
             )
         ):
+            aggregate_checks = (
+                aggregate_verification
+                if type(aggregate_verification) in (tuple, list)
+                else ()
+            )
             failed = next(
                 (
-                    check for check in aggregate_verification
+                    check for check in aggregate_checks
                     if type(check) is not VerificationResult
                     or not check.is_well_formed()
                     or check.valid is not True
                     or check.stage != "runtime_results"
                 ),
-                VerificationResult(False, "runtime_results", "aggregate_verification_failed"),
+                VerificationResult(False, "runtime_results", "aggregate_verification_malformed"),
             )
             return self._rejection(
                 envelope, task_id,
