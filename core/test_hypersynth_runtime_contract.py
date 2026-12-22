@@ -111,6 +111,21 @@ def test_hypersynth_rejects_tool_executor_bound_to_different_action_gate():
         )
 
 
+def test_canonical_worker_adapter_rejects_mismatched_tool_executor_gate():
+    from .actions import ActionGate
+    from .worker_execution import CanonicalWorkerAdapter
+
+    runtime = HypersynthRuntime()
+    alternate_gate = ActionGate(runtime.policy, runtime.security, runtime.limits)
+
+    with pytest.raises(ValueError, match="worker_tool_action_gate_mismatch"):
+        CanonicalWorkerAdapter(
+            alternate_gate,
+            tool_executor=runtime.tool_executor,
+            recovery=runtime.recovery,
+        )
+
+
 def test_hypersynth_runtime_shares_one_action_gate_across_worker_paths():
     runtime = HypersynthRuntime()
 
