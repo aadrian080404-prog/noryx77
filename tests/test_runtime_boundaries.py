@@ -227,8 +227,11 @@ def test_runtime_persists_zero_confidence_when_reflection_evidence_is_invalid(
     monkeypatch.setattr(runtime.hypersynth, "run", altered_reflection)
     result = runtime.run_hypersynth(task)
 
-    assert result["status"] == "completed"
-    assert result["state_commit"].state.confidence == 0.0
+    # Invalid metacognitive evidence makes the universal-intelligence result
+    # non-commit-eligible. It must not be forced through the commit path.
+    assert result["status"] == "completed_uncommitted"
+    assert result["state_commit"] is None
+    assert result["memory_persisted"] is False
     runtime.close()
 
 
