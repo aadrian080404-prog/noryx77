@@ -280,8 +280,10 @@ def test_canonical_worker_adapter_uses_tool_executor_capability_path():
         identity = "principal-object"
 
     task, action = runtime_pair()
+    gate = Gate()
     tools = ToolExecutor()
-    result = CanonicalWorkerAdapter(Gate(), tool_executor=tools).execute(
+    tools.action_gate = gate
+    result = CanonicalWorkerAdapter(gate, tool_executor=tools).execute(
         Agent(), task, action, calls_used=3, execution_id="exec-1",
     )
     assert result.verification.valid
