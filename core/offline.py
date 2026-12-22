@@ -155,6 +155,15 @@ class OfflineSyncQueue:
         self._statuses: dict[str, str] = {}
         self._sequence = 0
         self._lock = threading.RLock()
+        self._closed = False
+
+    def _ensure_open_locked(self) -> None:
+        if self._closed:
+            raise RuntimeError("offline_sync_queue_closed")
+
+    def close(self) -> None:
+        with self._lock:
+            self._closed = True
 
     def enqueue(self, execution: OfflineExecution, payload: bytes) -> SyncEnvelope:
         if not isinstance(execution, OfflineExecution):
@@ -164,6 +173,7 @@ class OfflineSyncQueue:
         if _digest(payload) != execution.payload_digest:
             raise OfflineDeniedError("offline_payload_mismatch")
         with self._lock:
+            self._ensure_open_locked()
             existing = self._records.get(execution.execution_id)
             if existing is not None:
                 if existing.execution != execution:
@@ -186,6 +196,7 @@ class OfflineSyncQueue:
             raise PermissionError("offline_commit_requires_authoritative_runtime")
         _bounded(execution_id, "execution_id")
         with self._lock:
+            self._ensure_open_locked()
             if execution_id not in self._records:
                 raise KeyError(execution_id)
             self._statuses[execution_id] = "committed"
@@ -193,12 +204,14 @@ class OfflineSyncQueue:
     def discard_prepared(self, execution_id: str) -> None:
         _bounded(execution_id, "execution_id")
         with self._lock:
+            self._ensure_open_locked()
             if self._statuses.get(execution_id) == "prepared":
                 self._records.pop(execution_id, None)
                 self._statuses.pop(execution_id, None)
 
     def prepared_execution_ids(self) -> tuple[str, ...]:
         with self._lock:
+            self._ensure_open_locked()
             return tuple(
                 execution_id for execution_id, status in self._statuses.items()
                 if status == "prepared"
@@ -207,6 +220,7 @@ class OfflineSyncQueue:
     def prepared_execution(self, execution_id: str) -> OfflineExecution | None:
         _bounded(execution_id, "execution_id")
         with self._lock:
+            self._ensure_open_locked()
             if self._statuses.get(execution_id) != "prepared":
                 return None
             envelope = self._records.get(execution_id)
@@ -221,6 +235,7 @@ class OfflineSyncQueue:
             raise ValueError("invalid_offline_reconciliation_sets")
         promoted = discarded = 0
         with self._lock:
+            self._ensure_open_locked()
             for execution_id in committed:
                 _bounded(execution_id, "execution_id")
                 if self._statuses.get(execution_id) == "prepared":
@@ -237,6 +252,7 @@ class OfflineSyncQueue:
     def decrypt(self, execution_id: str) -> bytes:
         _bounded(execution_id, "execution_id")
         with self._lock:
+            self._ensure_open_locked()
             envelope = self._records[execution_id]
             if _digest(envelope.ciphertext) != envelope.record_digest:
                 raise OfflineDeniedError("offline_record_integrity_failed")
@@ -250,6 +266,7 @@ class OfflineSyncQueue:
         if _authority is not _OFFLINE_ACKNOWLEDGEMENT_AUTHORITY:
             raise PermissionError("offline_acknowledgement_requires_runtime_authority")
         with self._lock:
+            self._ensure_open_locked()
             execution_id = _bounded(execution_id, "execution_id")
             if self._statuses.get(execution_id) == "committed":
                 self._records.pop(execution_id, None)
@@ -257,6 +274,7 @@ class OfflineSyncQueue:
 
     def snapshot(self) -> tuple[SyncEnvelope, ...]:
         with self._lock:
+            self._ensure_open_locked()
             return tuple(
                 envelope for execution_id, envelope in self._records.items()
                 if self._statuses.get(execution_id) == "committed"
@@ -264,6 +282,7 @@ class OfflineSyncQueue:
 
     def __len__(self) -> int:
         with self._lock:
+            self._ensure_open_locked()
             return len(self._records)
 
 T = TypeVar("T")
