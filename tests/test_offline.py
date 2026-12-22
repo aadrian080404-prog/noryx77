@@ -700,3 +700,18 @@ def test_offline_runtime_refuses_to_close_durable_queue_during_active_execution(
     assert runtime.state.value == "sync_pending"
     assert len(runtime.queue) == 1
     runtime.close()
+
+
+def test_offline_runtime_close_is_terminal_and_idempotent():
+    runtime = make_runtime()
+    runtime.close()
+    runtime.close()
+
+    with pytest.raises(RuntimeError, match="offline_runtime_closed"):
+        _ = runtime.state
+    with pytest.raises(RuntimeError, match="offline_runtime_closed"):
+        _ = runtime.queue
+    with pytest.raises(RuntimeError, match="offline_runtime_closed"):
+        runtime.disconnect()
+    with pytest.raises(RuntimeError, match="offline_runtime_closed"):
+        runtime.reconcile_with_state()
