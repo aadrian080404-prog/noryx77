@@ -704,6 +704,7 @@ def test_offline_runtime_refuses_to_close_durable_queue_during_active_execution(
 
 def test_offline_runtime_close_is_terminal_and_idempotent():
     runtime = make_runtime()
+    queue = runtime.queue
     runtime.close()
     runtime.close()
 
@@ -713,5 +714,7 @@ def test_offline_runtime_close_is_terminal_and_idempotent():
         _ = runtime.queue
     with pytest.raises(RuntimeError, match="offline_runtime_closed"):
         runtime.disconnect()
+    with pytest.raises(RuntimeError, match="offline_sync_queue_closed"):
+        queue.snapshot()
     with pytest.raises(RuntimeError, match="offline_runtime_closed"):
         runtime.reconcile_with_state()
