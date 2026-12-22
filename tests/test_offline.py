@@ -6,6 +6,7 @@ from hashlib import sha256
 
 import pytest
 
+from core.state import StateStore
 from core.offline_receipt import (
     OfflineSyncAcknowledgement,
     OfflineSyncAcknowledgementKey,
@@ -256,12 +257,21 @@ def test_duplicate_execution_identity_cannot_change_payload_or_principal():
 
 
 
+def test_offline_runtime_rejects_duck_typed_authoritative_state_store():
+    class ForgedStateStore:
+        def list_commits(self):
+            raise AssertionError("untrusted_callback_must_not_run")
+
+    with pytest.raises(TypeError, match="offline_authoritative_state_store_required"):
+        make_runtime(state_store=ForgedStateStore())
+
+
 def test_commit_exception_keeps_prepared_record_out_of_sync_until_reconciliation():
     class EmptyAuthoritativeState:
         def list_commits(self):
             return ()
 
-    runtime = make_runtime(state_store=EmptyAuthoritativeState())
+    runtime = make_runtime(state_store=StateStore())
     runtime.install_snapshot(make_snapshot())
     with pytest.raises(RuntimeError, match="commit_uncertain"):
         runtime.execute(
