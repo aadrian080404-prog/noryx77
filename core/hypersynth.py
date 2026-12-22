@@ -74,6 +74,11 @@ class Hypersynth:
             raise TypeError("invalid_recovery_controller")
         self.recovery = recovery
         self.tool_executor = tool_executor
+        # Direct-agent and capability execution must share one canonical gate.
+        # Otherwise a caller could compose a worker with gate A and a ToolExecutor
+        # internally bound to gate B, creating two different authorization paths.
+        if tool_executor is not None and getattr(tool_executor, "action_gate", None) is not self.action_gate:
+            raise ValueError("worker_tool_action_gate_mismatch")
         self.worker_adapter = CanonicalWorkerAdapter(
             self.action_gate, tool_executor=tool_executor, recovery=recovery,
             identity_registry=getattr(router, "identity_registry", None),
