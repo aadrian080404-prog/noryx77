@@ -547,6 +547,7 @@ class OfflineRuntime:
                     self._state = OfflineState.RECOVERY
             raise OfflineDeniedError("offline_recovery_denied")
         with self._lock:
+            self._ensure_open_locked()
             if self._reconciliation_in_progress:
                 raise OfflineDeniedError("offline_reconciliation_in_progress")
             if self._reconnect_verification_in_progress or self._snapshot is not snapshot:
@@ -624,6 +625,7 @@ class OfflineRuntime:
             snapshot_id=snapshot.snapshot_id, issued_at=now, expires_at=now + 60,
         )
         with self._lock:
+            self._ensure_open_locked()
             if (self._reconciliation_in_progress
                     or self._reconnect_verification_in_progress or self._snapshot is not snapshot
                     or self._reconnect_evidence_verifier is not verifier
@@ -645,6 +647,7 @@ class OfflineRuntime:
             verifier = self._reconnect_evidence_verifier
         authenticated = snapshot is not None and self._authenticated_snapshot(snapshot)
         with self._lock:
+            self._ensure_open_locked()
             if pending is None:
                 raise OfflineDeniedError("offline_reconnect_evidence_required")
             if (self._reconnect_verification_in_progress
@@ -768,6 +771,7 @@ class OfflineRuntime:
             raise OfflineDeniedError("offline_sync_acknowledgement_invalid")
 
         with self._lock:
+            self._ensure_open_locked()
             if (
                 self._reconciliation_in_progress
                 or self._state is not observed_state
