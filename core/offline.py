@@ -699,6 +699,7 @@ class OfflineRuntime:
             if self._reconciliation_in_progress:
                 raise OfflineDeniedError("offline_acknowledgement_during_reconciliation")
             if self._state is OfflineState.EXECUTING:
+                raise OfflineDeniedError("offline_acknowledgement_during_execution")
             if self._reconnect_verification_in_progress or self._state is OfflineState.RECONNECTING:
                 raise OfflineDeniedError("offline_acknowledgement_during_reconnect")
             if conflict:
