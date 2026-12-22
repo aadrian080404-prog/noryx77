@@ -1371,7 +1371,7 @@ class NORYXRuntime:
                 type(check) is not VerificationResult
                 or not check.is_well_formed()
                 or check.valid is not True
-                or check.stage != "agent_result"
+                or check.stage != "runtime_results"
                 for check in aggregate_verification
             )
         ):
@@ -1381,7 +1381,7 @@ class NORYXRuntime:
                     if type(check) is not VerificationResult
                     or not check.is_well_formed()
                     or check.valid is not True
-                    or check.stage != "agent_result"
+                    or check.stage != "runtime_results"
                 ),
                 VerificationResult(False, "runtime_results", "aggregate_verification_failed"),
             )
