@@ -189,3 +189,43 @@ def test_runtime_contains_non_collection_aggregate_verification(monkeypatch):
     assert result["reason"] == "aggregate_verification_malformed"
     assert len(runtime.state) == 0
     runtime.close()
+
+
+
+@pytest.mark.parametrize(
+    "reflection_override",
+    [
+        lambda _reflection: None,
+        lambda reflection: __import__("dataclasses").replace(reflection, confidence=float("nan")),
+        lambda reflection: __import__("dataclasses").replace(reflection, confidence=True),
+    ],
+    ids=("missing-reflection", "nan-confidence", "boolean-confidence"),
+)
+def test_runtime_persists_zero_confidence_when_reflection_evidence_is_invalid(
+    monkeypatch, reflection_override,
+):
+    from core.contracts import TaskSpec
+
+    runtime = NORYXRuntime()
+    task = TaskSpec(
+        "invalid-reflection-confidence-task",
+        "compute",
+        "produce a deterministic verified result",
+        "bounded input",
+        verification_requirements=("agent_result",),
+        execution_id="invalid-reflection-confidence-execution",
+    )
+    original_run = runtime.hypersynth.run
+
+    def altered_reflection(*args, **kwargs):
+        result = original_run(*args, **kwargs)
+        if isinstance(result, dict) and result.get("status") == "completed":
+            return {**result, "reflection": reflection_override(result.get("reflection"))}
+        return result
+
+    monkeypatch.setattr(runtime.hypersynth, "run", altered_reflection)
+    result = runtime.run(task)
+
+    assert result["status"] == "completed"
+    assert result["state_commit"].state.confidence == 0.0
+    runtime.close()
