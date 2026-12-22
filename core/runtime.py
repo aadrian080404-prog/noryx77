@@ -832,17 +832,23 @@ class NORYXRuntime:
             ]
 
             reflection = result.get("reflection")
-            confidence = getattr(reflection, "confidence", None)
+            try:
+                confidence = getattr(reflection, "confidence", None)
+            except Exception:
+                confidence = None
 
             # Missing or malformed self-assessment is absence of evidence,
             # never a reason to persist maximum confidence.
-            if (
-                type(confidence) not in (int, float)
-                or not isfinite(float(confidence))
-            ):
+            if type(confidence) not in (int, float):
                 confidence = 0.0
             else:
-                confidence = max(0.0, min(1.0, float(confidence)))
+                try:
+                    numeric_confidence = float(confidence)
+                except (OverflowError, TypeError, ValueError):
+                    numeric_confidence = 0.0
+                if not isfinite(numeric_confidence):
+                    numeric_confidence = 0.0
+                confidence = max(0.0, min(1.0, numeric_confidence))
 
             state = NORYXState(
                 input_digest=hashlib.sha256(
