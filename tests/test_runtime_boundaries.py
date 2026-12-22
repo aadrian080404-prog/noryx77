@@ -198,8 +198,9 @@ def test_runtime_contains_non_collection_aggregate_verification(monkeypatch):
         lambda _reflection: None,
         lambda reflection: __import__("dataclasses").replace(reflection, confidence=float("nan")),
         lambda reflection: __import__("dataclasses").replace(reflection, confidence=True),
+        lambda _reflection: type("OversizedConfidence", (), {"confidence": 10 ** 10000})(),
     ],
-    ids=("missing-reflection", "nan-confidence", "boolean-confidence"),
+    ids=("missing-reflection", "nan-confidence", "boolean-confidence", "oversized-integer-confidence"),
 )
 def test_runtime_persists_zero_confidence_when_reflection_evidence_is_invalid(
     monkeypatch, reflection_override,
