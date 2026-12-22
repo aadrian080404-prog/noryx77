@@ -3,6 +3,7 @@ import json
 from dataclasses import replace
 import time
 from uuid import uuid4
+from math import isfinite
 
 from .actions import ActionGate
 from .agents import DeterministicAgent
@@ -831,15 +832,17 @@ class NORYXRuntime:
             ]
 
             reflection = result.get("reflection")
-            confidence = getattr(reflection, "confidence", 1.0)
+            confidence = getattr(reflection, "confidence", None)
 
-            if isinstance(confidence, bool) or not isinstance(
-                confidence,
-                (int, float),
+            # Missing or malformed self-assessment is absence of evidence,
+            # never a reason to persist maximum confidence.
+            if (
+                type(confidence) not in (int, float)
+                or not isfinite(float(confidence))
             ):
-                confidence = 1.0
-
-            confidence = max(0.0, min(1.0, float(confidence)))
+                confidence = 0.0
+            else:
+                confidence = max(0.0, min(1.0, float(confidence)))
 
             state = NORYXState(
                 input_digest=hashlib.sha256(
