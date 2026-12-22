@@ -377,6 +377,12 @@ class NORYXRuntime:
             }
 
         try:
+            snapshot = self._offline._snapshot
+            if snapshot is None:
+                raise RuntimeError("offline_snapshot_required")
+
+            # Bind authorization-relevant execution metadata into the digest
+            # that the StateCommit later carries as input_digest.
             payload = json.dumps(
                 {
                     "task_id": task_id,
@@ -384,6 +390,8 @@ class NORYXRuntime:
                     "objective": getattr(task, "objective", ""),
                     "input": getattr(task, "input", None),
                     "constraints": getattr(task, "constraints", {}),
+                    "capability": capability,
+                    "base_state_version": snapshot.state_version,
                 },
                 sort_keys=True,
                 separators=(",", ":"),
@@ -392,10 +400,6 @@ class NORYXRuntime:
             ).encode("utf-8")
 
             payload_digest = hashlib.sha256(payload).hexdigest()
-
-            snapshot = self._offline._snapshot
-            if snapshot is None:
-                raise RuntimeError("offline_snapshot_required")
 
             execution = OfflineExecution(
                 execution_id=execution_id,
