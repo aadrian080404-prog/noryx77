@@ -327,3 +327,85 @@ def test_runtime_offline_composes_reconnect_verifier_without_defaulting_open():
     assert challenge.snapshot_id == "snap-1"
     assert verifier_calls == []
     configured.close()
+
+
+def test_offline_reconciliation_rejects_state_commit_with_mismatched_payload_digest(tmp_path):
+    import hashlib
+    import pytest
+    from core.state import NORYXState
+    from core.offline import OfflineExecution
+
+    runtime = _runtime(str(tmp_path / "offline-binding-digest.sqlite3"))
+    runtime.install_offline_snapshot(_snapshot("exec-1"))
+    payload = b"prepared-payload"
+    execution = OfflineExecution(
+        "exec-1", "exec-1", "local-analysis", "compute_local",
+        hashlib.sha256(payload).hexdigest(), "0",
+    )
+    runtime.offline.queue.enqueue(execution, payload)
+    state = NORYXState(
+        input_digest=hashlib.sha256(b"different-payload").hexdigest(),
+        goal="different task", final_answer="not the prepared operation",
+        status="completed",
+    )
+    fingerprint = hashlib.sha256(b"offline-principal:exec-1").hexdigest()
+    runtime.state.commit(
+        state, execution_id="exec-1", task_id="other-task",
+        verification_valid=True, verification_stage="runtime_result",
+        principal_id="exec-1", principal_key_fingerprint=fingerprint,
+    )
+    with pytest.raises(RuntimeError, match="offline_state_commit_binding_conflict"):
+        runtime.reconcile_offline_queue()
+    assert runtime.offline.queue.prepared_execution_ids() == ("exec-1",)
+    runtime.close()
+
+
+def test_offline_reconciliation_rejects_state_commit_with_mismatched_principal(tmp_path):
+    import hashlib
+    import pytest
+    from core.state import NORYXState
+    from core.offline import OfflineExecution
+
+    runtime = _runtime(str(tmp_path / "offline-binding-principal.sqlite3"))
+    runtime.install_offline_snapshot(_snapshot("exec-1"))
+    payload = b"prepared-payload"
+    execution = OfflineExecution(
+        "exec-1", "exec-1", "local-analysis", "compute_local",
+        hashlib.sha256(payload).hexdigest(), "0",
+    )
+    runtime.offline.queue.enqueue(execution, payload)
+    principal = "another-principal"
+    state = NORYXState(
+        input_digest=execution.payload_digest, goal="task",
+        final_answer="different principal", status="completed",
+    )
+    fingerprint = hashlib.sha256(f"offline-principal:{principal}".encode()).hexdigest()
+    runtime.state.commit(
+        state, execution_id="exec-1", task_id="other-task",
+        verification_valid=True, verification_stage="runtime_result",
+        principal_id=principal, principal_key_fingerprint=fingerprint,
+    )
+    with pytest.raises(RuntimeError, match="offline_state_commit_binding_conflict"):
+        runtime.reconcile_offline_queue()
+    assert runtime.offline.queue.prepared_execution_ids() == ("exec-1",)
+    runtime.close()
+
+
+def test_offline_admission_rejects_snapshot_state_version_mismatch():
+    import pytest
+    from core.offline import OfflineExecution, OfflineDeniedError
+
+    runtime = _runtime()
+    runtime.install_offline_snapshot(_snapshot("exec-1"))
+    payload = b"version-bound"
+    execution = OfflineExecution(
+        "exec-1", "exec-1", "local-analysis", "compute_local",
+        hashlib.sha256(payload).hexdigest(), "stale-version",
+    )
+    with pytest.raises(OfflineDeniedError, match="offline_state_version_mismatch"):
+        runtime.offline.execute(
+            execution=execution, payload=payload, result="should-not-run",
+            commit=lambda _execution, _result: pytest.fail("commit must not run"),
+        )
+    assert len(runtime.offline.queue) == 0
+    runtime.close()
