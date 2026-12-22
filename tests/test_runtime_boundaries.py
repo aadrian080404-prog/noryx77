@@ -113,3 +113,57 @@ def test_identity_revocation_after_aggregate_verification_blocks_final_state_com
     assert result["reason"] == "state_commit_failed"
     assert committed == []
     assert len(runtime.state) == 0
+
+
+
+def test_runtime_rejects_valid_verification_with_wrong_stage_before_commit(monkeypatch):
+    from core.contracts import TaskSpec, VerificationResult
+
+    runtime = NORYXRuntime()
+    task = TaskSpec(
+        "wrong-runtime-stage-task",
+        "compute",
+        "produce a deterministic verified result",
+        "bounded input",
+        verification_requirements=("agent_result",),
+        execution_id="wrong-runtime-stage-execution",
+    )
+    original = runtime.verifier.verify_output
+
+    def wrong_stage(output, *, stage="result", **kwargs):
+        if stage == "runtime_result":
+            return VerificationResult(True, "tool_result", "stage_substitution")
+        return original(output, stage=stage, **kwargs)
+
+    monkeypatch.setattr(runtime.verifier, "verify_output", wrong_stage)
+    result = runtime.run(task)
+
+    assert result["status"] == "rejected"
+    assert result["reason"] == "runtime_output_verification_failed"
+    assert len(runtime.state) == 0
+    runtime.close()
+
+
+def test_runtime_rejects_malformed_aggregate_verification_before_commit(monkeypatch):
+    from core.contracts import TaskSpec, VerificationResult
+
+    runtime = NORYXRuntime()
+    task = TaskSpec(
+        "malformed-aggregate-task",
+        "compute",
+        "produce a deterministic verified result",
+        "bounded input",
+        verification_requirements=("agent_result",),
+        execution_id="malformed-aggregate-execution",
+    )
+    monkeypatch.setattr(
+        runtime.verifier,
+        "verify_agent_results",
+        lambda *args, **kwargs: [VerificationResult(True, "runtime_result", "wrong_aggregate_stage")],
+    )
+    result = runtime.run(task)
+
+    assert result["status"] == "rejected"
+    assert result["reason"] == "wrong_aggregate_stage"
+    assert len(runtime.state) == 0
+    runtime.close()
