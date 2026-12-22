@@ -1331,7 +1331,7 @@ class NORYXRuntime:
                     isinstance(admission, VerificationResult)
                     and admission.is_well_formed()
                     and admission.valid is True
-                    and admission.stage == "agent_admission"
+                    and admission.stage == "agent_result"
                 ):
                     return self._rejection(
                         envelope, child.task_id,
