@@ -235,6 +235,24 @@ class DurableOfflineSyncQueue:
             ).fetchall()
             return tuple(row[0] for row in rows)
 
+    def prepared_execution(self, execution_id: str) -> OfflineExecution | None:
+        _bounded(execution_id, "execution_id")
+        with self._lock:
+            self._ensure_open()
+            row = self._db.execute(
+                "SELECT sequence,ciphertext,record_digest,status "
+                "FROM offline_outbox WHERE execution_id=?",
+                (execution_id,),
+            ).fetchone()
+            if row is None or row[3] != self.PREPARED:
+                return None
+            execution, _payload = self._deserialize(
+                execution_id, row[0], bytes(row[1]), row[2],
+            )
+            if type(execution) is not OfflineExecution:
+                raise OfflineDeniedError("offline_prepared_execution_malformed")
+            return execution
+
     def reconcile(self, *, committed: set[str], not_committed: set[str], _authority=None) -> dict[str, int]:
         """Resolve PREPARED rows only when called by OfflineRuntime after journal lookup."""
         if _authority is not _OFFLINE_RECONCILIATION_AUTHORITY:
