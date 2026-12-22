@@ -100,7 +100,8 @@ class _Capabilities:
 
 
 class _ToolExecutor:
-    def __init__(self):
+    def __init__(self, action_gate):
+        self.action_gate = action_gate
         self.capabilities = _Capabilities()
         self.received_principal = object()
 
@@ -114,7 +115,7 @@ def test_tool_executor_receives_authenticated_principal_not_agent_identity():
     registry = IdentityRegistry()
     registry.register(identity)
     gate = _Gate()
-    tool_executor = _ToolExecutor()
+    tool_executor = _ToolExecutor(gate)
     authenticated_principal, _ = AgentIdentityAuthority.generate("user-principal")
     task, action = _pair()
 
