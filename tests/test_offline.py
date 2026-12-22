@@ -718,3 +718,39 @@ def test_offline_runtime_close_is_terminal_and_idempotent():
         queue.snapshot()
     with pytest.raises(RuntimeError, match="offline_runtime_closed"):
         runtime.reconcile_with_state()
+
+def test_offline_close_fences_admission_waiting_in_external_policy_callback():
+    import threading
+
+    entered = threading.Event()
+    release = threading.Event()
+
+    class BlockingPolicy:
+        def authorize(self, **_kwargs):
+            entered.set()
+            assert release.wait(3)
+            return True
+
+    runtime = make_runtime(policy=BlockingPolicy())
+    runtime.install_snapshot(make_snapshot())
+    outcome = {}
+
+    def execute():
+        try:
+            runtime.execute(
+                execution=make_execution(), payload=b"approved", result=True,
+                commit=lambda *_: pytest.fail("closed runtime must not commit"),
+            )
+        except Exception as exc:
+            outcome["error"] = exc
+
+    worker = threading.Thread(target=execute, daemon=True)
+    worker.start()
+    assert entered.wait(2)
+    runtime.close()
+    release.set()
+    worker.join(timeout=3)
+
+    assert not worker.is_alive()
+    assert isinstance(outcome.get("error"), RuntimeError)
+    assert str(outcome["error"]) == "offline_runtime_closed"
