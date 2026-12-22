@@ -90,7 +90,7 @@ class AuthorizationAuthority:
 
     @classmethod
     def _action_fingerprint(cls, action: ActionSpec) -> str:
-        if not isinstance(action, ActionSpec) or not action.is_well_formed():
+        if type(action) is not ActionSpec or not action.is_well_formed():
             raise ValueError("invalid action")
         canonical = {
             "action_id": action.action_id,
@@ -120,7 +120,7 @@ class AuthorizationAuthority:
         return hmac.new(self._secret, self._payload(action, execution_id, principal_id, principal_key_fingerprint, nonce, expires_at), hashlib.sha256).hexdigest()
 
     def issue(self, action: ActionSpec, execution_id: str, *, principal: AgentIdentity | None = None, ttl: float = 60.0) -> AuthorizationGrant:
-        if not isinstance(action, ActionSpec) or not action.is_well_formed():
+        if type(action) is not ActionSpec or not action.is_well_formed():
             raise ValueError("invalid action")
         if not isinstance(execution_id, str) or not execution_id.strip() or len(execution_id.encode("utf-8")) > 256:
             raise ValueError("invalid execution identity")
@@ -284,7 +284,7 @@ class ActionGate:
         self.authorization = authorization
 
     def authorize(self, action: ActionSpec, calls_used: int = 0, *, execution_id: str | None = None, grant: AuthorizationGrant | None = None, principal: AgentIdentity | None = None) -> ActionDecision:
-        if not isinstance(action, ActionSpec) or not action.is_well_formed():
+        if type(action) is not ActionSpec or not action.is_well_formed():
             return ActionDecision(False, "invalid action contract", VerificationResult(False, "action_gate", "invalid_action_contract"))
         if isinstance(calls_used, bool) or not isinstance(calls_used, int) or calls_used < 0:
             return ActionDecision(False, "invalid call count", VerificationResult(False, "action_gate", "invalid_call_count"))
@@ -330,7 +330,7 @@ class ActionGate:
 
     def authorize_and_execute(self, action: ActionSpec, executor, calls_used: int = 0, *, execution_id: str | None = None, grant: AuthorizationGrant | None = None, principal: AgentIdentity | None = None) -> tuple[ActionDecision, object | None]:
         """Gate and dispatch an action, atomically for identity-bound authorized actions."""
-        if not isinstance(action, ActionSpec) or not action.is_well_formed():
+        if type(action) is not ActionSpec or not action.is_well_formed():
             return self.authorize(action, calls_used, execution_id=execution_id, grant=grant, principal=principal), None
         if not callable(executor):
             return ActionDecision(False, "invalid executor", VerificationResult(False, "action_gate", "invalid_executor")), None
