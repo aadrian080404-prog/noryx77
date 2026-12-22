@@ -275,6 +275,12 @@ class OfflineRuntime:
             raise ValueError("invalid_max_snapshot_age")
         self._recovery, self._policy, self._verifier = recovery, policy, verifier
         self._clock, self._snapshot_authenticator = clock, snapshot_authenticator
+        # Reconciliation runs while the offline admission lock is held. Accept
+        # only the canonical StateStore so an injected duck-typed callback cannot
+        # execute arbitrary code inside that critical section.
+        from .state import StateStore
+        if state_store is not None and type(state_store) is not StateStore:
+            raise TypeError("offline_authoritative_state_store_required")
         # The authoritative commit reader is fixed at composition time. Callers
         # cannot substitute a fabricated commit list during crash reconciliation.
         self._state_store = state_store
