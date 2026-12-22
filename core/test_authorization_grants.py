@@ -1,6 +1,6 @@
 import unittest
 
-from .actions import ActionGate, AuthorizationAuthority
+from .actions import ActionGate, AuthorizationAuthority, AuthorizationGrant
 from .contracts import ActionSpec
 from .limits import RuntimeLimits
 from .policy import PolicyEngine
@@ -108,6 +108,42 @@ class AuthorizationGrantTests(unittest.TestCase):
         )
         decision = self.gate.authorize(action, execution_id="exec-a", grant=tampered)
         self.assertFalse(decision.allowed)
+
+    def test_grant_metadata_fields_cannot_diverge_from_signed_action(self):
+        action = self._action()
+        grant = self.authority.issue(action, "exec-a")
+        forged = AuthorizationGrant(
+            "different-action",
+            grant.action_type,
+            grant.target,
+            grant.execution_id,
+            grant.principal_id,
+            grant.principal_key_fingerprint,
+            grant.nonce,
+            grant.expires_at,
+            grant.signature,
+        )
+
+        self.assertFalse(self.authority.verify(action, "exec-a", forged))
+
+    def test_grant_rejects_noncanonical_nonce_and_signature_shapes(self):
+        action = self._action()
+        grant = self.authority.issue(action, "exec-a")
+        malformed_nonce = AuthorizationGrant(
+            grant.action_id, grant.action_type, grant.target,
+            grant.execution_id, grant.principal_id,
+            grant.principal_key_fingerprint, "short",
+            grant.expires_at, grant.signature,
+        )
+        malformed_signature = AuthorizationGrant(
+            grant.action_id, grant.action_type, grant.target,
+            grant.execution_id, grant.principal_id,
+            grant.principal_key_fingerprint, grant.nonce,
+            grant.expires_at, "A" * 64,
+        )
+
+        self.assertFalse(self.authority.verify(action, "exec-a", malformed_nonce))
+        self.assertFalse(self.authority.verify(action, "exec-a", malformed_signature))
 
     def test_missing_grant_is_denied_for_authorized_action(self):
         action = self._action()
