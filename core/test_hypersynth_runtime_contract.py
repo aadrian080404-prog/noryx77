@@ -94,6 +94,32 @@ def test_hypersynth_kernel_rejects_recovery_controller_subclasses_directly():
         Hypersynth(runtime.verifier, runtime.router, recovery=ForgedRecovery())
 
 
+def test_hypersynth_rejects_tool_executor_bound_to_different_action_gate():
+    from .actions import ActionGate
+    from .hypersynth import Hypersynth
+
+    runtime = HypersynthRuntime()
+    alternate_gate = ActionGate(runtime.policy, runtime.security, runtime.limits)
+
+    with pytest.raises(ValueError, match="worker_tool_action_gate_mismatch"):
+        Hypersynth(
+            runtime.verifier,
+            runtime.router,
+            action_gate=alternate_gate,
+            recovery=runtime.recovery,
+            tool_executor=runtime.tool_executor,
+        )
+
+
+def test_hypersynth_runtime_shares_one_action_gate_across_worker_paths():
+    runtime = HypersynthRuntime()
+
+    assert runtime.kernel.action_gate is runtime.action_gate
+    assert runtime.kernel.tool_executor is runtime.tool_executor
+    assert runtime.kernel.worker_adapter.action_gate is runtime.action_gate
+    assert runtime.tool_executor.action_gate is runtime.action_gate
+
+
 def test_hypersynth_runtime_preserves_empty_memory_store_instance():
     from .memory import MemoryStore
 
