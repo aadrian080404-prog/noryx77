@@ -246,12 +246,27 @@ class DurableOfflineSyncQueue:
             ).fetchone()
             if row is None or row[3] != self.PREPARED:
                 return None
-            execution, _payload = self._deserialize(
-                execution_id, row[0], bytes(row[1]), row[2],
-            )
-            if type(execution) is not OfflineExecution:
-                raise OfflineDeniedError("offline_prepared_execution_malformed")
-            return execution
+            sequence, ciphertext, record_digest = row[0], bytes(row[1]), row[2]
+
+        # Authenticated decryption is a composition callback. Run it outside
+        # the queue lock, then revalidate the exact row before returning data.
+        execution, _payload = self._deserialize(
+            execution_id, sequence, ciphertext, record_digest,
+        )
+        if type(execution) is not OfflineExecution:
+            raise OfflineDeniedError("offline_prepared_execution_malformed")
+        with self._lock:
+            self._ensure_open()
+            current = self._db.execute(
+                "SELECT sequence,record_digest,status FROM offline_outbox WHERE execution_id=?",
+                (execution_id,),
+            ).fetchone()
+            if (
+                current is None or current[0] != sequence
+                or current[1] != record_digest or current[2] != self.PREPARED
+            ):
+                raise OfflineConflictError("offline_prepared_record_changed_during_decryption")
+        return execution
 
     def reconcile(self, *, committed: set[str], not_committed: set[str], _authority=None) -> dict[str, int]:
         """Resolve PREPARED rows only when called by OfflineRuntime after journal lookup."""
