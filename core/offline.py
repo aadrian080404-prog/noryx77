@@ -463,6 +463,7 @@ class OfflineRuntime:
             if self._reconciliation_in_progress:
                 raise OfflineDeniedError("offline_disconnect_during_reconciliation")
             if self._state is OfflineState.EXECUTING:
+                raise OfflineDeniedError("offline_disconnect_during_execution")
             if self._reconnect_verification_in_progress or self._state is OfflineState.SYNCING:
                 raise OfflineDeniedError("offline_disconnect_during_reconnect")
             self._pending_reconnect_challenge = None
@@ -595,7 +596,8 @@ class OfflineRuntime:
             snapshot_id=snapshot.snapshot_id, issued_at=now, expires_at=now + 60,
         )
         with self._lock:
-            if (self._reconnect_verification_in_progress or self._snapshot is not snapshot
+            if (self._reconciliation_in_progress
+                    or self._reconnect_verification_in_progress or self._snapshot is not snapshot
                     or self._reconnect_evidence_verifier is not verifier
                     or self._state not in {OfflineState.READY, OfflineState.SYNC_PENDING}):
                 raise OfflineDeniedError("offline_reconnect_state_changed")
@@ -736,7 +738,8 @@ class OfflineRuntime:
 
         with self._lock:
             if (
-                self._state is not observed_state
+                self._reconciliation_in_progress
+                or self._state is not observed_state
                 or self._state is OfflineState.EXECUTING
                 or self._reconnect_verification_in_progress
                 or self._state is OfflineState.RECONNECTING
