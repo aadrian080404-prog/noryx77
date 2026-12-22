@@ -67,7 +67,7 @@ def make_snapshot(now=100, snapshot_id="snap-1", state_version="state-1"):
     return replace(base, integrity_digest=sha256(base.canonical_bytes()).hexdigest())
 
 
-def make_runtime(recovery=None, policy=None, verifier=None, now=100, max_snapshot_age=86_400, authenticator=None, state_store=None, sync_acknowledgement_trust_store=None, reconnect_evidence_verifier=None):
+def make_runtime(recovery=None, policy=None, verifier=None, now=100, max_snapshot_age=86_400, authenticator=None, state_store=None, sync_acknowledgement_trust_store=None, reconnect_evidence_verifier=None, queue_path=None):
     return OfflineRuntime(
         recovery=recovery or Recovery(),
         policy=policy or Policy(),
@@ -79,6 +79,7 @@ def make_runtime(recovery=None, policy=None, verifier=None, now=100, max_snapsho
         state_store=state_store,
         sync_acknowledgement_trust_store=sync_acknowledgement_trust_store,
         reconnect_evidence_verifier=reconnect_evidence_verifier,
+        queue_path=queue_path,
     )
 
 
@@ -658,3 +659,44 @@ def test_offline_policy_and_recovery_callbacks_run_outside_runtime_lock():
         commit=lambda *_: None,
     )
     assert observed == ["policy authorization", "recovery snapshot"]
+
+
+def test_offline_runtime_refuses_to_close_durable_queue_during_active_execution(tmp_path):
+    import threading
+
+    runtime = make_runtime(queue_path=str(tmp_path / "offline-close-fence.sqlite3"))
+    runtime.install_snapshot(make_snapshot())
+    entered, release = threading.Event(), threading.Event()
+    outcome = {}
+
+    def execute():
+        entered.set()
+        assert release.wait(3)
+        return {"ok": True}
+
+    def run():
+        try:
+            outcome["envelope"] = runtime.execute(
+                execution=make_execution(),
+                payload=b"approved",
+                execute=execute,
+                commit=lambda _execution, _result: None,
+            )
+        except Exception as exc:
+            outcome["error"] = exc
+
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    assert entered.wait(3)
+
+    with pytest.raises(RuntimeError, match="offline_runtime_close_during_active_operation"):
+        runtime.close()
+
+    release.set()
+    worker.join(timeout=5)
+    assert not worker.is_alive()
+    assert "error" not in outcome
+    assert outcome["envelope"].execution.execution_id == "exec-1"
+    assert runtime.state.value == "sync_pending"
+    assert len(runtime.queue) == 1
+    runtime.close()
