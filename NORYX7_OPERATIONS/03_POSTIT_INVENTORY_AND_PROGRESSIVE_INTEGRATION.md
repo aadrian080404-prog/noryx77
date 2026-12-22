@@ -1975,3 +1975,54 @@ PR #213 remains open and draft. No merge, force-push, main-branch change, or fro
 - `NORYXRuntime` currently constructs local RecoveryController and IdentityRegistry instances without durable paths in the inspected composition root. The protected deployment work must make these authorities injectable and validate their durability/authority properties before profile admission; adding a second parallel registry is not acceptable.
 - Authenticated browser sessions are server-signed bearer tokens after the one-time Ed25519 session proof. The current gateway rechecks principal-key revocation under a lease, but per-request device proof-of-possession/channel binding is a separate hardening gate if device-bound session semantics are required.
 - The current web/runtime factory must continue to report the actual profile and identity mode; health is not proof of protection.
+
+
+
+## 68. Cross-fabric execution and recovery admission audit — 2026-12-23
+
+**Audited code HEAD:** `5c8b52d670a4146eedb149fabf4aa5b5658c79ca`
+
+### Exact-HEAD verification
+
+All six GitHub Actions workflows associated with the audited HEAD completed successfully:
+- NORYX7 Tests: **1,876 passed, 34 subtests passed**.
+- Core Verification: **1,876 passed, 34 subtests passed**.
+- Foundation Verification: **1,876 passed**; NORYX Browser Gradle build: **BUILD SUCCESSFUL**.
+- JARVIS Polyglot Verification: success.
+- Runner Smoke: success.
+- Source Secrecy: success.
+
+These are CI results for the exact audited HEAD. They do not establish production deployment qualification or external platform enforcement.
+
+### W02/W05 — canonical provider dispatch remains deliberately fail-closed
+
+Source tracing confirms that `ToolExecutor.execute()` requires all of the following for effectful provider capabilities: an `ActionSpec` with `requires_authorization is True`, a one-shot grant, a well-formed `AgentIdentity`, an `AuthorizationAuthority`, and an authority backed by a trusted identity registry. The ActionGate verifies the grant and uses the authority's identity-registry admission before invoking the executor.
+
+The canonical `CanonicalWorkerAdapter.execute()` currently calls `ToolExecutor.execute()` with the authenticated principal but does not accept or forward an authorization grant. The operational runtime also composes its ActionGate without an AuthorizationAuthority. Consequently, the current canonical HYPERSYNTH worker path cannot complete an effectful provider action: it fails closed at the ToolExecutor boundary. This is an availability/integration gap, not an authorization bypass.
+
+Do not solve this by setting `requires_authorization` automatically, issuing a grant inside the worker, or adding an always-true authorizer. The missing contract is an explicit approval authority that receives the exact immutable action, execution ID, authenticated user approval context and intended agent identity; issues a short-lived grant bound to the exact action fingerprint and execution; transports that grant through the canonical worker adapter; and consumes it atomically against current identity trust immediately before the provider effect. The approval record and grant issuance must be independently auditable. Until that authority exists and is composed into the runtime, effectful worker dispatch remains unavailable by design.
+
+Acceptance tests for the eventual integration:
+1. No approval, malformed approval, wrong action fingerprint, wrong execution ID, wrong principal, expired/replayed grant, or revoked identity causes zero provider calls.
+2. Approval for action A cannot authorize action B, even when both share a capability name.
+3. Grant is consumed once, atomically with the trusted-identity admission boundary; concurrent replay yields at most one provider invocation.
+4. Provider timeout/unknown outcome remains indeterminate and cannot trigger blind retry; ledger reconciliation is required.
+5. The same canonical ActionGate instance is used by HYPERSYNTH, WorkerAdapter and ToolExecutor.
+
+### W03/W09 — offline reconciliation and recovery boundaries
+
+The current `OfflineRuntime.reconcile_with_state()` fences admission with `_reconciliation_in_progress`, releases the runtime lock before reading the canonical StateStore and queue snapshots, validates exact StateCommit identities, then rechecks runtime/state/queue identity before applying reconciliation. This removes arbitrary state-reader callbacks from the runtime critical section and rejects concurrent execution/reconnect/snapshot replacement during reconciliation. It is local synchronization, not a cross-database atomic transaction; crash consistency still depends on the durable StateStore and queue implementations and their storage/key configuration.
+
+The RecoveryController deliberately denies `run_concurrent_if_normal()` when backed by SQLite (`durable_concurrent_admission_unavailable`). Its bounded concurrent admission counter is process-local; allowing it with only a shared durable state row would imply cross-process fencing that does not exist. Preserve this denial until durable operation leases, cross-process fencing tokens, crash reclamation and recovery-transition draining are implemented and tested. The serialized `run_if_normal()` remains the durable guarded path.
+
+### W04/W10 — agent admission
+
+Operational skill qualification and identity checks remain separate gates: qualification does not grant provider authorization. Qualification is rechecked at result admission, so a suspended/revoked skill cannot submit an accepted result after the qualification state changes. The registry's durability/signature authority and federated lifecycle remain deployment gates, not properties inferred from the passing unit suite.
+
+### W08/W11 — platform and federation boundaries
+
+Application-level egress policy is not an OS firewall, radio kill switch, DNS pinning layer or universal socket boundary. The fixed-epoch vote journal is not distributed consensus, membership reconfiguration or replicated state. Keep these as explicit external enforcement/integration gates.
+
+### Repository safety
+
+At this audit, PR #213 remains open, draft and unmerged. `main` remains `7d900bc75843ea968aa5886d251dbfac83a5d93c`; `architecture-freeze-2026-09-06` remains `0eb4994d951327625e1fe0590f44b54d90f7dd22`. Neither reference was modified.
