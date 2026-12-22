@@ -169,7 +169,7 @@ class ToolExecutor:
         grant=None,
         principal=None,
     ):
-        if not isinstance(action, ActionSpec) or not action.is_well_formed():
+        if type(action) is not ActionSpec or not action.is_well_formed():
             return None, VerificationResult(False, "tool_contract", "invalid_action")
 
         capability_name = action.action_type
