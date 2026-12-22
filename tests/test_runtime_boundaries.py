@@ -237,7 +237,7 @@ def test_legacy_runtime_path_does_not_claim_confidence_without_calibration():
 
     runtime = NORYXRuntime()
     task = TaskSpec(
-        "legacy-un calibrated-confidence-task",
+        "legacy-uncalibrated-confidence-task",
         "compute",
         "produce a deterministic verified result",
         "bounded input",
