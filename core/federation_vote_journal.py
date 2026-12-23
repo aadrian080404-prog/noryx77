@@ -106,8 +106,12 @@ class FederationVoteJournal:
         if type(votes) not in (tuple, list):
             raise TypeError("vote_sequence_required")
 
+        # Freeze the caller's mutable list before invoking its signature
+        # verifier. A verifier is external composition code and must not be
+        # able to append/replace votes that later enter the durable snapshot.
+        incoming_votes = tuple(votes)
         # Verify caller-supplied signatures before acquiring the journal lock.
-        quorum.evaluate(votes, proposal_digest=proposal_digest, epoch=epoch)
+        quorum.evaluate(incoming_votes, proposal_digest=proposal_digest, epoch=epoch)
 
         # Signature verification is caller-supplied code. Read a stable durable
         # snapshot, release every journal/SQLite lock, verify the merged set,
@@ -149,7 +153,7 @@ class FederationVoteJournal:
                     raise
 
             merged = {vote.node_id: vote for vote in persisted_before}
-            for vote in votes:
+            for vote in incoming_votes:
                 previous = merged.get(vote.node_id)
                 if previous is not None:
                     if previous.approved != vote.approved or previous.signature != vote.signature:
@@ -199,7 +203,7 @@ class FederationVoteJournal:
                             (epoch, quorum.membership_digest),
                         )
                     existing_ids = {vote.node_id for vote in persisted_before}
-                    for vote in votes:
+                    for vote in incoming_votes:
                         if vote.node_id in existing_ids:
                             continue
                         self._db.execute(
