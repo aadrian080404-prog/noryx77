@@ -216,21 +216,31 @@ class AuthorizationAuthority:
         return True
 
     def verify(self, action: ActionSpec, execution_id: str, grant: AuthorizationGrant, *, principal: AgentIdentity | None = None) -> bool:
-        """Check authenticity, current trust and binding without consuming the grant."""
+        """Check authenticity, current trust and durable replay state without consuming."""
         if not self._verify_unconsumed(action, execution_id, grant, principal):
             return False
+        if self._identity_registry is not None:
+            try:
+                if self._identity_registry.authorization_nonce_consumed(grant.nonce):
+                    return False
+            except (TypeError, ValueError, RuntimeError):
+                return False
         with self._lock:
             return grant.nonce not in self._used
 
     def consume(self, action: ActionSpec, execution_id: str, grant: AuthorizationGrant, *, principal: AgentIdentity | None = None) -> bool:
-        """Atomically consume a still-valid, currently trusted grant."""
+        """Atomically consume a still-valid grant and persist replay state with trust."""
         if not self._verify_unconsumed(action, execution_id, grant, principal):
             return False
         with self._lock:
             if grant.nonce in self._used:
                 return False
             if self._identity_registry is not None:
-                if not isinstance(principal, AgentIdentity) or not self._identity_registry.is_trusted(principal):
+                if type(principal) is not AgentIdentity:
+                    return False
+                try:
+                    self._identity_registry.consume_authorization_nonce(principal, grant.nonce)
+                except (PermissionError, TypeError, ValueError, RuntimeError):
                     return False
             self._used.add(grant.nonce)
             return True
@@ -252,22 +262,17 @@ class AuthorizationAuthority:
             if grant.nonce in self._used:
                 return False, None
 
-            def admit_current_identity(trusted_identity: AgentIdentity) -> None:
-                if type(trusted_identity) is not AgentIdentity or trusted_identity != principal:
-                    raise PermissionError("agent_identity_not_trusted")
-
             try:
-                # IdentityRegistry.with_trusted_identity uses BEGIN IMMEDIATE
-                # in SQLite mode, ordering this admission against revocation
-                # from other registry instances/processes.
-                self._identity_registry.with_trusted_identity(
-                    principal.agent_id, admit_current_identity,
+                # The registry persists nonce consumption in the same SQLite
+                # transaction as its trusted-key read. This closes the crash
+                # window between identity admission and process-local replay
+                # bookkeeping, and serializes concurrent registry instances.
+                self._identity_registry.consume_authorization_nonce(
+                    principal, grant.nonce,
                 )
-            except PermissionError:
+            except (PermissionError, TypeError, ValueError, RuntimeError):
                 return False, None
 
-            # The authority lock serializes nonce use. Mark only after the
-            # persistent trust transaction committed successfully.
             self._used.add(grant.nonce)
 
         # Never execute provider/agent code while holding registry/SQLite locks.
