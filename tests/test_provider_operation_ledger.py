@@ -1376,6 +1376,7 @@ def test_provider_receipt_compare_and_commit_rejects_concurrent_operation_change
         receipt.provider_id, receipt.key_id, receipt.key_version,
         base_trust._keys[(receipt.provider_id, receipt.key_id, receipt.key_version)].public_bytes(
             encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
         ),
     )
     trust = ProviderReceiptTrustStore((key,), clock=trust_clock)
