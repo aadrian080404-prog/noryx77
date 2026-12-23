@@ -2160,3 +2160,11 @@ The authority still validates the grant signature, exact ActionSpec fingerprint,
 - `NORYXRuntime.run_hypersynth()` exposes the resolver as a trusted composition hook. Browser/user input must not be allowed to supply or replace this callback.
 - Added a worker-adapter regression test proving the grant reaches the capability executor unchanged.
 - This closes the missing grant-transport edge in the canonical provider path, but it does not create a consent UI, trusted approval service, persistent authority signing-secret management, or guarantee that a supplied resolver actually represents a human approval. The caller must bind the resolver to a real authorization interface. Provider effects remain denied when the authority/ledger/trust prerequisites are absent.
+
+
+### W05 / W06 / W11 — proof verification outside durable-journal locks — 2026-12-23
+- `ProviderOperationLedger.finish_with_provider_receipt()` now pins the operation/event-chain record, releases the ledger lock, then invokes runtime-context callbacks, provider trust-store clock/signature verification and independent-verifier callbacks. It rechecks runtime context and task digest before committing.
+- The final SQLite `BEGIN IMMEDIATE` transaction compares the complete operation record with the pinned snapshot before atomically inserting receipt/attestation envelopes and appending the terminal transition. A competing dispatch-state change causes a fail-closed conflict; it cannot be overwritten by stale proof.
+- Federation submission now freezes the caller's tuple/list before invoking the external signature verifier. A verifier that mutates the original list cannot add unverified votes to the candidate commit.
+- Added regression tests for provider callback lock/transaction isolation, concurrent operation-state mutation during proof verification, and mutable federation input. Existing atomic rollback and quorum tests remain applicable.
+- These changes reduce callback lock inversion and TOCTOU exposure inside the local journals. They do not make runtime-context callbacks a distributed Recovery lease, provide multi-region consensus, or replace externally operated provider/verifier authorities.
