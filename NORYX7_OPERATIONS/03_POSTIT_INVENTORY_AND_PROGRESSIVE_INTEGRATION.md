@@ -2070,3 +2070,58 @@ The preceding code HEAD `5c8b52d670a4146eedb149fabf4aa5b5658c79ca` had six succe
 2. Test crash-after-effect/before-local-commit, provider receipt replay, stale lease holder and Recovery epoch transition races.
 3. Exercise strict receipt verification and independent-attestation paths through the actual canonical provider executor, not only direct ledger tests.
 4. Verify the exact runtime composition uses durable Recovery, identity, provider ledger, trust stores and encrypted memory when the protected profile claims those properties.
+
+
+## 70. HYPERSYNTH explicit authorization-to-provider integration gate — 2026-12-23
+
+**Source audit:** PR #213 branch `integration/postit-inventory-2026-12-02`; source HEAD `3ea8c8136b8b5f5f208dfeef9a70643554e02344`. This section records source topology and acceptance criteria; it does not change runtime behavior.
+
+### W01/W02/W05 — the provider path is fail-closed but not yet reachable from the canonical HYPERSYNTH flow
+
+The current source establishes the following chain:
+
+1. `core/hypersynth.py` constructs each plan-step `ActionSpec` with its execution ID and action digest inputs, but does not set `requires_authorization=True`.
+2. The canonical worker call in `core/worker_execution.py` invokes `ToolExecutor.execute(action, calls_used=..., execution_id=..., principal=...)`; it does not pass an authorization grant.
+3. `core/tools.py` intentionally rejects declared `idempotent` / `non_idempotent` capabilities unless all of the following hold: the action explicitly requires authorization, a grant is supplied, the principal is an exact well-formed `AgentIdentity`, the gate has an `AuthorizationAuthority`, and that authority has a trusted identity registry. A durable provider operation ledger and stable operation identity are also required.
+4. `core/hypersynth_runtime.py` constructs `ActionGate(self.policy, self.security, self.limits)` without an `AuthorizationAuthority`. `core/runtime.py` likewise creates its runtime gate without one.
+5. The internal provider callback `authorize=lambda *_: True` in `ToolExecutor` is reached only inside the dispatch closure passed to `ActionGate.authorize_and_execute`; the external gate consumes the identity-bound one-shot grant before invoking that closure. The callback is not an independent authorization source and must not be treated as one.
+
+**Observed consequence:** pure capabilities can use the canonical worker path, while effectful provider capabilities remain denied before dispatch in the current HYPERSYNTH composition. This is fail-closed behavior, not an authorization bypass. The low-level grant authority exists, but there is no end-to-end approval/grant transport from the generated plan-step action through the worker to the final provider gate.
+
+### Required integration design
+
+Do not solve this by setting `requires_authorization=True` unconditionally, issuing grants automatically, or restoring a permissive authorizer. The missing path must be explicit and action-specific:
+
+- Generate the final immutable ActionSpec first, including canonical parameters, target, risk class, execution ID, and provider operation identity.
+- Produce a bounded approval request that displays the exact action digest and human-readable effect. Approval must be explicit, attributable to an authenticated user/authority, expiring, and revocable before admission.
+- Have a configured authorization authority issue a one-shot grant bound to the exact ActionSpec, execution ID, principal ID and principal key fingerprint. A grant for a plan, task, or capability name alone is insufficient.
+- Carry the grant in a typed worker-execution context, bind it into the worker envelope digest, and reject missing, duplicated, stale, cross-step, cross-principal or altered grants.
+- Consume the grant atomically with current identity-trust validation immediately before dispatch. Provider I/O must remain outside identity/authority database locks.
+- Persist replay/nonce consumption across process restart when the grant signing key survives restart. The current `AuthorizationAuthority._used` set is process-local; `AuthorizationReplayGuard` is also in-memory and bounded. Neither is restart-safe by itself.
+- Record approval evidence, grant digest, operation ID, provider receipt and independent-verifier attestation in the durable audit chain. Do not equate approval with proof of provider effect or semantic correctness.
+
+### Acceptance tests before enabling effectful HYPERSYNTH capabilities
+
+1. No approval callback, no authority, no trusted principal, no grant, expired grant, revoked principal, or changed ActionSpec => provider callback count remains zero.
+2. Approval for action A cannot authorize action B, another target, changed parameters, another risk class, another execution ID, another plan step, or another principal.
+3. Two concurrent dispatches racing the same grant produce at most one provider invocation.
+4. A process restart between grant issuance and attempted use cannot make a consumed grant reusable when signing keys remain stable.
+5. Revocation ordered before grant admission prevents dispatch; revocation ordered after admission does not falsely claim retroactive cancellation of an already admitted effect.
+6. A crash after provider effect but before receipt/ledger commit leaves the operation indeterminate and blocks blind replay; only verified provider receipt plus independent verifier proof can resolve the strict path.
+7. The full tests exercise the actual `Hypersynth.run -> CanonicalWorkerAdapter -> ToolExecutor -> ActionGate -> ResilientProviderExecutor -> ProviderOperationLedger` composition, not isolated unit objects alone.
+
+### W01 identity persistence and protected-profile composition
+
+The inspected `NORYXRuntime` currently creates its worker `IdentityRegistry` in memory; the protected-profile runtime principal registry is also constructed in memory. `IdentityRegistry` supports SQLite persistence, but the canonical runtime does not currently inject a durable registry path or stable provisioned agent identities. Simply adding a SQLite path is not sufficient: startup currently generates fresh agent keys and registers fixed agent IDs, which conflicts with already-persisted trust anchors. The correct integration needs stable identity provisioning/loading, key rotation/revocation policy, and a startup consistency test across process restart.
+
+### Parallel workstream impact
+
+- W01: identity authority persistence and grant-principal binding.
+- W02: worker envelope and canonical adapter grant transport.
+- W03/W09: durable nonce/replay state and key custody.
+- W04: recovery epoch binding at grant admission and provider dispatch.
+- W05/W12: provider idempotency, ledger and signed effect receipt remain downstream gates.
+- W06: independent semantic verifier must attest the exact task/action/result context, not merely output presence.
+- W10/W11: approver authority, reviewer separation and federation of trust/revocation are deployment governance gates.
+
+**Decision:** retain the current fail-closed provider denial. The next code change should implement and test the typed approval/grant path end-to-end only after the authority interface and persistent replay semantics are explicit. Do not enable provider side effects by default.
