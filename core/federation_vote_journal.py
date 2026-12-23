@@ -106,74 +106,115 @@ class FederationVoteJournal:
         if type(votes) not in (tuple, list):
             raise TypeError("vote_sequence_required")
 
-        # Validate membership, epoch, proposal binding, duplicate input nodes and
-        # signatures before writing any durable evidence.
+        # Verify caller-supplied signatures before acquiring the journal lock.
         quorum.evaluate(votes, proposal_digest=proposal_digest, epoch=epoch)
 
-        with self._lock:
-            self._ensure_open()
-            self._db.execute("BEGIN IMMEDIATE")
-            try:
-                membership = self._db.execute(
-                    "SELECT membership_digest FROM federation_epoch_memberships WHERE epoch=?",
-                    (epoch,),
-                ).fetchone()
-                if membership is None:
-                    legacy = self._db.execute(
-                        "SELECT 1 FROM federation_votes WHERE epoch=? LIMIT 1", (epoch,),
+        # Signature verification is caller-supplied code. Read a stable durable
+        # snapshot, release every journal/SQLite lock, verify the merged set,
+        # then compare-and-commit only if the snapshot is still unchanged.
+        # Retry a small bounded number of times when another journal instance
+        # concurrently appends evidence.
+        for _attempt in range(3):
+            with self._lock:
+                self._ensure_open()
+                self._db.execute("BEGIN IMMEDIATE")
+                try:
+                    membership = self._db.execute(
+                        "SELECT membership_digest FROM federation_epoch_memberships WHERE epoch=?",
+                        (epoch,),
                     ).fetchone()
-                    if legacy is not None:
-                        raise RuntimeError("persisted_federation_membership_unbound")
-                    self._db.execute(
-                        "INSERT INTO federation_epoch_memberships (epoch, membership_digest) VALUES (?, ?)",
-                        (epoch, quorum.membership_digest),
-                    )
-                elif (
-                    type(membership) is not tuple or len(membership) != 1
-                    or type(membership[0]) is not str
-                    or len(membership[0]) != 64
-                    or any(ch not in "0123456789abcdef" for ch in membership[0])
-                ):
-                    raise RuntimeError("persisted_federation_membership_malformed")
-                elif membership[0] != quorum.membership_digest:
-                    raise PermissionError("federation_membership_changed_within_epoch")
-                for vote in votes:
-                    row = self._db.execute(
-                        "SELECT approved, signature FROM federation_votes "
-                        "WHERE epoch=? AND proposal_digest=? AND node_id=?",
-                        (epoch, proposal_digest, vote.node_id),
-                    ).fetchone()
-                    if row is not None:
-                        if (
-                            type(row) is not tuple or len(row) != 2
-                            or type(row[0]) is not int or row[0] not in (0, 1)
-                            or type(row[1]) is not bytes or not row[1]
-                        ):
-                            raise RuntimeError("persisted_federation_vote_malformed")
-                        if (row[0] == 1) != vote.approved or row[1] != vote.signature:
-                            raise PermissionError("conflicting_persisted_node_vote")
-                        continue
-                    self._db.execute(
-                        "INSERT INTO federation_votes "
-                        "(epoch, proposal_digest, node_id, approved, signature) VALUES (?, ?, ?, ?, ?)",
-                        (epoch, proposal_digest, vote.node_id, int(vote.approved), vote.signature),
-                    )
-                # Validate the complete durable set before committing the new
-                # evidence. If an existing row is corrupt or its signature is
-                # no longer trusted, this submission must leave no partial write.
-                persisted = self._load(epoch, proposal_digest)
-                result = quorum.evaluate(
-                    persisted, proposal_digest=proposal_digest, epoch=epoch
-                )
-                self._db.execute("COMMIT")
-            except BaseException:
-                if self._db.in_transaction:
-                    self._db.execute("ROLLBACK")
-                raise
+                    if membership is None:
+                        legacy = self._db.execute(
+                            "SELECT 1 FROM federation_votes WHERE epoch=? LIMIT 1", (epoch,),
+                        ).fetchone()
+                        if legacy is not None:
+                            raise RuntimeError("persisted_federation_membership_unbound")
+                        membership_digest = None
+                    elif (
+                        type(membership) is not tuple or len(membership) != 1
+                        or type(membership[0]) is not str
+                        or len(membership[0]) != 64
+                        or any(ch not in "0123456789abcdef" for ch in membership[0])
+                    ):
+                        raise RuntimeError("persisted_federation_membership_malformed")
+                    else:
+                        membership_digest = membership[0]
+                        if membership_digest != quorum.membership_digest:
+                            raise PermissionError("federation_membership_changed_within_epoch")
+                    persisted_before = self._load(epoch, proposal_digest)
+                    self._db.execute("COMMIT")
+                except BaseException:
+                    if self._db.in_transaction:
+                        self._db.execute("ROLLBACK")
+                    raise
 
-        # The result is derived from the exact durable snapshot validated
-        # inside the same write transaction.
-        return result
+            merged = {vote.node_id: vote for vote in persisted_before}
+            for vote in votes:
+                previous = merged.get(vote.node_id)
+                if previous is not None:
+                    if previous.approved != vote.approved or previous.signature != vote.signature:
+                        raise PermissionError("conflicting_persisted_node_vote")
+                    continue
+                merged[vote.node_id] = vote
+            candidate = tuple(merged[key] for key in sorted(merged))
+            result = quorum.evaluate(
+                candidate, proposal_digest=proposal_digest, epoch=epoch,
+            )
+
+            with self._lock:
+                self._ensure_open()
+                self._db.execute("BEGIN IMMEDIATE")
+                try:
+                    current_membership = self._db.execute(
+                        "SELECT membership_digest FROM federation_epoch_memberships WHERE epoch=?",
+                        (epoch,),
+                    ).fetchone()
+                    if current_membership is None:
+                        current_membership_digest = None
+                        legacy = self._db.execute(
+                            "SELECT 1 FROM federation_votes WHERE epoch=? LIMIT 1", (epoch,),
+                        ).fetchone()
+                        if legacy is not None:
+                            raise RuntimeError("persisted_federation_membership_unbound")
+                    elif (
+                        type(current_membership) is not tuple or len(current_membership) != 1
+                        or type(current_membership[0]) is not str
+                        or len(current_membership[0]) != 64
+                        or any(ch not in "0123456789abcdef" for ch in current_membership[0])
+                    ):
+                        raise RuntimeError("persisted_federation_membership_malformed")
+                    else:
+                        current_membership_digest = current_membership[0]
+                    persisted_now = self._load(epoch, proposal_digest)
+                    if (
+                        current_membership_digest != membership_digest
+                        or persisted_now != persisted_before
+                    ):
+                        self._db.execute("ROLLBACK")
+                        continue
+
+                    if membership_digest is None:
+                        self._db.execute(
+                            "INSERT INTO federation_epoch_memberships (epoch, membership_digest) VALUES (?, ?)",
+                            (epoch, quorum.membership_digest),
+                        )
+                    existing_ids = {vote.node_id for vote in persisted_before}
+                    for vote in votes:
+                        if vote.node_id in existing_ids:
+                            continue
+                        self._db.execute(
+                            "INSERT INTO federation_votes "
+                            "(epoch, proposal_digest, node_id, approved, signature) VALUES (?, ?, ?, ?, ?)",
+                            (epoch, proposal_digest, vote.node_id, int(vote.approved), vote.signature),
+                        )
+                    self._db.execute("COMMIT")
+                    return result
+                except BaseException:
+                    if self._db.in_transaction:
+                        self._db.execute("ROLLBACK")
+                    raise
+
+        raise RuntimeError("federation_vote_snapshot_changed_retry")
 
     def votes(self, *, epoch: int, proposal_digest: str) -> tuple[NodeVote, ...]:
         """Return structurally validated persisted votes, without asserting quorum."""
@@ -182,15 +223,16 @@ class FederationVoteJournal:
             return self._load(epoch, proposal_digest)
 
     def evaluate_persisted(self, quorum: FederationQuorum, *, epoch: int, proposal_digest: str) -> QuorumResult:
-        """Revalidate durable membership and every stored signature before returning a quorum result."""
+        """Verify one pinned durable snapshot without holding journal locks."""
         if type(quorum) is not FederationQuorum:
             raise TypeError("federation_quorum_required")
         if type(epoch) is not int or epoch != quorum.epoch:
             raise PermissionError("membership_epoch_mismatch")
+
         with self._lock:
             self._ensure_open()
-            # Membership binding and the durable vote set form one decision.
-            # Pin both reads to one SQLite snapshot across concurrent writers.
+            # Preserve a transaction owned by the caller. Otherwise pin the
+            # membership and vote reads to one SQLite snapshot, then release it.
             owns_transaction = not self._db.in_transaction
             if owns_transaction:
                 self._db.execute("BEGIN")
@@ -214,14 +256,17 @@ class FederationVoteJournal:
                 if membership[0] != quorum.membership_digest:
                     raise PermissionError("federation_membership_changed_within_epoch")
                 persisted = self._load(epoch, proposal_digest)
-                result = quorum.evaluate(persisted, proposal_digest=proposal_digest, epoch=epoch)
                 if owns_transaction:
                     self._db.execute("COMMIT")
-                return result
             except BaseException:
                 if owns_transaction and self._db.in_transaction:
                     self._db.execute("ROLLBACK")
                 raise
+
+        # Never invoke a supplied signature verifier while holding the journal
+        # lock or an internally-owned SQLite transaction. The result is a
+        # point-in-time evaluation of the immutable snapshot read above.
+        return quorum.evaluate(persisted, proposal_digest=proposal_digest, epoch=epoch)
 
     def close(self) -> None:
         with self._lock:
