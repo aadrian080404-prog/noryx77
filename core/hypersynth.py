@@ -391,6 +391,7 @@ class Hypersynth:
                 try:
                     authorization_grant = authorization_grant_resolver(
                         action, authenticated_principal,
+                        authenticated_user_principal,
                     )
                 except Exception:
                     return self._reject(
