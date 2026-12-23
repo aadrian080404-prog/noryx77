@@ -367,3 +367,30 @@ def test_signature_verifier_runs_without_journal_lock_during_persisted_evaluatio
     assert calls == ["node-a"]
     assert not journal._db.in_transaction
     journal.close()
+
+
+def test_concurrent_distinct_votes_retry_and_preserve_both_submissions(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    path = str(tmp_path / "concurrent-distinct-votes.sqlite")
+    first = FederationVoteJournal(path)
+    second = FederationVoteJournal(path)
+    quorum = make_quorum()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(
+            lambda pair: pair[0].submit(
+                quorum, (pair[1],), proposal_digest=DIGEST, epoch=12,
+            ),
+            ((first, make_vote("node-a")), (second, make_vote("node-b"))),
+        ))
+
+    assert len(results) == 2
+    assert {vote.node_id for vote in first.votes(epoch=12, proposal_digest=DIGEST)} == {
+        "node-a", "node-b",
+    }
+    assert first.evaluate_persisted(
+        quorum, epoch=12, proposal_digest=DIGEST,
+    ).status == "approved"
+    first.close()
+    second.close()
