@@ -267,8 +267,8 @@ def test_canonical_worker_adapter_uses_tool_executor_capability_path():
         capabilities = Capabilities()
         def __init__(self):
             self.calls = []
-        def execute(self, action, *, calls_used, execution_id, principal):
-            self.calls.append((action.action_id, calls_used, execution_id, principal))
+        def execute(self, action, *, calls_used, execution_id, principal, grant=None):
+            self.calls.append((action.action_id, calls_used, execution_id, principal, grant))
             return "capability-output", VerificationResult(True, "tool", "verified")
 
     class Gate:
@@ -288,7 +288,7 @@ def test_canonical_worker_adapter_uses_tool_executor_capability_path():
     )
     assert result.verification.valid
     assert result.result.output == "capability-output"
-    assert tools.calls == [("act:step-1", 3, "exec-1", None)]
+    assert tools.calls == [("act:step-1", 3, "exec-1", None, None)]
 
 
 @pytest.mark.parametrize(
@@ -1494,3 +1494,47 @@ def test_worker_envelope_rejects_malformed_user_body_digest_without_type_error(d
     }
     with pytest.raises(ValueError, match="worker_user_principal_body_digest_invalid"):
         envelope(**user_fields)
+
+
+def test_canonical_worker_adapter_forwards_exact_approval_grant_to_tool_executor():
+    from core.worker_execution import CanonicalWorkerAdapter
+    from core.contracts import VerificationResult
+
+    class Capabilities:
+        def resolve(self, action_type):
+            return object() if action_type == "publish" else None
+
+    class ToolExecutor:
+        capabilities = Capabilities()
+        action_gate = None
+
+        def __init__(self):
+            self.received = None
+
+        def execute(self, action, *, calls_used, execution_id, principal, grant=None):
+            self.received = (action, calls_used, execution_id, principal, grant)
+            return "published", VerificationResult(True, "tool", "verified")
+
+    class Gate:
+        def authorize_and_execute(self, *args, **kwargs):
+            raise AssertionError("capability_dispatch_must_use_tool_executor")
+
+    class Agent:
+        agent_id = "agent-1"
+        identity = "principal-object"
+
+    task, action = runtime_pair()
+    action = ActionSpec(
+        action.action_id, "publish", target="approved-target",
+        execution_id=action.execution_id, requires_authorization=True,
+    )
+    gate = Gate()
+    tools = ToolExecutor()
+    tools.action_gate = gate
+    grant = object()
+    result = CanonicalWorkerAdapter(gate, tool_executor=tools).execute(
+        Agent(), task, action, calls_used=0, execution_id="exec-1",
+        authorization_grant=grant,
+    )
+    assert result.verification.valid
+    assert tools.received == (action, 0, "exec-1", None, grant)
