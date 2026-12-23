@@ -108,7 +108,7 @@ def test_strict_browser_profile_rejects_missing_authenticated_user_principal():
 
 def test_runtime_forwards_explicit_provider_approval_resolver_to_kernel():
     runtime = HypersynthRuntime()
-    resolver = lambda action, principal: None
+    resolver = lambda action, principal, user_principal: None
     seen = {}
 
     def kernel_run(task, **kwargs):
