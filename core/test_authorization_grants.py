@@ -282,3 +282,97 @@ class AuthorizationGrantTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_identity_bound_grant_replay_survives_authority_restart(self):
+        import tempfile
+        from pathlib import Path
+
+        from .identity import AgentIdentityAuthority, IdentityRegistry
+
+        with tempfile.TemporaryDirectory() as directory:
+            database = str(Path(directory) / "identity.sqlite")
+            identity, _ = AgentIdentityAuthority.generate("restart-bound-agent")
+            registry = IdentityRegistry(sqlite_path=database)
+            registry.register(identity)
+            authority = AuthorizationAuthority(
+                b"s" * 32, clock=lambda: 100.0, identity_registry=registry,
+            )
+            action = ActionSpec(
+                "restart-bound-action", "transfer", target="ledger",
+                parameters={"amount": 25}, risk_class="sensitive",
+                requires_authorization=True, execution_id="restart-bound-exec",
+            )
+            grant = authority.issue(
+                action, "restart-bound-exec", principal=identity,
+            )
+            accepted, result = authority.consume_and_execute(
+                action, "restart-bound-exec", grant, identity,
+                lambda: "effect-admitted",
+            )
+            self.assertTrue(accepted)
+            self.assertEqual(result, "effect-admitted")
+            self.assertTrue(registry.authorization_nonce_consumed(grant.nonce))
+            registry.close()
+
+            # A fresh process-local authority and registry must still reject
+            # the already-admitted nonce using only durable registry state.
+            restarted_registry = IdentityRegistry(sqlite_path=database)
+            restarted_authority = AuthorizationAuthority(
+                b"s" * 32, clock=lambda: 100.0,
+                identity_registry=restarted_registry,
+            )
+            self.assertFalse(
+                restarted_authority.verify(
+                    action, "restart-bound-exec", grant, principal=identity,
+                )
+            )
+            effects = []
+            accepted_again, result_again = restarted_authority.consume_and_execute(
+                action, "restart-bound-exec", grant, identity,
+                lambda: effects.append("must-not-run"),
+            )
+            self.assertFalse(accepted_again)
+            self.assertIsNone(result_again)
+            self.assertEqual(effects, [])
+            restarted_registry.close()
+
+    def test_identity_bound_grant_nonce_is_unique_across_registry_instances(self):
+        import tempfile
+        from pathlib import Path
+
+        from .identity import AgentIdentityAuthority, IdentityRegistry
+
+        with tempfile.TemporaryDirectory() as directory:
+            database = str(Path(directory) / "identity.sqlite")
+            registry_a = IdentityRegistry(sqlite_path=database)
+            registry_b = IdentityRegistry(sqlite_path=database)
+            identity, _ = AgentIdentityAuthority.generate("shared-replay-agent")
+            registry_a.register(identity)
+            authority_a = AuthorizationAuthority(
+                b"t" * 32, clock=lambda: 100.0, identity_registry=registry_a,
+            )
+            authority_b = AuthorizationAuthority(
+                b"t" * 32, clock=lambda: 100.0, identity_registry=registry_b,
+            )
+            action = ActionSpec(
+                "shared-replay-action", "transfer", target="ledger",
+                requires_authorization=True, execution_id="shared-replay-exec",
+            )
+            grant = authority_a.issue(
+                action, "shared-replay-exec", principal=identity,
+            )
+            self.assertTrue(
+                authority_a.consume_and_execute(
+                    action, "shared-replay-exec", grant, identity,
+                    lambda: "first",
+                )[0]
+            )
+            self.assertFalse(
+                authority_b.consume_and_execute(
+                    action, "shared-replay-exec", grant, identity,
+                    lambda: "second",
+                )[0]
+            )
+            registry_a.close()
+            registry_b.close()
