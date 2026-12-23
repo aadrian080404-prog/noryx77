@@ -2125,3 +2125,21 @@ The inspected `NORYXRuntime` currently creates its worker `IdentityRegistry` in 
 - W10/W11: approver authority, reviewer separation and federation of trust/revocation are deployment governance gates.
 
 **Decision:** retain the current fail-closed provider denial. The next code change should implement and test the typed approval/grant path end-to-end only after the authority interface and persistent replay semantics are explicit. Do not enable provider side effects by default.
+
+
+## 71. Durable replay consumption bound to identity trust — 2026-12-23
+
+**Implementation:** `core/identity.py`, `core/actions.py`, `core/test_authorization_grants.py`.
+
+The identity registry now owns a `consumed_authorization_nonces` table in SQLite mode. Identity-bound grant admission calls `IdentityRegistry.consume_authorization_nonce()`, which inserts a SHA-256 digest of the one-shot nonce inside the same `BEGIN IMMEDIATE` transaction that reads and validates the current trusted identity key.
+
+The authority still validates the grant signature, exact ActionSpec fingerprint, execution ID, principal ID/key fingerprint and expiry before this admission. The durable nonce insertion is then ordered atomically with registry revocation/rotation and is unique across independent registry connections. Provider/agent execution remains outside the registry transaction.
+
+**New acceptance coverage:**
+- A grant consumed before process restart remains rejected by a fresh `AuthorizationAuthority` and `IdentityRegistry` using the same persistent database and authority secret.
+- Two independent registry/authority instances cannot dispatch the same grant nonce twice.
+- Existing cross-instance revocation ordering test still exercises the same `with_trusted_identity` transaction hook.
+
+**Scope limits:** durable replay applies only when the authority is configured with a file-backed SQLite `IdentityRegistry`. An in-memory registry remains process-local. The authority signing secret must be provisioned and retained securely across restart; this change does not provide key custody, HSM/KMS integration, multi-region consensus, or signed revocation distribution. Replay tombstones are retained durably; a bounded retention/compaction policy must not delete entries while a corresponding grant can still be valid.
+
+**CI evidence for code HEAD `5b15c041211b3e126ffd4a4a1cf8c82af051338f`:** NORYX7 Tests, Core Verification, JARVIS Polyglot, Source Secrecy and Runner Smoke passed. Foundation Verification had not yet published a completed job result at the time of this inventory update. This is not a six-of-six CI claim.
