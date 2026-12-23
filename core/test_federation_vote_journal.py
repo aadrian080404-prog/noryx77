@@ -319,3 +319,51 @@ def test_evaluate_persisted_preserves_caller_owned_transaction(tmp_path):
             journal._db.execute("ROLLBACK")
     assert not journal._db.in_transaction
     journal.close()
+
+
+def test_signature_verifier_runs_without_journal_lock_during_submit(tmp_path):
+    journal = FederationVoteJournal(str(tmp_path / "verifier-outside-lock.sqlite"))
+    calls = []
+
+    def verify(vote):
+        calls.append(vote.node_id)
+        assert not journal._lock._is_owned()
+        return vote.signature == b"valid"
+
+    quorum = FederationQuorum(
+        ("node-a", "node-b", "node-c"), epoch=12,
+        verify_signature=verify,
+    )
+    vote = NodeVote("node-a", 12, DIGEST, True, b"valid", quorum.membership_digest)
+    result = journal.submit(quorum, (vote,), proposal_digest=DIGEST, epoch=12)
+    assert result.status == "no_quorum"
+    assert calls.count("node-a") >= 2
+    assert not journal._db.in_transaction
+    journal.close()
+
+
+def test_signature_verifier_runs_without_journal_lock_during_persisted_evaluation(tmp_path):
+    journal = FederationVoteJournal(str(tmp_path / "read-verifier-outside-lock.sqlite"))
+    initial = make_quorum()
+    journal.submit(
+        initial, (make_vote("node-a"),),
+        proposal_digest=DIGEST, epoch=12,
+    )
+    calls = []
+
+    def verify(vote):
+        calls.append(vote.node_id)
+        assert not journal._lock._is_owned()
+        return vote.signature == b"valid"
+
+    quorum = FederationQuorum(
+        ("node-a", "node-b", "node-c"), epoch=12,
+        verify_signature=verify,
+    )
+    result = journal.evaluate_persisted(
+        quorum, epoch=12, proposal_digest=DIGEST,
+    )
+    assert result.status == "no_quorum"
+    assert calls == ["node-a"]
+    assert not journal._db.in_transaction
+    journal.close()
