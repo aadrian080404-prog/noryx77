@@ -2143,3 +2143,11 @@ The authority still validates the grant signature, exact ActionSpec fingerprint,
 **Scope limits:** durable replay applies only when the authority is configured with a file-backed SQLite `IdentityRegistry`. An in-memory registry remains process-local. The authority signing secret must be provisioned and retained securely across restart; this change does not provide key custody, HSM/KMS integration, multi-region consensus, or signed revocation distribution. Replay tombstones are retained durably; a bounded retention/compaction policy must not delete entries while a corresponding grant can still be valid.
 
 **CI evidence for code HEAD `5b15c041211b3e126ffd4a4a1cf8c82af051338f`:** NORYX7 Tests, Core Verification, JARVIS Polyglot, Source Secrecy and Runner Smoke passed. Foundation Verification had not yet published a completed job result at the time of this inventory update. This is not a six-of-six CI claim.
+
+
+### W11 — federation verifier callback isolation and snapshot compare-and-commit — 2026-12-23
+- `FederationVoteJournal.submit()` no longer invokes the caller-supplied node-signature verifier while holding the journal lock or a SQLite write transaction.
+- Submission now reads a pinned durable snapshot, releases the lock, verifies the merged vote set, then reacquires a write transaction and compare-checks the membership binding and vote snapshot before inserting. Concurrent changes trigger a bounded retry; conflicting votes from one node remain rejected.
+- `evaluate_persisted()` pins membership and votes in one SQLite snapshot, releases the journal lock and any internally-owned transaction, then invokes signature verification. Caller-owned transactions are preserved.
+- Added tests asserting the verifier callback runs outside the journal lock for both submission and persisted evaluation. Existing snapshot, rollback, conflict, restart and malformed-evidence tests remain in place.
+- This reduces callback-induced lock inversion and transaction-duration risk; it does not provide distributed consensus, cross-region membership agreement, independent verifier deployment or durable network replication.
