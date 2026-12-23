@@ -987,7 +987,7 @@ def test_transactional_reconciler_side_effects_roll_back_when_authority_denies(t
 
 
 
-def _signed_provider_receipt(ledger, operation_id, *, outcome="applied", result_sha256=None):
+def _signed_provider_receipt(ledger, operation_id, *, outcome="applied", result_sha256=None, clock=None):
     provider = "provider-receipt-test"
     execution_id = "runtime-execution-77"
     recovery_epoch = 12
@@ -1007,7 +1007,7 @@ def _signed_provider_receipt(ledger, operation_id, *, outcome="applied", result_
         now - 5, now + 60, b"\x00" * 64,
     )
     receipt = replace(unsigned, signature=private.sign(unsigned.statement()))
-    trust = ProviderReceiptTrustStore((key,), clock=lambda: now)
+    trust = ProviderReceiptTrustStore((key,), clock=clock or (lambda: now))
     return receipt, trust, (execution_id, recovery_epoch), result_digest
 
 def test_strict_provider_receipt_completion_persists_signed_envelope_and_reopens(tmp_path):
@@ -1296,3 +1296,100 @@ def test_indeterminate_strict_attempt_accepts_late_independent_provider_proof(
         assert ledger.history("late-proof-operation")[-1]["status"] == expected_status
     finally:
         ledger.close()
+
+
+def test_provider_receipt_verification_callbacks_run_outside_ledger_lock_and_transaction(tmp_path):
+    path = tmp_path / "provider-receipt-callback-isolation.sqlite"
+    bootstrap = ProviderOperationLedger(str(path))
+    bootstrap.prepare(
+        "callback-isolation", principal_id="principal", capability="payment",
+        logical_target="merchant:callback", payload={"amount": 21},
+    )
+    bootstrap.begin_attempt("callback-isolation", "provider-receipt-test")
+    holder = {}
+    now = 1_800_000_000
+
+    def assert_outside_ledger():
+        ledger = holder["ledger"]
+        assert not ledger._lock._is_owned()
+        assert ledger._db.in_transaction is False
+
+    def trust_clock():
+        assert_outside_ledger()
+        return now
+
+    receipt, trust, context, result_digest = _signed_provider_receipt(
+        bootstrap, "callback-isolation", clock=trust_clock,
+    )
+    bootstrap.close()
+
+    context_calls = []
+    def execution_context(_operation_id):
+        assert_outside_ledger()
+        context_calls.append(True)
+        return context
+
+    ledger = ProviderOperationLedger(
+        str(path),
+        provider_receipt_trust_store=trust,
+        provider_execution_context=execution_context,
+        require_provider_receipts=True,
+    )
+    holder["ledger"] = ledger
+    result = ledger.finish_with_provider_receipt(
+        "callback-isolation", receipt, expected_result_sha256=result_digest,
+    )
+    assert result.status == "succeeded"
+    assert len(context_calls) == 2
+    assert ledger._db.in_transaction is False
+    ledger.close()
+
+
+def test_provider_receipt_compare_and_commit_rejects_concurrent_operation_change(tmp_path):
+    path = tmp_path / "provider-receipt-concurrent-change.sqlite"
+    bootstrap = ProviderOperationLedger(str(path))
+    bootstrap.prepare(
+        "concurrent-receipt", principal_id="principal", capability="payment",
+        logical_target="merchant:concurrent", payload={"amount": 22},
+    )
+    bootstrap.begin_attempt("concurrent-receipt", "provider-receipt-test")
+    receipt, base_trust, context, result_digest = _signed_provider_receipt(
+        bootstrap, "concurrent-receipt",
+    )
+    bootstrap.close()
+
+    second = ProviderOperationLedger(str(path))
+    changed = {"done": False}
+    now = 1_800_000_000
+    def trust_clock():
+        if not changed["done"]:
+            changed["done"] = True
+            second.finish(
+                "concurrent-receipt", "indeterminate",
+                provider="provider-receipt-test",
+            )
+        return now
+
+    # Rebuild the trust store with the same pinned public key and a callback
+    # that commits a competing state transition during proof verification.
+    key = ProviderReceiptKey(
+        receipt.provider_id, receipt.key_id, receipt.key_version,
+        base_trust._keys[(receipt.provider_id, receipt.key_id, receipt.key_version)].public_bytes(
+            encoding=serialization.Encoding.Raw,
+        ),
+    )
+    trust = ProviderReceiptTrustStore((key,), clock=trust_clock)
+    ledger = ProviderOperationLedger(
+        str(path),
+        provider_receipt_trust_store=trust,
+        provider_execution_context=lambda _operation_id: context,
+        require_provider_receipts=True,
+    )
+    with pytest.raises(RuntimeError, match="provider_operation_changed_during_receipt_verification"):
+        ledger.finish_with_provider_receipt(
+            "concurrent-receipt", receipt, expected_result_sha256=result_digest,
+        )
+    assert ledger.get("concurrent-receipt").status == "indeterminate"
+    assert ledger.get_provider_receipt_envelope("concurrent-receipt") is None
+    ledger.close()
+    second.close()
