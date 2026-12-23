@@ -467,12 +467,12 @@ class ProviderOperationLedger:
         expected_result_sha256: str,
         verifier_attestation: VerifierAttestation | None = None,
     ) -> ProviderOperation:
-        """Atomically persist a signed provider envelope and finish its attempt.
+        """Verify external proof outside locks, then compare-and-commit atomically.
 
-        The execution ID and Recovery epoch are read from the configured
-        authoritative runtime callback; callers cannot supply those bindings.
-        The expected result digest must come from the caller's independently
-        observed result, not be copied from the receipt.
+        Runtime context, trust-store clocks and independent-verifier checks are
+        composition callbacks. They must not execute while the ledger lock or
+        a SQLite transaction is held. The final write transaction rechecks the
+        exact operation snapshot before storing proof and terminal state.
         """
         if not self._require_provider_receipts:
             raise RuntimeError("provider_receipt_strict_policy_not_enabled")
@@ -486,102 +486,144 @@ class ProviderOperationLedger:
         if type(receipt) is not ProviderEffectReceipt or not receipt.is_well_formed():
             raise ValueError("invalid_provider_effect_receipt")
 
+        # Pin the complete operation/event-chain view, then release the lock.
+        current = self.get(operation_id)
+        if current is None:
+            raise KeyError("provider_operation_not_found")
+        if current.status not in {"dispatched", "indeterminate"}:
+            raise RuntimeError("provider_operation_state_conflict")
+
+        try:
+            context = self._provider_execution_context(operation_id)
+        except Exception:
+            raise RuntimeError("provider_execution_context_unavailable") from None
+        if (
+            type(context) is not tuple or len(context) != 2
+            or type(context[0]) is not str or not context[0].strip()
+            or type(context[1]) is not int or context[1] < 0
+        ):
+            raise RuntimeError("provider_execution_context_invalid")
+        execution_id, recovery_epoch = context
+        if not self._provider_receipt_trust_store.verify(
+            receipt,
+            provider_id=current.provider,
+            operation_id=current.operation_id,
+            request_sha256=current.request_digest,
+            result_sha256=expected_result_sha256,
+            execution_id=execution_id,
+            recovery_epoch=recovery_epoch,
+            outcome=receipt.outcome,
+        ):
+            raise PermissionError("provider_effect_receipt_verification_failed")
+
+        envelope = {
+            "provider_id": receipt.provider_id,
+            "key_id": receipt.key_id,
+            "key_version": receipt.key_version,
+            "operation_id": receipt.operation_id,
+            "request_sha256": receipt.request_sha256,
+            "result_sha256": receipt.result_sha256,
+            "execution_id": receipt.execution_id,
+            "recovery_epoch": receipt.recovery_epoch,
+            "outcome": receipt.outcome,
+            "issued_at": receipt.issued_at,
+            "expires_at": receipt.expires_at,
+            "signature_hex": receipt.signature.hex(),
+        }
+        attestation_envelope_json = None
+        attestation_digest = None
+        if self._require_independent_verifier_attestations:
+            if type(verifier_attestation) is not VerifierAttestation:
+                raise PermissionError("independent_verifier_attestation_required")
+            try:
+                task_digest = self._verifier_task_digest(operation_id)
+            except Exception:
+                raise RuntimeError("verifier_task_context_unavailable") from None
+            if type(task_digest) is not str:
+                raise RuntimeError("verifier_task_context_invalid")
+            bundle = ProviderEffectProofBundle(receipt, verifier_attestation)
+            if not verify_provider_effect_proof(
+                bundle,
+                provider_trust_store=self._provider_receipt_trust_store,
+                verifier_trust_store=self._verifier_attestation_trust_store,
+                provider_id=current.provider,
+                operation_id=current.operation_id,
+                request_sha256=current.request_digest,
+                result_sha256=expected_result_sha256,
+                execution_id=execution_id,
+                recovery_epoch=recovery_epoch,
+                task_sha256=task_digest,
+                expected_outcome=receipt.outcome,
+            ):
+                raise PermissionError("independent_provider_effect_verification_failed")
+            attestation_envelope = {
+                "verifier_id": verifier_attestation.verifier_id,
+                "key_id": verifier_attestation.key_id,
+                "key_version": verifier_attestation.key_version,
+                "task_sha256": verifier_attestation.task_sha256,
+                "assessments_sha256": verifier_attestation.assessments_sha256,
+                "execution_id": verifier_attestation.execution_id,
+                "recovery_epoch": verifier_attestation.recovery_epoch,
+                "issued_at": verifier_attestation.issued_at,
+                "expires_at": verifier_attestation.expires_at,
+                "verdict": verifier_attestation.verdict,
+                "signature_hex": verifier_attestation.signature.hex(),
+            }
+            attestation_envelope_json = canonical_json_bytes(
+                attestation_envelope
+            ).decode("utf-8")
+            attestation_digest = hashlib.sha256(
+                attestation_envelope_json.encode("utf-8")
+            ).hexdigest()
+        elif verifier_attestation is not None:
+            raise ValueError("unexpected_independent_verifier_attestation")
+
+        # Re-read dynamic runtime bindings outside the ledger lock. If the
+        # execution/recovery context moved during proof verification, do not
+        # commit a receipt against a stale observation.
+        try:
+            confirmed_context = self._provider_execution_context(operation_id)
+        except Exception:
+            raise RuntimeError("provider_execution_context_unavailable") from None
+        if confirmed_context != context:
+            raise RuntimeError("provider_execution_context_changed_during_verification")
+        if self._require_independent_verifier_attestations:
+            try:
+                confirmed_task_digest = self._verifier_task_digest(operation_id)
+            except Exception:
+                raise RuntimeError("verifier_task_context_unavailable") from None
+            if confirmed_task_digest != task_digest:
+                raise RuntimeError("verifier_task_context_changed_during_verification")
+
+        envelope_json = canonical_json_bytes(envelope).decode("utf-8")
+        receipt_digest = hashlib.sha256(envelope_json.encode("utf-8")).hexdigest()
+        proof_reconciler_id = None
+        if current.status == "indeterminate":
+            status = (
+                "reconciled_applied"
+                if receipt.outcome == "applied"
+                else "reconciled_not_applied"
+            )
+            expected_statuses = {"indeterminate"}
+            proof_reconciler_id = (
+                verifier_attestation.verifier_id
+                if verifier_attestation is not None
+                else receipt.provider_id
+            )
+            if proof_reconciler_id == current.principal_id:
+                raise PermissionError("independent_reconciler_required")
+        else:
+            status = "succeeded" if receipt.outcome == "applied" else "not_applied"
+            expected_statuses = {"dispatched"}
+
+        # No caller-supplied code is invoked in this critical section.
         with self._lock:
             self._ensure_open()
             self._db.execute("BEGIN IMMEDIATE")
             try:
-                current = self.get(operation_id)
-                if current is None:
-                    raise KeyError("provider_operation_not_found")
-                if current.status not in {"dispatched", "indeterminate"}:
-                    raise RuntimeError("provider_operation_state_conflict")
-                try:
-                    context = self._provider_execution_context(operation_id)
-                except Exception:
-                    raise RuntimeError("provider_execution_context_unavailable") from None
-                if (
-                    type(context) is not tuple or len(context) != 2
-                    or type(context[0]) is not str or not context[0].strip()
-                    or type(context[1]) is not int or context[1] < 0
-                ):
-                    raise RuntimeError("provider_execution_context_invalid")
-                execution_id, recovery_epoch = context
-                if not self._provider_receipt_trust_store.verify(
-                    receipt,
-                    provider_id=current.provider,
-                    operation_id=current.operation_id,
-                    request_sha256=current.request_digest,
-                    result_sha256=expected_result_sha256,
-                    execution_id=execution_id,
-                    recovery_epoch=recovery_epoch,
-                    outcome=receipt.outcome,
-                ):
-                    raise PermissionError("provider_effect_receipt_verification_failed")
-
-                envelope = {
-                    "provider_id": receipt.provider_id,
-                    "key_id": receipt.key_id,
-                    "key_version": receipt.key_version,
-                    "operation_id": receipt.operation_id,
-                    "request_sha256": receipt.request_sha256,
-                    "result_sha256": receipt.result_sha256,
-                    "execution_id": receipt.execution_id,
-                    "recovery_epoch": receipt.recovery_epoch,
-                    "outcome": receipt.outcome,
-                    "issued_at": receipt.issued_at,
-                    "expires_at": receipt.expires_at,
-                    "signature_hex": receipt.signature.hex(),
-                }
-                attestation_envelope_json = None
-                attestation_digest = None
-                if self._require_independent_verifier_attestations:
-                    if type(verifier_attestation) is not VerifierAttestation:
-                        raise PermissionError("independent_verifier_attestation_required")
-                    try:
-                        task_digest = self._verifier_task_digest(operation_id)
-                    except Exception:
-                        raise RuntimeError("verifier_task_context_unavailable") from None
-                    if type(task_digest) is not str:
-                        raise RuntimeError("verifier_task_context_invalid")
-                    bundle = ProviderEffectProofBundle(receipt, verifier_attestation)
-                    if not verify_provider_effect_proof(
-                        bundle,
-                        provider_trust_store=self._provider_receipt_trust_store,
-                        verifier_trust_store=self._verifier_attestation_trust_store,
-                        provider_id=current.provider,
-                        operation_id=current.operation_id,
-                        request_sha256=current.request_digest,
-                        result_sha256=expected_result_sha256,
-                        execution_id=execution_id,
-                        recovery_epoch=recovery_epoch,
-                        task_sha256=task_digest,
-                        expected_outcome=receipt.outcome,
-                    ):
-                        raise PermissionError("independent_provider_effect_verification_failed")
-                    attestation_envelope = {
-                        "verifier_id": verifier_attestation.verifier_id,
-                        "key_id": verifier_attestation.key_id,
-                        "key_version": verifier_attestation.key_version,
-                        "task_sha256": verifier_attestation.task_sha256,
-                        "assessments_sha256": verifier_attestation.assessments_sha256,
-                        "execution_id": verifier_attestation.execution_id,
-                        "recovery_epoch": verifier_attestation.recovery_epoch,
-                        "issued_at": verifier_attestation.issued_at,
-                        "expires_at": verifier_attestation.expires_at,
-                        "verdict": verifier_attestation.verdict,
-                        "signature_hex": verifier_attestation.signature.hex(),
-                    }
-                    attestation_envelope_json = canonical_json_bytes(
-                        attestation_envelope
-                    ).decode("utf-8")
-                    attestation_digest = hashlib.sha256(
-                        attestation_envelope_json.encode("utf-8")
-                    ).hexdigest()
-                elif verifier_attestation is not None:
-                    raise ValueError("unexpected_independent_verifier_attestation")
-
-                envelope_json = canonical_json_bytes(envelope).decode("utf-8")
-                receipt_digest = hashlib.sha256(envelope_json.encode("utf-8")).hexdigest()
+                latest = self.get(operation_id)
+                if latest != current:
+                    raise RuntimeError("provider_operation_changed_during_receipt_verification")
                 self._db.execute(
                     "INSERT INTO provider_effect_receipts "
                     "(operation_id,attempt_count,receipt_digest,envelope_json) "
@@ -596,24 +638,6 @@ class ProviderOperationLedger:
                         (operation_id, current.attempt_count,
                          attestation_digest, receipt_digest, attestation_envelope_json),
                     )
-                if current.status == "indeterminate":
-                    status = (
-                        "reconciled_applied"
-                        if receipt.outcome == "applied"
-                        else "reconciled_not_applied"
-                    )
-                    expected_statuses = {"indeterminate"}
-                    proof_reconciler_id = (
-                        verifier_attestation.verifier_id
-                        if verifier_attestation is not None
-                        else receipt.provider_id
-                    )
-                    if proof_reconciler_id == current.principal_id:
-                        raise PermissionError("independent_reconciler_required")
-                else:
-                    status = "succeeded" if receipt.outcome == "applied" else "not_applied"
-                    expected_statuses = {"dispatched"}
-                    proof_reconciler_id = None
                 updated = self._transition(
                     operation_id, expected_statuses, status,
                     expected_provider=current.provider,
