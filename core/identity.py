@@ -106,6 +106,7 @@ class IdentityRegistry:
                 raise ValueError("durable_identity_registry_path_invalid_unicode") from None
         self._keys: dict[str, bytes] = {}
         self._revoked_ids: set[str] = set()
+        self._consumed_authorization_nonces: set[str] = set()
         self._lock = threading.RLock()
         self._closed = False
         self._db = None
@@ -124,6 +125,11 @@ class IdentityRegistry:
             self._db.execute(
                 "CREATE TABLE IF NOT EXISTS revoked_agent_identity_ids ("
                 "agent_id TEXT PRIMARY KEY, revoked_at INTEGER NOT NULL DEFAULT (unixepoch()))"
+            )
+            self._db.execute(
+                "CREATE TABLE IF NOT EXISTS consumed_authorization_nonces ("
+                "nonce_digest TEXT PRIMARY KEY, agent_id TEXT NOT NULL, "
+                "consumed_at INTEGER NOT NULL DEFAULT (unixepoch()))"
             )
             for row in self._db.execute(
                 "SELECT agent_id FROM revoked_agent_identity_ids"
@@ -403,6 +409,63 @@ class IdentityRegistry:
                 if self._db.in_transaction:
                     self._db.execute("ROLLBACK")
                 raise
+
+    @staticmethod
+    def _authorization_nonce_digest(nonce: str) -> str:
+        if type(nonce) is not str or len(nonce) != 43 or any(
+            char not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+            for char in nonce
+        ):
+            raise ValueError("invalid_authorization_nonce")
+        return hashlib.sha256(
+            b"noryx7/authorization-replay/v1\\x00" + nonce.encode("ascii")
+        ).hexdigest()
+
+    def authorization_nonce_consumed(self, nonce: str) -> bool:
+        """Check durable replay state; malformed nonce inputs fail closed."""
+        digest = self._authorization_nonce_digest(nonce)
+        with self._lock:
+            self._ensure_open()
+            if self._db is None:
+                return digest in self._consumed_authorization_nonces
+            row = self._db.execute(
+                "SELECT 1 FROM consumed_authorization_nonces WHERE nonce_digest=?",
+                (digest,),
+            ).fetchone()
+            return row is not None
+
+    def consume_authorization_nonce(
+        self, identity: AgentIdentity, nonce: str,
+    ) -> None:
+        """Atomically bind one grant nonce to a currently trusted identity.
+
+        SQLite mode inserts the replay tombstone inside the same BEGIN IMMEDIATE
+        transaction as the live trust-anchor read. A process restart or a second
+        registry instance therefore cannot make an admitted nonce reusable.
+        The in-memory registry mode remains process-local by design.
+        """
+        if type(identity) is not AgentIdentity or not identity.is_well_formed():
+            raise ValueError("invalid_authorization_identity")
+        digest = self._authorization_nonce_digest(nonce)
+
+        def consume(trusted_identity: AgentIdentity) -> None:
+            if type(trusted_identity) is not AgentIdentity or trusted_identity != identity:
+                raise PermissionError("agent_identity_not_trusted")
+            if self._db is None:
+                if digest in self._consumed_authorization_nonces:
+                    raise PermissionError("authorization_grant_replayed")
+                self._consumed_authorization_nonces.add(digest)
+                return
+            try:
+                self._db.execute(
+                    "INSERT INTO consumed_authorization_nonces"
+                    "(nonce_digest, agent_id) VALUES (?, ?)",
+                    (digest, identity.agent_id),
+                )
+            except sqlite3.IntegrityError:
+                raise PermissionError("authorization_grant_replayed") from None
+
+        self.with_trusted_identity(identity.agent_id, consume)
 
     def close(self) -> None:
         with self._lock:
