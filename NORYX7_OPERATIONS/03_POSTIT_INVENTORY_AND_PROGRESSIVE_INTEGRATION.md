@@ -2151,3 +2151,12 @@ The authority still validates the grant signature, exact ActionSpec fingerprint,
 - `evaluate_persisted()` pins membership and votes in one SQLite snapshot, releases the journal lock and any internally-owned transaction, then invokes signature verification. Caller-owned transactions are preserved.
 - Added tests asserting the verifier callback runs outside the journal lock for both submission and persisted evaluation. Existing snapshot, rollback, conflict, restart and malformed-evidence tests remain in place.
 - This reduces callback-induced lock inversion and transaction-duration risk; it does not provide distributed consensus, cross-region membership agreement, independent verifier deployment or durable network replication.
+
+
+### W01 / W02 / W05 — exact-action approval grant reaches canonical provider dispatch — 2026-12-23
+- `Hypersynth.run()` now classifies declared `idempotent` and `non_idempotent` capability actions as authorization-required before computing the worker envelope's action digest.
+- An injected `authorization_grant_resolver(action, authenticated_principal)` is the explicit approval boundary. It receives the exact generated `ActionSpec` only after planning/allocation; it must return an `AuthorizationGrant` issued after external approval. Missing resolver, missing exact principal, callback failure or a missing/derived grant reject before worker dispatch. No automatic grant is minted.
+- The grant is carried by `CanonicalWorkerAdapter` into `ToolExecutor.execute()` and then the shared `ActionGate`. Existing `AuthorizationAuthority` checks still bind action fingerprint, execution ID, principal key, expiry and one-shot nonce; persistent SQLite registries consume the nonce atomically with the live trust check.
+- `NORYXRuntime.run_hypersynth()` exposes the resolver as a trusted composition hook. Browser/user input must not be allowed to supply or replace this callback.
+- Added a worker-adapter regression test proving the grant reaches the capability executor unchanged.
+- This closes the missing grant-transport edge in the canonical provider path, but it does not create a consent UI, trusted approval service, persistent authority signing-secret management, or guarantee that a supplied resolver actually represents a human approval. The caller must bind the resolver to a real authorization interface. Provider effects remain denied when the authority/ledger/trust prerequisites are absent.
