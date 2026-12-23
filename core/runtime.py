@@ -538,6 +538,7 @@ class NORYXRuntime:
         *,
         session_client_id: str | None = None,
         authenticated_user_principal=None,
+        authorization_grant_resolver=None,
     ):
         if session_client_id is not None and (
             type(session_client_id) is not str
@@ -634,6 +635,7 @@ class NORYXRuntime:
                 session_client_id=session_client_id,
                 authenticated_principal=self.runtime_principal_identity,
                 authenticated_user_principal=authenticated_user_principal,
+                authorization_grant_resolver=authorization_grant_resolver,
             )
 
             if not isinstance(result, dict):
