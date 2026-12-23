@@ -394,7 +394,8 @@ class CanonicalWorkerAdapter:
         self, agent, task: TaskSpec, action: ActionSpec, *,
         calls_used: int, execution_id: str, recovery_epoch=None,
         interaction_context=None, session_client_id: str | None = None,
-        authenticated_principal=None, execution_envelope=None, envelope_bindings=None,
+        authenticated_principal=None, authorization_grant=None,
+        execution_envelope=None, envelope_bindings=None,
     ) -> WorkerStepExecution:
         if type(task) is not TaskSpec or not task.is_well_formed():
             return WorkerStepExecution(None, VerificationResult(False, "execution", "worker_task_invalid"))
@@ -521,9 +522,13 @@ class CanonicalWorkerAdapter:
                 and self.tool_executor.capabilities.resolve(action.action_type) is not None
             )
             if capability:
+                tool_authorization = (
+                    {"grant": authorization_grant}
+                    if authorization_grant is not None else {}
+                )
                 operation = lambda: self.tool_executor.execute(
                     action, calls_used=calls_used, execution_id=execution_id,
-                    principal=authenticated_principal,
+                    principal=authenticated_principal, **tool_authorization,
                 )
                 if self.recovery is not None:
                     capability_output, capability_check = self.recovery.run_if_normal(
@@ -556,18 +561,22 @@ class CanonicalWorkerAdapter:
                 "interaction_context" in run_parameters
                 or any(parameter.kind is inspect.Parameter.VAR_KEYWORD for parameter in run_parameters.values())
             )
+            action_authorization = (
+                {"grant": authorization_grant}
+                if authorization_grant is not None else {}
+            )
             if interaction_context is not None and accepts_context:
                 operation = lambda: self.action_gate.authorize_and_execute(
                     action,
                     lambda: agent.run(task, interaction_context=interaction_context),
                     calls_used=calls_used, execution_id=execution_id,
-                    **principal_kwargs,
+                    **principal_kwargs, **action_authorization,
                 )
             else:
                 operation = lambda: self.action_gate.authorize_and_execute(
                     action, lambda: agent.run(task),
                     calls_used=calls_used, execution_id=execution_id,
-                    **principal_kwargs,
+                    **principal_kwargs, **action_authorization,
                 )
             if self.recovery is not None:
                 decision, result = self.recovery.run_if_normal(
