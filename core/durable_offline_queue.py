@@ -305,12 +305,37 @@ class DurableOfflineSyncQueue:
         with self._lock:
             self._ensure_open()
             row = self._db.execute(
-                "SELECT sequence,ciphertext,record_digest FROM offline_outbox WHERE execution_id=?",
+                "SELECT sequence,ciphertext,record_digest,status "
+                "FROM offline_outbox WHERE execution_id=?",
                 (execution_id,),
             ).fetchone()
             if row is None:
                 raise KeyError(execution_id)
-            return self._deserialize(execution_id, row[0], bytes(row[1]), row[2])[1]
+            sequence, ciphertext, record_digest, status = (
+                row[0], bytes(row[1]), row[2], row[3],
+            )
+
+        # Cipher callbacks are composition code: never invoke them while the
+        # queue lock is held. Re-read the exact row before returning plaintext.
+        _execution, payload = self._deserialize(
+            execution_id, sequence, ciphertext, record_digest,
+        )
+        with self._lock:
+            self._ensure_open()
+            current = self._db.execute(
+                "SELECT sequence,ciphertext,record_digest,status "
+                "FROM offline_outbox WHERE execution_id=?",
+                (execution_id,),
+            ).fetchone()
+            if (
+                current is None
+                or current[0] != sequence
+                or bytes(current[1]) != ciphertext
+                or current[2] != record_digest
+                or current[3] != status
+            ):
+                raise OfflineConflictError("offline_record_changed_during_decryption")
+        return payload
 
     def snapshot(self) -> tuple[SyncEnvelope, ...]:
         with self._lock:
@@ -319,11 +344,33 @@ class DurableOfflineSyncQueue:
                 "SELECT execution_id,sequence,ciphertext,record_digest FROM offline_outbox "
                 "WHERE status=? ORDER BY sequence", (self.COMMITTED,)
             ).fetchall()
-            result = []
-            for execution_id, sequence, ciphertext, digest in rows:
-                execution, _ = self._deserialize(execution_id, sequence, bytes(ciphertext), digest)
-                result.append(SyncEnvelope(execution, bytes(ciphertext), digest, sequence))
-            return tuple(result)
+            captured = tuple(
+                (execution_id, sequence, bytes(ciphertext), digest)
+                for execution_id, sequence, ciphertext, digest in rows
+            )
+
+        # Decrypt every committed row outside the queue lock. The snapshot is
+        # returned only if the committed row set is still byte-for-byte stable.
+        result = []
+        for execution_id, sequence, ciphertext, digest in captured:
+            execution, _ = self._deserialize(
+                execution_id, sequence, ciphertext, digest,
+            )
+            result.append(SyncEnvelope(execution, ciphertext, digest, sequence))
+
+        with self._lock:
+            self._ensure_open()
+            current_rows = self._db.execute(
+                "SELECT execution_id,sequence,ciphertext,record_digest FROM offline_outbox "
+                "WHERE status=? ORDER BY sequence", (self.COMMITTED,)
+            ).fetchall()
+            current = tuple(
+                (execution_id, sequence, bytes(ciphertext), digest)
+                for execution_id, sequence, ciphertext, digest in current_rows
+            )
+            if current != captured:
+                raise OfflineConflictError("offline_snapshot_changed_during_decryption")
+        return tuple(result)
 
     def acknowledge(self, execution_id: str, *, _authority=None) -> None:
         if _authority is not _OFFLINE_ACKNOWLEDGEMENT_AUTHORITY:
