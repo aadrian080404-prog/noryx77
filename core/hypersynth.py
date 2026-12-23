@@ -376,9 +376,12 @@ class Hypersynth:
             )
             authorization_grant = None
             if requires_authorization:
+                from .actions import AuthorizationGrant
+                from .identity import AgentIdentity
                 if (
                     authorization_grant_resolver is None
-                    or type(authenticated_principal).__name__ != "AgentIdentity"
+                    or type(authenticated_principal) is not AgentIdentity
+                    or not authenticated_principal.is_well_formed()
                 ):
                     return self._reject(
                         "authorization", routed_task,
@@ -395,7 +398,6 @@ class Hypersynth:
                         VerificationResult(False, "authorization", "authorization_approval_failed"),
                         results=tuple(results),
                     )
-                from .actions import AuthorizationGrant
                 if type(authorization_grant) is not AuthorizationGrant:
                     return self._reject(
                         "authorization", routed_task,
