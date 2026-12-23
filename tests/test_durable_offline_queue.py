@@ -124,3 +124,142 @@ def test_queue_commit_promotion_rejects_direct_caller(tmp_path):
     assert queue.snapshot() == ()
     assert queue.prepared_execution_ids() == ("exec-1",)
     queue.close()
+
+
+def test_decrypt_runs_cipher_callback_without_queue_lock(tmp_path):
+    import threading
+
+    queue = DurableOfflineSyncQueue(str(tmp_path / "offline-decrypt-lock.db"), Cipher())
+    queue.enqueue(execution(), b"approved")
+    delegate = queue._cipher
+
+    class LockProbeCipher:
+        def encrypt(self, plaintext: bytes, *, aad: bytes) -> bytes:
+            return delegate.encrypt(plaintext, aad=aad)
+
+        def decrypt(self, ciphertext: bytes, *, aad: bytes) -> bytes:
+            completed = threading.Event()
+
+            def inspect_queue():
+                queue.prepared_execution_ids()
+                len(queue)
+                completed.set()
+
+            worker = threading.Thread(target=inspect_queue, daemon=True)
+            worker.start()
+            assert completed.wait(2), "queue_lock_held_during_decrypt_callback"
+            worker.join(timeout=2)
+            return delegate.decrypt(ciphertext, aad=aad)
+
+    queue._cipher = LockProbeCipher()
+    assert queue.decrypt("exec-1") == b"approved"
+    queue.close()
+
+
+def test_snapshot_runs_cipher_callback_without_queue_lock(tmp_path):
+    import threading
+
+    queue = DurableOfflineSyncQueue(str(tmp_path / "offline-snapshot-lock.db"), Cipher())
+    queue.enqueue(execution(), b"approved")
+    queue.mark_committed("exec-1", _authority=_OFFLINE_RECONCILIATION_AUTHORITY)
+    delegate = queue._cipher
+
+    class LockProbeCipher:
+        def encrypt(self, plaintext: bytes, *, aad: bytes) -> bytes:
+            return delegate.encrypt(plaintext, aad=aad)
+
+        def decrypt(self, ciphertext: bytes, *, aad: bytes) -> bytes:
+            completed = threading.Event()
+
+            def inspect_queue():
+                queue.prepared_execution_ids()
+                len(queue)
+                completed.set()
+
+            worker = threading.Thread(target=inspect_queue, daemon=True)
+            worker.start()
+            assert completed.wait(2), "queue_lock_held_during_snapshot_decrypt"
+            worker.join(timeout=2)
+            return delegate.decrypt(ciphertext, aad=aad)
+
+    queue._cipher = LockProbeCipher()
+    snapshot = queue.snapshot()
+    assert [item.execution.execution_id for item in snapshot] == ["exec-1"]
+    queue.close()
+
+
+def test_decrypt_revalidates_record_after_cipher_callback(tmp_path):
+    import threading
+
+    queue = DurableOfflineSyncQueue(str(tmp_path / "offline-decrypt-race.db"), Cipher())
+    queue.enqueue(execution(), b"approved")
+    delegate = queue._cipher
+    outcomes = []
+
+    class AcknowledgeDuringDecrypt:
+        def encrypt(self, plaintext: bytes, *, aad: bytes) -> bytes:
+            return delegate.encrypt(plaintext, aad=aad)
+
+        def decrypt(self, ciphertext: bytes, *, aad: bytes) -> bytes:
+            completed = threading.Event()
+
+            def acknowledge():
+                try:
+                    queue.acknowledge(
+                        "exec-1", _authority=_OFFLINE_ACKNOWLEDGEMENT_AUTHORITY,
+                    )
+                except Exception as exc:
+                    outcomes.append(exc)
+                finally:
+                    completed.set()
+
+            worker = threading.Thread(target=acknowledge, daemon=True)
+            worker.start()
+            assert completed.wait(2), "queue_lock_held_during_concurrent_acknowledgement"
+            worker.join(timeout=2)
+            return delegate.decrypt(ciphertext, aad=aad)
+
+    queue._cipher = AcknowledgeDuringDecrypt()
+    with pytest.raises(OfflineConflictError, match="changed_during_decryption"):
+        queue.decrypt("exec-1")
+    assert outcomes == [pytest.approx(None)] if False else outcomes == []
+    queue.close()
+
+
+def test_snapshot_revalidates_committed_rows_after_cipher_callback(tmp_path):
+    import threading
+
+    queue = DurableOfflineSyncQueue(str(tmp_path / "offline-snapshot-race.db"), Cipher())
+    queue.enqueue(execution(), b"approved")
+    queue.mark_committed("exec-1", _authority=_OFFLINE_RECONCILIATION_AUTHORITY)
+    delegate = queue._cipher
+    outcomes = []
+
+    class AcknowledgeDuringDecrypt:
+        def encrypt(self, plaintext: bytes, *, aad: bytes) -> bytes:
+            return delegate.encrypt(plaintext, aad=aad)
+
+        def decrypt(self, ciphertext: bytes, *, aad: bytes) -> bytes:
+            completed = threading.Event()
+
+            def acknowledge():
+                try:
+                    queue.acknowledge(
+                        "exec-1", _authority=_OFFLINE_ACKNOWLEDGEMENT_AUTHORITY,
+                    )
+                except Exception as exc:
+                    outcomes.append(exc)
+                finally:
+                    completed.set()
+
+            worker = threading.Thread(target=acknowledge, daemon=True)
+            worker.start()
+            assert completed.wait(2), "queue_lock_held_during_concurrent_acknowledgement"
+            worker.join(timeout=2)
+            return delegate.decrypt(ciphertext, aad=aad)
+
+    queue._cipher = AcknowledgeDuringDecrypt()
+    with pytest.raises(OfflineConflictError, match="snapshot_changed_during_decryption"):
+        queue.snapshot()
+    assert outcomes == []
+    queue.close()
