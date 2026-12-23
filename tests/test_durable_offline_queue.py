@@ -193,6 +193,7 @@ def test_decrypt_revalidates_record_after_cipher_callback(tmp_path):
 
     queue = DurableOfflineSyncQueue(str(tmp_path / "offline-decrypt-race.db"), Cipher())
     queue.enqueue(execution(), b"approved")
+    queue.mark_committed("exec-1", _authority=_OFFLINE_RECONCILIATION_AUTHORITY)
     delegate = queue._cipher
     outcomes = []
 
@@ -222,7 +223,7 @@ def test_decrypt_revalidates_record_after_cipher_callback(tmp_path):
     queue._cipher = AcknowledgeDuringDecrypt()
     with pytest.raises(OfflineConflictError, match="changed_during_decryption"):
         queue.decrypt("exec-1")
-    assert outcomes == [pytest.approx(None)] if False else outcomes == []
+    assert outcomes == []
     queue.close()
 
 
