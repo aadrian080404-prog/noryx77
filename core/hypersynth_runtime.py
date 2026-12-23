@@ -128,6 +128,7 @@ class HypersynthRuntime:
         session_client_id: str | None = None,
         authenticated_principal=None,
         authenticated_user_principal: AuthenticatedUserPrincipal | None = None,
+        authorization_grant_resolver=None,
     ):
         task_id = getattr(task, "task_id", None)
         constraints = getattr(task, "constraints", {})
@@ -246,6 +247,15 @@ class HypersynthRuntime:
             )
             if kernel_accepts_user_principal and authenticated_user_principal is not None:
                 kernel_kwargs["authenticated_user_principal"] = authenticated_user_principal
+            kernel_accepts_grant_resolver = (
+                "authorization_grant_resolver" in kernel_parameters or accepts_kwargs
+            )
+            if kernel_accepts_grant_resolver and authorization_grant_resolver is not None:
+                if not callable(authorization_grant_resolver):
+                    check = VerificationResult(False, "authorization", "authorization_grant_resolver_invalid")
+                    self.audit.record("hypersynth_rejected", task_id=task_id, phase="authorization", reason=check.reason)
+                    return {"status": "rejected", "phase": "authorization", "verification": check, "audit": self.audit.snapshot()}
+                kernel_kwargs["authorization_grant_resolver"] = authorization_grant_resolver
             result = self.kernel.run(task, **kernel_kwargs)
             if not isinstance(result, dict):
                 check = VerificationResult(False, "runtime", "malformed_kernel_result")
