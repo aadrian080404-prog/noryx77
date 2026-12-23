@@ -127,7 +127,13 @@ class Hypersynth:
         interaction_context=None, session_client_id: str | None = None,
         authenticated_principal=None,
         authenticated_user_principal: AuthenticatedUserPrincipal | None = None,
+        authorization_grant_resolver=None,
     ):
+        if authorization_grant_resolver is not None and not callable(authorization_grant_resolver):
+            return self._reject(
+                "authorization", task,
+                VerificationResult(False, "authorization", "authorization_grant_resolver_invalid"),
+            )
         task = self._bind_execution(task)
         constraints = getattr(task, "constraints", {})
         browser_origin = (
@@ -344,7 +350,58 @@ class Hypersynth:
         for index, (agent, child, step, qualification_snapshot, fabric) in enumerate(assignments):
             timeout = self._deadline_rejection(routed_task, "execution", deadline_check)
             if timeout: return dict(timeout, results=tuple(results))
-            action = ActionSpec("act:" + child.task_id, step.action_type, target=step.objective, parameters={"input": routed_task.input, "constraints": dict(child.constraints), "task_id": child.task_id, "task_type": child.task_type, "verification_requirements": tuple(child.verification_requirements), "risk_class": child.risk_class, "execution_id": routed_task.execution_id}, risk_class=step.risk_class, execution_id=routed_task.execution_id)
+            capability_metadata = (
+                self.tool_executor.capabilities.metadata(step.action_type)
+                if self.tool_executor is not None else None
+            )
+            requires_authorization = (
+                capability_metadata is not None
+                and capability_metadata.effect_class in {"idempotent", "non_idempotent"}
+            )
+            action = ActionSpec(
+                "act:" + child.task_id, step.action_type,
+                target=step.objective,
+                parameters={
+                    "input": routed_task.input,
+                    "constraints": dict(child.constraints),
+                    "task_id": child.task_id,
+                    "task_type": child.task_type,
+                    "verification_requirements": tuple(child.verification_requirements),
+                    "risk_class": child.risk_class,
+                    "execution_id": routed_task.execution_id,
+                },
+                risk_class=step.risk_class,
+                execution_id=routed_task.execution_id,
+                requires_authorization=requires_authorization,
+            )
+            authorization_grant = None
+            if requires_authorization:
+                if (
+                    authorization_grant_resolver is None
+                    or type(authenticated_principal).__name__ != "AgentIdentity"
+                ):
+                    return self._reject(
+                        "authorization", routed_task,
+                        VerificationResult(False, "authorization", "explicit_provider_approval_required"),
+                        results=tuple(results),
+                    )
+                try:
+                    authorization_grant = authorization_grant_resolver(
+                        action, authenticated_principal,
+                    )
+                except Exception:
+                    return self._reject(
+                        "authorization", routed_task,
+                        VerificationResult(False, "authorization", "authorization_approval_failed"),
+                        results=tuple(results),
+                    )
+                from .actions import AuthorizationGrant
+                if type(authorization_grant) is not AuthorizationGrant:
+                    return self._reject(
+                        "authorization", routed_task,
+                        VerificationResult(False, "authorization", "authorization_grant_missing_or_invalid"),
+                        results=tuple(results),
+                    )
             envelope = None
             envelope_bindings = None
             if self.require_worker_envelope:
@@ -375,10 +432,6 @@ class Hypersynth:
                         or identity_registry.is_trusted(worker_identity) is not True
                     ):
                         raise PermissionError("worker_agent_identity_not_trusted")
-                    capability_metadata = (
-                        self.tool_executor.capabilities.metadata(action.action_type)
-                        if self.tool_executor is not None else None
-                    )
                     if capability_metadata is None:
                         raise ValueError("worker_capability_metadata_required")
                     if capability_metadata.effect_class == "unknown":
@@ -495,6 +548,7 @@ class Hypersynth:
                 interaction_context=interaction_context,
                 session_client_id=session_client_id,
                 authenticated_principal=authenticated_principal,
+                authorization_grant=authorization_grant,
                 execution_envelope=envelope,
                 envelope_bindings=envelope_bindings,
             )
