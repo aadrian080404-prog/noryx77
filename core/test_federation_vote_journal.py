@@ -394,3 +394,29 @@ def test_concurrent_distinct_votes_retry_and_preserve_both_submissions(tmp_path)
     ).status == "approved"
     first.close()
     second.close()
+
+
+def test_signature_verifier_cannot_mutate_the_vote_list_that_will_be_committed(tmp_path):
+    journal = FederationVoteJournal(str(tmp_path / "immutable-input-snapshot.sqlite"))
+    supplied = [make_vote("node-a")]
+    mutated = {"done": False}
+
+    def verify(vote):
+        if not mutated["done"]:
+            mutated["done"] = True
+            supplied.append(make_vote("node-b"))
+        return vote.signature == b"valid"
+
+    quorum = FederationQuorum(
+        ("node-a", "node-b", "node-c"), epoch=12,
+        verify_signature=verify,
+    )
+    result = journal.submit(
+        quorum, supplied, proposal_digest=DIGEST, epoch=12,
+    )
+    assert result.status == "no_quorum"
+    assert [vote.node_id for vote in journal.votes(
+        epoch=12, proposal_digest=DIGEST,
+    )] == ["node-a"]
+    assert len(supplied) == 2
+    journal.close()
