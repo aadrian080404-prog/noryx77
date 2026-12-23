@@ -104,3 +104,39 @@ def test_strict_browser_profile_rejects_missing_authenticated_user_principal():
     result = runtime.run(task, session_client_id="browser-2")
     assert result["status"] == "rejected"
     assert result["verification"].reason == "authenticated_user_principal_required"
+
+
+def test_runtime_forwards_explicit_provider_approval_resolver_to_kernel():
+    runtime = HypersynthRuntime()
+    resolver = lambda action, principal: None
+    seen = {}
+
+    def kernel_run(task, **kwargs):
+        seen.update(kwargs)
+        return {
+            "status": "rejected",
+            "verification": VerificationResult(False, "test", "stop_after_approval_binding"),
+        }
+
+    runtime.kernel.run = kernel_run
+    task = TaskSpec(
+        "task-approval", "compute", "inspect input", {"value": 1},
+        execution_id="execution-approval",
+    )
+    result = runtime.run(task, authorization_grant_resolver=resolver)
+
+    assert result["status"] == "rejected"
+    assert seen["authorization_grant_resolver"] is resolver
+
+
+def test_runtime_rejects_non_callable_provider_approval_resolver():
+    runtime = HypersynthRuntime()
+    task = TaskSpec(
+        "task-approval-invalid", "compute", "inspect input", {"value": 1},
+        execution_id="execution-approval-invalid",
+    )
+    result = runtime.run(task, authorization_grant_resolver=object())
+
+    assert result["status"] == "rejected"
+    assert result["phase"] == "authorization"
+    assert result["verification"].reason == "authorization_grant_resolver_invalid"
