@@ -85,5 +85,39 @@ class ToolExecutorGateTests(unittest.TestCase):
         self.assertEqual(check.reason, "invalid_action")
         self.assertEqual(calls, [])
 
+
+    def test_strict_executor_rejects_unknown_effect_class_before_handler(self):
+        calls = []
+        strict = ToolExecutor(
+            self.gate, self.verifier, require_explicit_effect_class=True,
+        )
+        strict.capabilities.register(
+            "unclassified", lambda target, params: calls.append(target) or target,
+        )
+        output, check = strict.execute(
+            ActionSpec("unknown-effect", "unclassified", target="must-not-run"),
+        )
+        self.assertIsNone(output)
+        self.assertFalse(check.valid)
+        self.assertEqual(
+            check.reason, "explicit_capability_effect_class_required",
+        )
+        self.assertEqual(calls, [])
+
+    def test_strict_executor_allows_explicitly_pure_capability(self):
+        strict = ToolExecutor(
+            self.gate, self.verifier, require_explicit_effect_class=True,
+        )
+        strict.capabilities.register(
+            "pure_lookup", lambda target, params: target,
+            effect_class="pure",
+        )
+        output, check = strict.execute(
+            ActionSpec("pure-effect", "pure_lookup", target="safe"),
+        )
+        self.assertEqual(output, "safe")
+        self.assertTrue(check.valid)
+
+
 if __name__ == "__main__":
     unittest.main()
