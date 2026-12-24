@@ -4,10 +4,8 @@ import hashlib
 import json
 import os
 import re
-import ssl
 from html import unescape
 from urllib.parse import quote_plus, urlsplit
-from urllib.request import Request, urlopen
 
 
 class CapabilityUnavailable(RuntimeError):
@@ -189,47 +187,16 @@ class ExternalProviderCapability:
         parts = urlsplit(endpoint)
         if parts.scheme != "https" or not parts.netloc:
             raise CapabilityUnavailable(f"{self.name}_provider_https_required")
-        execution_id = str(parameters.get("execution_id") or "").strip()
-        if not execution_id:
-            raise CapabilityUnavailable(f"{self.name}_execution_id_required")
-        operation = str(parameters.get("operation") or target or self.name).strip()
-        payload = {
-            "operation": operation,
-            "target": str(target or ""),
-            "parameters": {k: v for k, v in dict(parameters).items() if k != "token"},
-            "execution_id": execution_id,
-            "idempotency_key": execution_id,
-        }
-        req = Request(
-            endpoint,
-            data=json.dumps(payload).encode("utf-8"),
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {token}",
-                "User-Agent": "NORYX7/1.0 frontier-provider",
-                "X-NORYX7-Execution-ID": execution_id,
-                "Idempotency-Key": execution_id,
-            },
-            method="POST",
+
+        # urllib performs its own DNS resolution and redirect handling. This
+        # bypasses the NORYX7 connected-peer admission boundary, so provider
+        # capabilities must not open sockets themselves. Keep the provider
+        # registered for discovery, but fail closed until the trusted
+        # composition root injects a peer-pinned, redirect-validating transport.
+        raise CapabilityUnavailable(
+            f"{self.name}_egress_controlled_transport_required",
         )
-        try:
-            with urlopen(req, timeout=self.timeout, context=ssl.create_default_context()) as response:
-                body = response.read(self.max_bytes + 1)
-                if len(body) > self.max_bytes:
-                    raise CapabilityUnavailable(f"{self.name}_response_too_large")
-                data = json.loads(body.decode("utf-8", "replace"))
-        except CapabilityUnavailable:
-            raise
-        except Exception as exc:
-            raise CapabilityUnavailable(f"{self.name}_provider_request_failed") from exc
-        if not isinstance(data, dict) or data.get("status") not in {"completed", "accepted"}:
-            raise CapabilityUnavailable(f"{self.name}_provider_contract_rejected")
-        provider_execution_id = str(data.get("execution_id") or data.get("correlation_id") or "").strip()
-        if provider_execution_id != execution_id:
-            raise CapabilityUnavailable(f"{self.name}_execution_identity_mismatch")
-        if not data.get("verified", False):
-            raise CapabilityUnavailable(f"{self.name}_provider_result_unverified")
-        return data
+
 
 
 def install_frontier_capabilities(tool_executor) -> tuple[str, ...]:
