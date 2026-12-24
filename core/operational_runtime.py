@@ -84,6 +84,8 @@ class OperationalNORYXRuntime(NORYXRuntime):
         )
         # HYPERSYNTH allocation/execution now traverses the same operational fabric
         # (supervisor -> trusted router -> live agent) rather than a parallel selector.
+        self.hypersynth.operational_fabric = self.agent_fabric
+        self.hypersynth.kernel.operational_fabric = self.agent_fabric
         self.hypersynth.kernel.supervisor = self.agent_fabric
         statuses = self.agent_runtime.start()
         status_ids = {item.agent_id for item in statuses}
