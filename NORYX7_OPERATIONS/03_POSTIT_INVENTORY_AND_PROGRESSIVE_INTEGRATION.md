@@ -2289,3 +2289,30 @@ The authority still validates the grant signature, exact ActionSpec fingerprint,
 ### Cycle outcome
 
 The code-level spine has advanced materially: the latest exact HEAD passes all six CI workflows, the provider authorization authority can now be composed into the canonical HYPERSYNTH gate, and direct provider-network bypasses are disabled until controlled egress is available. The remaining work is concentrated in trusted external authorities and platform integrations rather than hidden behind optimistic component labels. W01–W12 are **not all production-complete**; the table above is the acceptance ledger for closing them without weakening fail-closed behavior.
+
+
+### Exact-head CI refresh — `3f819792ff1a5a35cc9e4fab2df8807b5b2e8727`
+
+- PR #213 exact head: `3f819792ff1a5a35cc9e4fab2df8807b5b2e8727`.
+- All six workflow runs associated with this exact HEAD completed with conclusion **success**:
+  - NORYX7 Tests: **1,897 passed, 37 subtests passed**.
+  - NORYX7 Core Verification: success.
+  - NORYX7 Foundation Verification: success; compile, complete pytest suite and NORYX Browser verification all completed successfully.
+  - JARVIS Polyglot Verification: success.
+  - Source Secrecy: success.
+  - Runner Smoke: success.
+- The Foundation run previously observed as pending has now completed; this supersedes the earlier pending status for this same HEAD.
+- The runtime composition changes on this HEAD bind the configured AuthorizationAuthority to the protected runtime principal registry, bind the exact same OperationalAgentFabric instance across runtime/kernel/supervisor, and report canonical worker-adapter and fabric identity wiring in security posture.
+- The approval resolver remains an injected composition boundary. The runtime verifies the returned grant at ActionGate and consumes it before dispatch, but a concrete authenticated user-consent ceremony, durable approval record, and external key custody are not established by this wiring.
+- PR #213 remains open, draft and unmerged. `main` remains `7d900bc75843ea968aa5886d251dbfac83a5d93c`; `architecture-freeze-2026-09-06` remains `0eb4994d951327625e1fe0590f44b54d90f7dd22`.
+
+### Concurrent cross-workstream continuation gate
+
+- W01/W02/W05: complete the authenticated approval-to-grant path without a default/automatic authorizer; bind user approval to the exact action digest, execution, principal, expiry and one-shot nonce, then test replay, altered-action, revoked-principal and restart cases.
+- W03/W09: close the key-lifecycle boundary for encrypted state and memory: external key authority, rotation/revocation/recovery, backup restore and crash consistency. File-backed ciphertext persistence alone does not establish key durability.
+- W04: retain one canonical operational fabric and recovery fencing; do not wire parallel plan execution until the canonical worker path preserves ActionGate, ToolExecutor, identity/qualification rechecks, recovery admission and provider reconciliation under concurrent execution.
+- W05/W12: verify the provider ledger's state machine across restart and concurrent attempts; add provider-specific status reconciliation and signed effect receipts before claiming durable external-effect finality or settlement.
+- W06/W07: separate structural output checks from independently operated semantic verification; require trusted, non-overlapping holdout evidence before FINCH calibration is described as empirical.
+- W08: continue from adapter-level egress to a controlled transport boundary that validates DNS answers, redirects and the actual connected peer before application bytes; OS firewall/radio enforcement remains a separate platform gate.
+- W10/W11: bind qualification approvals to durable signed reviewer evidence; distinguish the current fixed-epoch vote journal from distributed consensus, membership reconfiguration and replicated state.
+- Acceptance rule: every code change must add a focused regression test, preserve the fail-closed behavior, and be verified on its exact new HEAD. A passing prior HEAD is not evidence for a later code commit.
