@@ -235,11 +235,13 @@ class FederationVoteJournal:
 
         with self._lock:
             self._ensure_open()
-            # Preserve a transaction owned by the caller. Otherwise pin the
-            # membership and vote reads to one SQLite snapshot, then release it.
-            owns_transaction = not self._db.in_transaction
-            if owns_transaction:
-                self._db.execute("BEGIN")
+            # Never run the caller-supplied signature verifier while this
+            # connection is inside a caller-owned transaction. Such a transaction
+            # could retain SQLite locks across external verification and create
+            # cross-connection lock inversion. Require a clean boundary instead.
+            if self._db.in_transaction:
+                raise RuntimeError("federation_evaluation_inside_caller_transaction")
+            self._db.execute("BEGIN")
             try:
                 membership = self._db.execute(
                     "SELECT membership_digest FROM federation_epoch_memberships WHERE epoch=?", (epoch,),
@@ -260,15 +262,14 @@ class FederationVoteJournal:
                 if membership[0] != quorum.membership_digest:
                     raise PermissionError("federation_membership_changed_within_epoch")
                 persisted = self._load(epoch, proposal_digest)
-                if owns_transaction:
-                    self._db.execute("COMMIT")
+                self._db.execute("COMMIT")
             except BaseException:
-                if owns_transaction and self._db.in_transaction:
+                if self._db.in_transaction:
                     self._db.execute("ROLLBACK")
                 raise
 
         # Never invoke a supplied signature verifier while holding the journal
-        # lock or an internally-owned SQLite transaction. The result is a
+        # lock or any SQLite transaction on this journal connection. The result is a
         # point-in-time evaluation of the immutable snapshot read above.
         return quorum.evaluate(persisted, proposal_digest=proposal_digest, epoch=epoch)
 
