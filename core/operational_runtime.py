@@ -26,6 +26,7 @@ class OperationalNORYXRuntime(NORYXRuntime):
         provider_executor=None, independent_verifier=None,
         independent_attestation_provider=None, verifier_trust_store: VerifierTrustStore | None = None,
         require_worker_envelope: bool = False, recovery_controller=None,
+        authorization_secret: bytes | None = None,
     ):
         if type(require_worker_envelope) is not bool:
             raise ValueError("invalid_worker_envelope_policy")
@@ -69,6 +70,7 @@ class OperationalNORYXRuntime(NORYXRuntime):
             verifier_trust_store=verifier_trust_store,
             require_worker_envelope=require_worker_envelope,
             recovery_controller=recovery_controller,
+            authorization_secret=authorization_secret,
         )
         self.agent_runtime = AgentRuntime(self.router, self.identity_registry)
         self.agent_fabric = OperationalAgentFabric(
@@ -123,6 +125,14 @@ class OperationalNORYXRuntime(NORYXRuntime):
         independent_verifier = self.hypersynth.kernel.universal_intelligence.independent_verifier
         return {
             "worker_envelope_required": self.hypersynth.require_worker_envelope is True,
+            "authorization_authority_configured": self.authorization_authority is not None,
+            "authorization_authority_registry_bound": (
+                self.authorization_authority is not None
+                and self.authorization_authority.is_bound_to_identity_registry(
+                    self.runtime_principal_registry
+                    if self.require_worker_envelope else self.identity_registry
+                ) is True
+            ),
             "agent_dispatch_protected": self.agent_fabric.protected_dispatch is True,
             "agent_canonical_worker_dispatch_configured": self.agent_fabric.worker_dispatch is not None,
             "skill_qualification_configured": self.qualification_registry is not None,
