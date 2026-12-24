@@ -2238,3 +2238,54 @@ The authority still validates the grant signature, exact ActionSpec fingerprint,
 - Added composition tests proving acceptance of an authority bound to the exact registry, rejection of an authority bound to a different registry, and rejection when no principal registry is supplied.
 - This closes the missing dependency-injection seam, not the full human/user approval workflow. A trusted approval service must still validate an authenticated user decision, issue a grant for the exact generated `ActionSpec`, and provide it through the resolver. Durable cross-process replay protection depends on a durable SQLite-backed registry; an in-memory registry is not a production trust store. KMS/HSM protection of the authority secret remains open.
 - Commits: `9dcdb6d` (exact registry binding predicate), `2d54dbd` (runtime composition), `7a100ab` (composition tests). CI for the new head is pending.
+
+
+## 72. Unified cross-workstream cycle — exact HEAD verification and convergence checkpoint — 2026-12-24
+
+**Scope:** W01–W12 reviewed together against the current integration branch, with source checks across HYPERSYNTH, canonical worker execution, provider dispatch, durable ledgers, egress, specialist qualification, FINCH calibration and federation. This is a convergence checkpoint, not a declaration that all deployment gates are complete.
+
+### Exact source and CI evidence
+
+- PR: #213, branch `integration/postit-inventory-2026-12-02`, base `main`.
+- Exact PR HEAD: `7e0e3ea7f12361b216da62364367561507b4aa81`.
+- Exact base SHA: `7d900bc75843ea968aa5886d251dbfac83a5d93c`.
+- All six workflows associated with this exact HEAD completed with conclusion `success`: NORYX7 Tests, Core Verification, Foundation Verification, JARVIS Polyglot Verification, Source Secrecy and Runner Smoke.
+- NORYX7 Tests log: **1,897 passed, 37 subtests passed**. Python compile passed. Foundation's complete pytest suite and NORYX Browser verification both passed.
+- These are GitHub Actions results for the exact SHA; no local test execution is claimed.
+- PR remains open, draft, unmerged. `main` and `architecture-freeze-2026-09-06` are protected from this cycle; no writes were made to either.
+
+### Cross-workstream convergence matrix
+
+| Workstream | Integrated evidence in this cycle | Remaining acceptance gate |
+|---|---|---|
+| W01 — Identity and authority | SQLite-backed identity nonce consumption; exact-registry binding predicate; optional `AuthorizationAuthority` injection into `HypersynthRuntime`; exact ActionSpec grant checks | Trusted human-approval service, stable provisioned identities, authority-secret KMS/HSM, revocation distribution and protected deployment profile |
+| W02 — HYPERSYNTH/runtime | One canonical ActionGate shared with WorkerAdapter and ToolExecutor; effectful actions classified before envelope digest; resolver-to-worker grant transport | Run the complete protected composition with persistent authorities and authenticated approval evidence; HYPERSYNTH plan execution remains sequential |
+| W03 — State and memory | Commit-before-memory ordering; recoverable post-commit memory failure; optional encrypted SQLite memory with WAL/FULL | Make durable encrypted memory and state-journal lifecycle mandatory in the protected profile; cross-store outbox/recovery and backup/restore proof |
+| W04 — Agent Fabric | Role round-robin, skill-qualified operational selection, revocation re-check, bounded dependency-ready coordinator batches | Connect coordinator scheduling to the canonical HYPERSYNTH path without bypassing Recovery, ActionGate or interaction context; distributed leases/fencing |
+| W05 — Provider effects | Stable operation identity, durable provider ledger, typed no-effect/indeterminate outcomes, exact-action grant consumption; direct provider HTTP path now fails closed pending controlled transport | Controlled peer-pinned transport, signed provider receipts, status reconciliation and provider-specific idempotency conformance |
+| W06 — Verification | Commit evidence now records actual structural verification state; provider proof bundle can require provider receipts and independent verifier attestations | Independently operated semantic verifier, authenticated provenance, held-out semantic qualification and end-to-end proof verification |
+| W07 — FINCH/simulation | Isotonic calibration implementation with separate holdout evaluation gate; synthetic cyber-range primitives | Real independently sourced datasets, drift governance, repeated holdout validation and calibrated deployment evidence |
+| W08 — Device/browser/network | Android challenge-bound proof protocol; browser build verification; application egress peer checks; WebResearch and ExternalProvider direct network calls fail closed without controlled transport | Android Keystore signer/enrollment; OS firewall/radio controls; DNS pinning and redirect validation; injected transport checks peer before application bytes |
+| W09 — Keys/security/continuity | Encrypted SQLite records and state journal; authenticated audit/checkpoint primitives; source-secrecy CI | External KMS/HSM, key rotation/revocation/recovery, independent audit anchors, SBOM/provenance and restore drills |
+| W10 — Qualification | Version-bound qualification lifecycle, optional SQLite persistence, reviewer-separation rule and dispatch/result re-check | Cryptographically signed independent reviewer attestations, durable audit history, federated approval and benchmark evidence |
+| W11 — Federation | Fixed-epoch quorum checks, durable signed-vote journal, snapshot compare-and-commit, verifier callbacks outside journal transactions | Distributed membership/reconfiguration, network protocol, fault-model proof, consensus across independent nodes and payload replication |
+| W12 — Financial Integrity | Stable operation IDs and durable effect-state ledger with reconciliation proof hooks | Double-entry accounting, settlement finality, independent provider settlement evidence and financial reconciliation |
+
+### Two superseded blockers — now narrowed, not erased
+
+1. **W01/W02/W05 authority composition:** the earlier missing injection seam is closed in source. `HypersynthRuntime` accepts an externally provisioned `AuthorizationAuthority` only when it is bound to the exact `principal_registry` instance supplied at composition. The same authority is installed in the canonical ActionGate shared by HYPERSYNTH, WorkerAdapter and ToolExecutor. Tests cover exact-registry acceptance and mismatched/missing-registry rejection. This does not turn an arbitrary resolver callback into proof of human consent: the resolver remains a trusted composition-root service and must validate authenticated approval before issuing the exact-action grant.
+
+2. **W08 provider egress bypass:** the direct `urllib.request.urlopen()` path in `ExternalProviderCapability` has been removed. Configured payments, flights and insurance capabilities fail closed until a trusted controlled transport is injected. This closes that repository-level direct-call path, not unrelated process sockets or OS-level egress. WebResearch remains similarly unavailable until its controlled transport exists.
+
+### Shared invariants for the next implementation wave
+
+- No effectful provider callback without an exact ActionSpec, authenticated trusted principal, valid one-shot grant, stable operation ID, durable ledger and Recovery admission.
+- No retry after an indeterminate provider outcome without independent reconciliation evidence.
+- No state/memory promotion from structural output checks alone; semantic commit requires independent evidence.
+- No network capability merely because an endpoint is configured; actual connected-peer and redirect admission must precede application bytes.
+- No skill qualification treated as authorization; no federation vote journal treated as distributed consensus; no local SQLite durability treated as multi-node durability.
+- No protected-profile claim unless the deployed composition proves persistent identities, authorities, keys, Recovery, ledger, verifier trust and encrypted memory are the exact instances used by the execution path.
+
+### Cycle outcome
+
+The code-level spine has advanced materially: the latest exact HEAD passes all six CI workflows, the provider authorization authority can now be composed into the canonical HYPERSYNTH gate, and direct provider-network bypasses are disabled until controlled egress is available. The remaining work is concentrated in trusted external authorities and platform integrations rather than hidden behind optimistic component labels. W01–W12 are **not all production-complete**; the table above is the acceptance ledger for closing them without weakening fail-closed behavior.
