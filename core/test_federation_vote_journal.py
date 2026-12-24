@@ -304,15 +304,17 @@ def test_evaluate_persisted_reads_membership_and_votes_in_one_snapshot(tmp_path)
     journal.close()
 
 
-def test_evaluate_persisted_preserves_caller_owned_transaction(tmp_path):
+def test_evaluate_persisted_rejects_caller_owned_transaction(tmp_path):
     journal = FederationVoteJournal(str(tmp_path / "votes-caller-transaction.sqlite"))
     quorum = make_quorum()
     journal.submit(quorum, (make_vote("node-a"),), proposal_digest=DIGEST, epoch=12)
 
     journal._db.execute("BEGIN")
     try:
-        result = journal.evaluate_persisted(quorum, epoch=12, proposal_digest=DIGEST)
-        assert result.status == "no_quorum"
+        with pytest.raises(
+            RuntimeError, match="federation_evaluation_inside_caller_transaction",
+        ):
+            journal.evaluate_persisted(quorum, epoch=12, proposal_digest=DIGEST)
         assert journal._db.in_transaction
     finally:
         if journal._db.in_transaction:
@@ -354,6 +356,7 @@ def test_signature_verifier_runs_without_journal_lock_during_persisted_evaluatio
     def verify(vote):
         calls.append(vote.node_id)
         assert not journal._lock._is_owned()
+        assert not journal._db.in_transaction
         return vote.signature == b"valid"
 
     quorum = FederationQuorum(
