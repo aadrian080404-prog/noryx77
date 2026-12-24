@@ -30,6 +30,17 @@ class FrontierIntegrationWaveTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             handler("http://example.com", {})
 
+    def test_web_capability_fails_closed_without_egress_controlled_transport(self):
+        from core.frontier_capabilities import CapabilityUnavailable
+
+        runtime = HypersynthRuntime()
+        handler = runtime.tool_executor.capabilities._handler_for_dispatch("web_research")
+        with self.assertRaisesRegex(
+            CapabilityUnavailable,
+            "egress_controlled_research_transport_required",
+        ):
+            handler("https://example.com", {})
+
     def test_external_providers_fail_closed(self):
         runtime = HypersynthRuntime()
         for name in ("payments", "flights", "insurance"):
