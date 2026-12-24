@@ -330,6 +330,7 @@ def test_signature_verifier_runs_without_journal_lock_during_submit(tmp_path):
     def verify(vote):
         calls.append(vote.node_id)
         assert not journal._lock._is_owned()
+        assert not journal._db.in_transaction
         return vote.signature == b"valid"
 
     quorum = FederationQuorum(
@@ -452,4 +453,31 @@ def test_submit_freezes_mutable_vote_list_before_external_signature_verifier(tmp
     persisted = journal.votes(epoch=12, proposal_digest=DIGEST)
     assert tuple(vote.node_id for vote in persisted) == ("node-a",)
     assert {vote.node_id for vote in supplied} == {"node-a", "node-b"}
+    journal.close()
+
+
+def test_submit_rejects_caller_owned_transaction_before_signature_verifier(tmp_path):
+    journal = FederationVoteJournal(str(tmp_path / "submit-caller-transaction.sqlite"))
+    calls = []
+
+    def verify(vote):
+        calls.append(vote.node_id)
+        return True
+
+    quorum = FederationQuorum(
+        ("node-a", "node-b", "node-c"), epoch=12,
+        verify_signature=verify,
+    )
+    vote = NodeVote("node-a", 12, DIGEST, True, b"valid", quorum.membership_digest)
+    journal._db.execute("BEGIN")
+    try:
+        with pytest.raises(
+            RuntimeError, match="federation_submission_inside_caller_transaction",
+        ):
+            journal.submit(quorum, (vote,), proposal_digest=DIGEST, epoch=12)
+        assert calls == []
+        assert journal._db.in_transaction
+    finally:
+        if journal._db.in_transaction:
+            journal._db.execute("ROLLBACK")
     journal.close()
