@@ -110,6 +110,13 @@ class FederationVoteJournal:
         # verifier. A verifier is external composition code and must not be
         # able to append/replace votes that later enter the durable snapshot.
         incoming_votes = tuple(votes)
+        # Reject an outer transaction before invoking caller-supplied signature
+        # verification. Otherwise submit() could execute external code while a
+        # caller-owned SQLite transaction retains locks on this connection.
+        with self._lock:
+            self._ensure_open()
+            if self._db.in_transaction:
+                raise RuntimeError("federation_submission_inside_caller_transaction")
         # Verify caller-supplied signatures before acquiring the journal lock.
         quorum.evaluate(incoming_votes, proposal_digest=proposal_digest, epoch=epoch)
 
