@@ -8,6 +8,7 @@ from .skill_qualification import SkillQualificationRegistry
 from .secure_memory import EncryptedMemoryStore
 from .verifier_attestation import VerifierTrustStore
 from .provider_operation_ledger import ProviderOperationLedger
+from .worker_execution import CanonicalWorkerAdapter
 
 
 class OperationalNORYXRuntime(NORYXRuntime):
@@ -125,6 +126,19 @@ class OperationalNORYXRuntime(NORYXRuntime):
             and ledger.requires_independent_verifier_attestations is True
         )
         independent_verifier = self.hypersynth.kernel.universal_intelligence.independent_verifier
+        worker_adapter = self.hypersynth.kernel.worker_adapter
+        canonical_worker_dispatch = (
+            type(worker_adapter) is CanonicalWorkerAdapter
+            and worker_adapter.action_gate is self.hypersynth.action_gate
+            and worker_adapter.tool_executor is self.hypersynth.tool_executor
+            and worker_adapter.recovery is self.recovery
+            and worker_adapter.identity_registry is self.identity_registry
+        )
+        canonical_fabric_dispatch = (
+            self.hypersynth.operational_fabric is self.agent_fabric
+            and self.hypersynth.kernel.operational_fabric is self.agent_fabric
+            and self.hypersynth.kernel.supervisor is self.agent_fabric
+        )
         return {
             "worker_envelope_required": self.hypersynth.require_worker_envelope is True,
             "authorization_authority_configured": self.authorization_authority is not None,
@@ -136,7 +150,8 @@ class OperationalNORYXRuntime(NORYXRuntime):
                 ) is True
             ),
             "agent_dispatch_protected": self.agent_fabric.protected_dispatch is True,
-            "agent_canonical_worker_dispatch_configured": self.agent_fabric.worker_dispatch is not None,
+            "agent_canonical_worker_dispatch_configured": canonical_worker_dispatch,
+            "agent_fabric_single_instance_bound": canonical_fabric_dispatch,
             "skill_qualification_configured": self.qualification_registry is not None,
             "state_journal_persistent": journal is not None,
             "state_journal_encrypted": journal is not None and journal.encrypted is True,
