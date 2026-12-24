@@ -2148,7 +2148,7 @@ The authority still validates the grant signature, exact ActionSpec fingerprint,
 ### W11 — federation verifier callback isolation and snapshot compare-and-commit — 2026-12-23
 - `FederationVoteJournal.submit()` no longer invokes the caller-supplied node-signature verifier while holding the journal lock or a SQLite write transaction.
 - Submission now reads a pinned durable snapshot, releases the lock, verifies the merged vote set, then reacquires a write transaction and compare-checks the membership binding and vote snapshot before inserting. Concurrent changes trigger a bounded retry; conflicting votes from one node remain rejected.
-- `evaluate_persisted()` pins membership and votes in one SQLite snapshot, releases the journal lock and any internally-owned transaction, then invokes signature verification. Caller-owned transactions are preserved.
+- `evaluate_persisted()` pins membership and votes in one SQLite snapshot, releases the journal lock and its transaction, then invokes signature verification. It now rejects calls made while the same connection already has a caller-owned transaction (`federation_evaluation_inside_caller_transaction`) rather than allowing an external verifier to run while that transaction retains SQLite locks.
 - Added tests asserting the verifier callback runs outside the journal lock for both submission and persisted evaluation. Existing snapshot, rollback, conflict, restart and malformed-evidence tests remain in place.
 - This reduces callback-induced lock inversion and transaction-duration risk; it does not provide distributed consensus, cross-region membership agreement, independent verifier deployment or durable network replication.
 
@@ -2168,3 +2168,16 @@ The authority still validates the grant signature, exact ActionSpec fingerprint,
 - Federation submission now freezes the caller's tuple/list before invoking the external signature verifier. A verifier that mutates the original list cannot add unverified votes to the candidate commit.
 - Added regression tests for provider callback lock/transaction isolation, concurrent operation-state mutation during proof verification, and mutable federation input. Existing atomic rollback and quorum tests remain applicable.
 - These changes reduce callback lock inversion and TOCTOU exposure inside the local journals. They do not make runtime-context callbacks a distributed Recovery lease, provide multi-region consensus, or replace externally operated provider/verifier authorities.
+
+
+### W11 — reject external verification inside caller-owned transactions — 2026-12-24
+- `FederationVoteJournal.evaluate_persisted()` now fails closed if its SQLite connection is already inside a caller-owned transaction. This avoids invoking caller-supplied signature verification while an outer transaction may retain locks and cause cross-connection lock inversion.
+- Its internally-owned read transaction still pins membership and votes to one snapshot, commits, releases the journal lock, and only then invokes the signature verifier.
+- Updated tests prove the caller-transaction case is rejected and the persisted-vote verifier observes both an unowned journal lock and no active SQLite transaction.
+- Added a mutation adversarial test: a signature verifier appends a forged vote to the original mutable input list; only the tuple frozen before the callback is persisted.
+- The previous caller-owned-transaction preservation behavior is intentionally removed. Callers must enter federation evaluation at a clean transaction boundary.
+
+### W02 — explicit capability effect classification in the protected profile — 2026-12-24
+- `ToolExecutor`'s protected mode (`require_explicit_effect_class=True`) rejects `unknown` effect classes before invoking the capability handler. A capability must be explicitly classified as `pure`, `idempotent`, or `non_idempotent`.
+- Added conformance tests proving an unclassified handler is not called and an explicitly pure handler remains executable in strict mode.
+- Legacy non-strict mode remains for compatibility and is not a production security profile: an unknown-effect handler can still reach its compatibility path there. The protected HYPERSYNTH profile must enable the strict worker envelope and effect-classification policy; do not describe the legacy mode as protected or production-ready.
