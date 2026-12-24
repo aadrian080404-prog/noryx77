@@ -89,6 +89,9 @@ def test_operational_runtime_can_require_durable_skill_qualification_before_disp
         qualification_registry=qualifications,
     )
     assert runtime.agent_fabric.qualification_registry is qualifications
+    assert runtime.hypersynth.operational_fabric is runtime.agent_fabric
+    assert runtime.hypersynth.kernel.operational_fabric is runtime.agent_fabric
+    assert runtime.hypersynth.kernel.supervisor is runtime.agent_fabric
     assert runtime.agent_fabric.status()["qualification_enforced"] is True
 
     task = TaskSpec(
