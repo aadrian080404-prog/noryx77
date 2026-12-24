@@ -61,6 +61,10 @@ class AuthorizationAuthority:
         """Whether grants are checked against a configured trust-anchor registry."""
         return self._identity_registry is not None
 
+    def is_bound_to_identity_registry(self, registry: IdentityRegistry) -> bool:
+        """Return whether this issuer uses this exact registry as its trust anchor."""
+        return registry is not None and self._identity_registry is registry
+
     @staticmethod
     def _fingerprint(identity: AgentIdentity) -> str:
         if type(identity) is not AgentIdentity or not identity.is_well_formed():
