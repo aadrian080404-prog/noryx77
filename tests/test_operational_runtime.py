@@ -573,7 +573,8 @@ def test_operational_runtime_protects_agent_fabric_from_direct_run_bypass():
         assert runtime.agent_fabric.worker_dispatch is None
         posture = runtime.security_posture()
         assert posture["agent_dispatch_protected"] is True
-        assert posture["agent_canonical_worker_dispatch_configured"] is False
+        assert posture["agent_canonical_worker_dispatch_configured"] is True
+        assert posture["agent_fabric_single_instance_bound"] is True
 
         selected = runtime.router.get("noryx7-llm")
         direct_calls = []
