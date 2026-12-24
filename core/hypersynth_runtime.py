@@ -2,7 +2,7 @@ import hashlib
 import inspect
 import time
 
-from .actions import ActionGate
+from .actions import ActionGate, AuthorizationAuthority
 from .audit import AuditLog
 from .collaboration import AgentCollaboration
 from .contracts import AuthenticatedUserPrincipal, TaskSpec, VerificationResult
@@ -25,7 +25,7 @@ from .verifier_attestation import VerifierTrustStore
 
 class HypersynthRuntime:
     """Fail-closed facade owning HYPERSYNTH safety dependencies and context."""
-    def __init__(self, verifier=None, router=None, planner=None, audit=None, limits=None, memory=None, clock=None, recovery=None, qualification_registry=None, require_worker_envelope=False, principal_registry=None, provider_executor=None, independent_verifier=None, independent_attestation_provider=None, verifier_trust_store=None):
+    def __init__(self, verifier=None, router=None, planner=None, audit=None, limits=None, memory=None, clock=None, recovery=None, qualification_registry=None, require_worker_envelope=False, principal_registry=None, provider_executor=None, independent_verifier=None, independent_attestation_provider=None, verifier_trust_store=None, authorization_authority=None):
         self.audit = audit if audit is not None else AuditLog()
         self.verifier = verifier if verifier is not None else VerificationEngine()
         self.router = router if router is not None else ResourceRouter()
@@ -42,6 +42,14 @@ class HypersynthRuntime:
             raise TypeError("invalid_worker_envelope_policy")
         if principal_registry is not None and type(principal_registry) is not IdentityRegistry:
             raise TypeError("invalid_worker_principal_registry")
+        if authorization_authority is not None:
+            if type(authorization_authority) is not AuthorizationAuthority:
+                raise TypeError("invalid_authorization_authority")
+            if (
+                principal_registry is None
+                or authorization_authority.is_bound_to_identity_registry(principal_registry) is not True
+            ):
+                raise ValueError("authorization_authority_registry_mismatch")
         if require_worker_envelope and (
             principal_registry is None
             or self.identity_registry is None
@@ -52,7 +60,7 @@ class HypersynthRuntime:
         self.require_worker_envelope = require_worker_envelope
         self.principal_registry = principal_registry
         self.security = SecurityBoundary(self.policy, self.verifier, self.recovery)
-        self.action_gate = ActionGate(self.policy, self.security, self.limits)
+        self.action_gate = ActionGate(\n            self.policy, self.security, self.limits, authorization=authorization_authority,\n        )
         self.tool_executor = ToolExecutor(
             self.action_gate, self.verifier,
             provider_executor=provider_executor,
