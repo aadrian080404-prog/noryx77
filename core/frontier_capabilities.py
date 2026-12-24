@@ -74,20 +74,12 @@ class WebResearchCapability:
         parts = urlsplit(url)
         if parts.scheme != "https" or not parts.netloc:
             raise ValueError("web_research_https_url_required")
-        req = Request(url, headers={"User-Agent": "NORYX7/1.0 frontier-research"})
-        context = ssl.create_default_context()
-        with urlopen(req, timeout=self.timeout, context=context) as response:
-            data = response.read(self.max_bytes + 1)
-            if len(data) > self.max_bytes:
-                raise ValueError("web_response_limit_exceeded")
-            content_type = response.headers.get("Content-Type", "")
-            return {
-                "status": "completed",
-                "url": response.geturl(),
-                "status_code": getattr(response, "status", 200),
-                "content_type": content_type,
-                "body": data.decode("utf-8", "replace"),
-            }
+        # urllib performs its own DNS resolution and redirect handling. That
+        # bypasses the socket-peer admission callback used by the NORYX7 egress
+        # boundary, so this capability must not open network connections itself.
+        # A future composition may inject an egress-controlled transport; until
+        # then, network research is unavailable rather than silently bypassing W08.
+        raise CapabilityUnavailable("egress_controlled_research_transport_required")
 
 
 class ChessCapability:
