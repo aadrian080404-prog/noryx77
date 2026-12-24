@@ -5,7 +5,7 @@ import time
 from uuid import uuid4
 from math import isfinite
 
-from .actions import ActionGate
+from .actions import ActionGate, AuthorizationAuthority
 from .agents import DeterministicAgent
 from .llm.agent import LLMBackedAgent
 from .llm.self_knowledge import SelfKnowledgeProvider
@@ -56,6 +56,7 @@ class NORYXRuntime:
         user_understanding: UserUnderstandingEngine | None = None,
         qualification_registry: SkillQualificationRegistry | None = None,
         provider_executor=None,
+        authorization_secret: bytes | None = None,
         independent_verifier=None,
         independent_attestation_provider=None,
         verifier_trust_store: VerifierTrustStore | None = None,
@@ -65,6 +66,11 @@ class NORYXRuntime:
         self.limits = limits if limits is not None else RuntimeLimits()
         if type(require_worker_envelope) is not bool:
             raise ValueError("invalid_worker_envelope_policy")
+        if authorization_secret is not None:
+            if type(authorization_secret) is not bytes or len(authorization_secret) < 32:
+                raise ValueError("authorization_secret_must_be_at_least_32_bytes")
+            if require_worker_envelope is not True:
+                raise ValueError("authorization_authority_requires_protected_worker_profile")
         self.require_worker_envelope = require_worker_envelope
         if type(require_persistent_memory) is not bool:
             raise ValueError("invalid_persistent_memory_policy")
@@ -186,6 +192,17 @@ class NORYXRuntime:
                 "noryx7-runtime-principal",
             )
             self.runtime_principal_registry.register(self.runtime_principal_identity)
+        authorization_registry = (
+            self.runtime_principal_registry
+            if require_worker_envelope else self.identity_registry
+        )
+        self.authorization_authority = (
+            AuthorizationAuthority(
+                authorization_secret,
+                identity_registry=authorization_registry,
+            )
+            if authorization_secret is not None else None
+        )
         self.hypersynth = HypersynthRuntime(
             verifier=self.verifier,
             router=self.router,
@@ -199,10 +216,8 @@ class NORYXRuntime:
             independent_attestation_provider=independent_attestation_provider,
             verifier_trust_store=verifier_trust_store,
             require_worker_envelope=require_worker_envelope,
-            principal_registry=(
-                self.runtime_principal_registry
-                if require_worker_envelope else self.identity_registry
-            ),
+            principal_registry=authorization_registry,
+            authorization_authority=self.authorization_authority,
         )
         self.capability_registry = self.hypersynth.tool_executor.capabilities
         self.tool_executor = self.hypersynth.tool_executor
