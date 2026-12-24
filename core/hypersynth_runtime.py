@@ -60,7 +60,9 @@ class HypersynthRuntime:
         self.require_worker_envelope = require_worker_envelope
         self.principal_registry = principal_registry
         self.security = SecurityBoundary(self.policy, self.verifier, self.recovery)
-        self.action_gate = ActionGate(\n            self.policy, self.security, self.limits, authorization=authorization_authority,\n        )
+        self.action_gate = ActionGate(
+            self.policy, self.security, self.limits, authorization=authorization_authority,
+        )
         self.tool_executor = ToolExecutor(
             self.action_gate, self.verifier,
             provider_executor=provider_executor,
