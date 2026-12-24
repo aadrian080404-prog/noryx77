@@ -2331,3 +2331,34 @@ The code-level spine has advanced materially: the latest exact HEAD passes all s
 - W10/W11: qualification and vote journals are durable in selected SQLite configurations, but external reviewer attestation, distributed consensus, membership reconfiguration and replicated state are not proven.
 - Code commits: `6048e2a9057d41ce7e28f641e4bff554d757cdfe` and `4bd3acd4160b744bd4bac4af963252b4c6e05ed7`. Exact-HEAD CI is required; the earlier six-workflow success does not transfer to these changes.
 - PR #213 remains draft and unmerged. `main` and `architecture-freeze-2026-09-06` remain untouched.
+
+
+### Exact-head CI refresh and concurrent W01–W12 audit — 2026-12-25
+
+- PR #213 exact HEAD: `2a1aecbf7ca2f75b5dd63e05386b126057dfce82`; base: `7d900bc75843ea968aa5886d251dbfac83a5d93c`.
+- All six workflows associated with this exact HEAD completed with conclusion **success**:
+  - NORYX7 Tests: **1,898 passed, 37 subtests passed**.
+  - NORYX7 Core Verification: success.
+  - NORYX7 Foundation Verification: success, including Python compilation, complete pytest suite and NORYX Browser verification.
+  - JARVIS Polyglot Verification: success.
+  - Source Secrecy: success.
+  - Runner Smoke: success.
+- Foundation Verification run `51686233300` was re-polled and its job list confirms every step completed successfully. The earlier pending observation is superseded for this exact HEAD.
+- PR #213 remains open, draft and unmerged. Comparison against `main`: 1,740 commits ahead, 0 behind. The frozen branch remains at `0eb4994d951327625e1fe0590f44b54d90f7dd22`; no write was made to either protected ref.
+
+#### Cross-workstream source findings
+
+- **W01/W02/W05 — authorization:** the latest kernel now refuses to call the grant resolver without a well-formed runtime `AgentIdentity`, an `AuthenticatedUserPrincipal`, and a session client ID. The generated `ActionSpec` is marked authorization-required for declared idempotent/non-idempotent capabilities; `ToolExecutor` independently requires a trusted principal, an authority bound to a trusted identity registry, a one-shot grant and a provider operation ledger. The remaining gap is material: `authorization_grant_resolver` is still an injected callable, not a typed, cryptographically verified user-approval proof. The code comment states the required contract, but the kernel does not itself verify an action-bound consent object. A verified login/session is not consent.
+- **W03/W09 — state, memory and keys:** encrypted file-backed storage and commit/recovery hooks exist, but key custody remains external. Cross-store atomicity, production KMS/HSM, rotation, revocation distribution, recovery and backup-restore qualification remain open.
+- **W04 — agents and recovery:** qualification is checked at selection/result admission and the operational fabric is shared by the protected composition. The convenience dispatch path intentionally rejects protected dispatch without the canonical worker adapter. Sequential HYPERSYNTH execution and the absence of distributed leases/scheduling remain explicit limits.
+- **W05/W12 — external effects and finance:** the provider ledger persists effect states and fences indeterminate outcomes. In strict receipt mode, the generic caller-supplied-digest reconciliation method deliberately refuses to resolve an operation; a provider-specific proof-backed reconciliation ceremony and external settlement/finality are still required.
+- **W06/W07 — verification and calibration:** verifier attestations bind verdicts to task/assessment/execution evidence, but signatures establish issuer and binding, not semantic truth. Independent verifier operation, governance and trusted holdout datasets remain separate acceptance gates.
+- **W08 — egress:** application-level allow-list/lease and connected-peer controls are present. They do not establish OS-level firewalling, authenticated DNS, universal redirect validation, control of arbitrary process sockets or physical radio enforcement.
+- **W10/W11 — qualification and federation:** qualification and vote evidence can be persisted in SQLite configurations, but signed external reviewer governance, distributed consensus, membership reconfiguration and replicated payload/state are not established.
+
+#### Next implementation gate — shared proof chain
+
+1. Introduce a typed, signed user-approval statement bound to the canonical digest of the exact generated `ActionSpec`, execution ID, authenticated user principal/key version, runtime principal/key fingerprint, expiry and unique approval nonce. Verify it against a separately provisioned user-key trust authority; consume the nonce durably before issuing the existing one-shot `AuthorizationGrant`. No default resolver, inferred consent or automatic approval is permitted.
+2. Carry the approval evidence digest through the immutable worker envelope and audit record, then prove that the same ActionGate/ToolExecutor/provider-ledger instances consume the grant before any provider callback. Add replay, changed-action, changed-principal, expired-key, revocation, restart and concurrent-consumption tests.
+3. In the same integration wave, retain the W03/W09 commit-before-memory invariant, W04 recovery fencing, W05/W12 indeterminate-effect fencing, W06 independent-verifier binding, W08 pre-byte egress admission, and W10/W11 authority-epoch binding. Any concurrency change must preserve these checks at dispatch and result admission.
+4. Re-run all six workflows on the resulting exact HEAD. This section records evidence and source findings; it does not mark W01–W12 production-complete.
