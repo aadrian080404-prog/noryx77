@@ -2172,6 +2172,7 @@ The authority still validates the grant signature, exact ActionSpec fingerprint,
 
 ### W11 — reject external verification inside caller-owned transactions — 2026-12-24
 - `FederationVoteJournal.evaluate_persisted()` now fails closed if its SQLite connection is already inside a caller-owned transaction. This avoids invoking caller-supplied signature verification while an outer transaction may retain locks and cause cross-connection lock inversion.
+- `FederationVoteJournal.submit()` applies the same boundary before its first signature-verifier callback; a caller-owned transaction is rejected before any external verifier code runs (`federation_submission_inside_caller_transaction`).
 - Its internally-owned read transaction still pins membership and votes to one snapshot, commits, releases the journal lock, and only then invokes the signature verifier.
 - Updated tests prove the caller-transaction case is rejected and the persisted-vote verifier observes both an unowned journal lock and no active SQLite transaction.
 - Added a mutation adversarial test: a signature verifier appends a forged vote to the original mutable input list; only the tuple frozen before the callback is persisted.
