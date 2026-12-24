@@ -382,12 +382,18 @@ class Hypersynth:
                     authorization_grant_resolver is None
                     or type(authenticated_principal) is not AgentIdentity
                     or not authenticated_principal.is_well_formed()
+                    or authenticated_user_principal is None
+                    or session_client_id is None
                 ):
                     return self._reject(
                         "authorization", routed_task,
                         VerificationResult(False, "authorization", "explicit_provider_approval_required"),
                         results=tuple(results),
                     )
+                # A verified user session is a necessary identity context, not
+                # proof of consent for this action. The injected resolver must
+                # independently validate approval bound to this exact ActionSpec,
+                # execution and runtime principal before issuing the one-shot grant.
                 try:
                     authorization_grant = authorization_grant_resolver(
                         action, authenticated_principal,
