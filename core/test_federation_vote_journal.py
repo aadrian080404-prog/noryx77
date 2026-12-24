@@ -423,3 +423,33 @@ def test_signature_verifier_cannot_mutate_the_vote_list_that_will_be_committed(t
     )] == ["node-a"]
     assert len(supplied) == 2
     journal.close()
+
+
+def test_submit_freezes_mutable_vote_list_before_external_signature_verifier(tmp_path):
+    journal = FederationVoteJournal(str(tmp_path / "mutable-vote-input.sqlite"))
+    supplied = []
+    injected = False
+
+    def verify(vote):
+        nonlocal injected
+        if not injected:
+            injected = True
+            supplied.append(make_vote("node-b"))
+        return vote.signature == b"valid"
+
+    quorum = FederationQuorum(
+        ("node-a", "node-b", "node-c"), epoch=12,
+        verify_signature=verify,
+    )
+    supplied.append(NodeVote(
+        "node-a", 12, DIGEST, True, b"valid", quorum.membership_digest,
+    ))
+
+    journal.submit(
+        quorum, supplied, proposal_digest=DIGEST, epoch=12,
+    )
+
+    persisted = journal.votes(epoch=12, proposal_digest=DIGEST)
+    assert tuple(vote.node_id for vote in persisted) == ("node-a",)
+    assert {vote.node_id for vote in supplied} == {"node-a", "node-b"}
+    journal.close()
