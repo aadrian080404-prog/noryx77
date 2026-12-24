@@ -214,6 +214,7 @@ def test_operational_runtime_exposes_explicit_protected_worker_profile(tmp_path)
         require_persistent_memory=True,
         independent_verifier=verifier,
         require_worker_envelope=True,
+        authorization_secret=b"a" * 32,
     )
     posture = runtime.security_posture()
     assert runtime.hypersynth.require_worker_envelope is True
@@ -221,6 +222,13 @@ def test_operational_runtime_exposes_explicit_protected_worker_profile(tmp_path)
     assert runtime.runtime_principal_registry is not runtime.identity_registry
     assert runtime.hypersynth.principal_registry is runtime.runtime_principal_registry
     assert runtime.runtime_principal_registry.is_trusted(runtime.runtime_principal_identity)
+    assert runtime.authorization_authority is not None
+    assert runtime.authorization_authority.is_bound_to_identity_registry(
+        runtime.runtime_principal_registry
+    ) is True
+    assert runtime.hypersynth.action_gate.authorization is runtime.authorization_authority
+    assert posture["authorization_authority_configured"] is True
+    assert posture["authorization_authority_registry_bound"] is True
     assert posture["memory_persistence_required"] is True
     assert posture["memory_persistent"] is True
     assert posture["state_journal_persistent"] is True
