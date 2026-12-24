@@ -2316,3 +2316,18 @@ The code-level spine has advanced materially: the latest exact HEAD passes all s
 - W08: continue from adapter-level egress to a controlled transport boundary that validates DNS answers, redirects and the actual connected peer before application bytes; OS firewall/radio enforcement remains a separate platform gate.
 - W10/W11: bind qualification approvals to durable signed reviewer evidence; distinguish the current fixed-epoch vote journal from distributed consensus, membership reconfiguration and replicated state.
 - Acceptance rule: every code change must add a focused regression test, preserve the fail-closed behavior, and be verified on its exact new HEAD. A passing prior HEAD is not evidence for a later code commit.
+
+### Cross-workstream continuation — authenticated provider admission (2026-12-25)
+
+- Baseline verification was refreshed on exact code HEAD `3f819792ff1a5a35cc9e4fab2df8807b5b2e8727`: all six workflow runs, including Foundation compile/tests/NORYX Browser verification, completed successfully. The NORYX7 test workflow reported 1,897 passed and 37 subtests passed.
+- W01/W02/W05: closed a missing prerequisite in the canonical HYPERSYNTH provider-approval boundary. Before invoking the injected grant resolver for an effectful capability, the kernel now requires both the trusted runtime `AgentIdentity` and a validated `AuthenticatedUserPrincipal` bound to the same non-empty session client ID. A resolver cannot be called on behalf of an agent-only execution with no authenticated user context.
+- Added a regression test that supplies a valid runtime identity and a resolver but no authenticated user context; the kernel must reject before invoking the resolver.
+- Important scope: a verified user session establishes identity, **not consent**. The resolver remains responsible for validating a separate, explicit approval bound to the exact generated ActionSpec digest, execution ID, runtime principal/key, expiry and one-shot grant. No automatic grant issuance or approval bypass was added.
+- W03/W09: persistent encrypted state and memory wiring remain optional/configuration-gated; stable external key custody, rotation, revocation and recovery are still required.
+- W04: runtime, kernel and supervisor share the exact OperationalAgentFabric instance; RecoveryController has bounded concurrent admission primitives, but the canonical HYPERSYNTH plan loop remains sequential.
+- W05/W12: effectful capabilities require trusted identity-bound grants and the provider ledger; strict provider receipt and independent-verifier paths still need provider-specific reconciliation and external finality.
+- W06/W07: structural verification is not independent semantic proof; FINCH calibration still needs trusted, independent holdout evidence.
+- W08: adapter-level egress and connected-peer checks do not replace OS firewall, DNS/redirect validation and platform radio enforcement.
+- W10/W11: qualification and vote journals are durable in selected SQLite configurations, but external reviewer attestation, distributed consensus, membership reconfiguration and replicated state are not proven.
+- Code commits: `6048e2a9057d41ce7e28f641e4bff554d757cdfe` and `4bd3acd4160b744bd4bac4af963252b4c6e05ed7`. Exact-HEAD CI is required; the earlier six-workflow success does not transfer to these changes.
+- PR #213 remains draft and unmerged. `main` and `architecture-freeze-2026-09-06` remain untouched.
