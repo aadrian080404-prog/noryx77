@@ -109,11 +109,11 @@ class ToolExecutorGateTests(unittest.TestCase):
             self.gate, self.verifier, require_explicit_effect_class=True,
         )
         strict.capabilities.register(
-            "pure_lookup", lambda target, params: target,
+            "search", lambda target, params: target,
             effect_class="pure",
         )
         output, check = strict.execute(
-            ActionSpec("pure-effect", "pure_lookup", target="safe"),
+            ActionSpec("pure-effect", "search", target="safe"),
         )
         self.assertEqual(output, "safe")
         self.assertTrue(check.valid)
