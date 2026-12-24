@@ -2181,3 +2181,10 @@ The authority still validates the grant signature, exact ActionSpec fingerprint,
 - `ToolExecutor`'s protected mode (`require_explicit_effect_class=True`) rejects `unknown` effect classes before invoking the capability handler. A capability must be explicitly classified as `pure`, `idempotent`, or `non_idempotent`.
 - Added conformance tests proving an unclassified handler is not called and an explicitly pure handler remains executable in strict mode.
 - Legacy non-strict mode remains for compatibility and is not a production security profile: an unknown-effect handler can still reach its compatibility path there. The protected HYPERSYNTH profile must enable the strict worker envelope and effect-classification policy; do not describe the legacy mode as protected or production-ready.
+
+
+### W08 — web research cannot bypass the egress admission boundary — 2026-12-24
+- `WebResearchCapability` previously used `urllib.request.urlopen()` directly. That path performed its own DNS resolution and redirect handling without invoking the NORYX7 socket-peer admission callback, so it could bypass the application egress boundary.
+- Direct network access was removed from this capability. Until an egress-controlled transport is injected by the trusted composition root, HTTPS research now fails closed with `egress_controlled_research_transport_required`.
+- Added a regression test proving HTTPS research cannot open a direct connection when the controlled transport is absent. Cleartext URLs remain rejected.
+- This deliberately makes the default web-research capability unavailable; it does not claim that all process sockets are blocked. A future transport must pin/validate resolved peers, validate every redirect hop, and invoke the egress check before sending application bytes. OS-level enforcement remains a separate W08 deployment gate.
