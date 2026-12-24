@@ -142,3 +142,35 @@ def test_hypersynth_runtime_preserves_empty_memory_store_instance():
     runtime = HypersynthRuntime(memory=memory)
     assert runtime.memory is memory
     assert runtime.kernel.memory is memory
+
+
+def test_hypersynth_runtime_accepts_only_authority_bound_to_exact_principal_registry():
+    from .actions import AuthorizationAuthority
+    from .identity import IdentityRegistry
+
+    registry = IdentityRegistry()
+    authority = AuthorizationAuthority(b"a" * 32, identity_registry=registry)
+    runtime = HypersynthRuntime(
+        principal_registry=registry,
+        authorization_authority=authority,
+    )
+    assert runtime.action_gate.authorization is authority
+
+    other_registry = IdentityRegistry()
+    mismatched_authority = AuthorizationAuthority(
+        b"b" * 32,
+        identity_registry=other_registry,
+    )
+    with pytest.raises(ValueError, match="authorization_authority_registry_mismatch"):
+        HypersynthRuntime(
+            principal_registry=registry,
+            authorization_authority=mismatched_authority,
+        )
+
+
+def test_hypersynth_runtime_rejects_authority_without_principal_registry():
+    from .actions import AuthorizationAuthority
+
+    authority = AuthorizationAuthority(b"c" * 32)
+    with pytest.raises(ValueError, match="authorization_authority_registry_mismatch"):
+        HypersynthRuntime(authorization_authority=authority)
