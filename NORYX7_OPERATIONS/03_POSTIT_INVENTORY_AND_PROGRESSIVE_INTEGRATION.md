@@ -2220,3 +2220,12 @@ The authority still validates the grant signature, exact ActionSpec fingerprint,
 - W11's 2026-12-24 caller-owned-transaction guards and frozen-vote-input tests, W02's strict effect-class tests, and W08's fail-closed web-research transport are included in the tested head.
 - Branch integrity check: `main` remains `7d900bc75843ea968aa5886d251dbfac83a5d93c`; `architecture-freeze-2026-09-06` remains `0eb4994d951327625e1fe0590f44b54d90f7dd22`. Neither branch was modified.
 - This checkpoint records evidence and implementation gates; it does not claim production readiness, hardware-backed attestation, universal OS-level network isolation, distributed consensus, independent semantic verification, or complete external key lifecycle.
+
+
+### W08 — close direct external-provider socket bypass — 2026-12-24
+- `ExternalProviderCapability` previously used `urllib.request.urlopen()` directly after endpoint/token validation. This was a distinct outbound socket path from `WebResearchCapability` and did not invoke the connected-peer egress admission callback.
+- Removed the direct request construction and `urlopen()` call. Configured HTTPS provider capabilities now fail closed with `{provider}_egress_controlled_transport_required` until the trusted composition root supplies a peer-pinned transport.
+- Added a regression test for each configured provider class (payments, flights and insurance). The test injects HTTPS endpoint/token configuration and proves the capability refuses dispatch without making a network request.
+- Unconfigured providers continue to report the configuration-required error; invalid/non-HTTPS endpoints remain rejected. The capability metadata remains available for discovery, but network execution is deliberately unavailable.
+- This closes the repository-level direct-`urlopen()` bypass in this capability. It does not install an OS firewall, constrain unrelated process sockets, implement DNS pinning/redirect validation, or make external provider networking operational. A future injected transport must check the actual connected peer before sending application bytes and preserve typed effect outcomes for the provider ledger.
+- Code commits: `f16faf2ff73556d702734c2c1aaaa4e47e459aa5` (runtime fail-closed change), `d747e3a69bea121e81e12adbe92b24c845f1095f` (configured-provider regression test). Exact-head CI is required; no test result is claimed for these commits until the new HEAD workflows complete.
