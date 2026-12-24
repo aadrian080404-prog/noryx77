@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 from core.contracts import TaskSpec
 from core.hypersynth_runtime import HypersynthRuntime
@@ -47,6 +48,28 @@ class FrontierIntegrationWaveTests(unittest.TestCase):
             handler = runtime.tool_executor.capabilities._handler_for_dispatch(name)
             with self.assertRaises(RuntimeError):
                 handler("operation", {})
+
+    def test_configured_external_providers_fail_closed_without_controlled_transport(self):
+        from core.frontier_capabilities import CapabilityUnavailable
+
+        runtime = HypersynthRuntime()
+        configurations = {
+            "payments": ("NORYX7_PAYMENTS_ENDPOINT", "NORYX7_PAYMENTS_TOKEN"),
+            "flights": ("NORYX7_FLIGHTS_ENDPOINT", "NORYX7_FLIGHTS_TOKEN"),
+            "insurance": ("NORYX7_INSURANCE_ENDPOINT", "NORYX7_INSURANCE_TOKEN"),
+        }
+        for name, (endpoint_key, token_key) in configurations.items():
+            handler = runtime.tool_executor.capabilities._handler_for_dispatch(name)
+            with patch.dict(
+                "os.environ",
+                {endpoint_key: "https://provider.example/api", token_key: "test-token"},
+            ):
+                with self.subTest(provider=name):
+                    with self.assertRaisesRegex(
+                        CapabilityUnavailable,
+                        f"{name}_egress_controlled_transport_required",
+                    ):
+                        handler("operation", {"execution_id": "exec-controlled-egress"})
 
     def test_primary_identity_metadata(self):
         from core.identity import AgentIdentityAuthority
