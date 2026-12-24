@@ -43,6 +43,49 @@ class HypersynthTests(unittest.TestCase):
         self.assertEqual(result["commit_status"], "blocked")
         self.assertFalse(result["commit_eligible"])
 
+    def test_effectful_provider_approval_requires_authenticated_user_context(self):
+        from types import SimpleNamespace
+        from .identity import AgentIdentityAuthority
+
+        metadata = SimpleNamespace(
+            name="payments", version="1", effect_class="idempotent",
+            risk_class="normal",
+        )
+
+        class Capabilities:
+            def metadata(self, name):
+                return metadata if name == "payments" else None
+
+        tool_executor = SimpleNamespace(
+            action_gate=self.kernel.action_gate,
+            capabilities=Capabilities(),
+        )
+        kernel = Hypersynth(
+            self.verifier, self.router,
+            action_gate=self.kernel.action_gate,
+            tool_executor=tool_executor,
+        )
+        runtime_principal, _ = AgentIdentityAuthority.generate("approval-runtime")
+        resolver_calls = []
+        task = self.task(
+            task_type="payments",
+            execution_id="approval-without-user",
+        )
+
+        result = kernel.run(
+            task,
+            authenticated_principal=runtime_principal,
+            authorization_grant_resolver=lambda *args: resolver_calls.append(args),
+        )
+
+        self.assertEqual(result["status"], "rejected")
+        self.assertEqual(result["phase"], "authorization")
+        self.assertEqual(
+            result["verification"].reason,
+            "explicit_provider_approval_required",
+        )
+        self.assertEqual(resolver_calls, [])
+
     def test_browser_origin_requires_matching_authenticated_principal(self):
         browser_task = self.task(
             task_id="browser:exec-browser",
