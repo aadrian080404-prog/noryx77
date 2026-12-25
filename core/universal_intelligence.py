@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Any, Mapping
+from types import MappingProxyType
 
 
 def _unit_interval(value: object) -> bool:
@@ -171,7 +172,7 @@ def independent_verification_binding(task: TaskSpec, assessments: tuple[DomainAs
 class UniversalIntelligenceFabric:
     """Coordinate bounded domain assessment and deterministic specialist routing."""
 
-    RISK_RANK = {"normal": 0, "sensitive": 1, "high": 2}
+    RISK_RANK = MappingProxyType({"normal": 0, "sensitive": 1, "high": 2})
 
     STRATEGIES = ("pythagorean", "apollonian", "eurelian")
     BUDGETS = ("reflex", "standard", "deep", "specialist", "multi_agent", "simulation", "independent_verification")
