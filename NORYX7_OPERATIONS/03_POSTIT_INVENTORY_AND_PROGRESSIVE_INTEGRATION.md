@@ -2587,3 +2587,55 @@ This establishes the repository's configured CI gate on this exact commit. It do
 5. Re-run all six workflows on the exact code HEAD after any implementation change; keep `main` and `architecture-freeze-2026-09-06` unchanged.
 
 No runtime source or test source was modified in this source-review pass. This entry records verified wiring, residual concurrency boundaries and the next implementation gates; it does not mark W01–W12 complete.
+
+
+### Fourth concurrent implementation pass — W01/W02/W03/W05/W08/W09/W10/W11/W12 (2026-12-25)
+
+#### W03 — close the StateStore/offline-outbox reconciliation race
+
+Source review found that the final StateStore.version comparison and the queue's SQLite reconciliation transaction were individually protected but not mutually exclusive. A new StateStore commit could land after the last version read and before the queue promoted/discarded the prepared rows, leaving the decision based on a stale commit snapshot.
+
+The integration branch now adds:
+- StateStore._run_if_version(expected_version, operation), a private bounded guard that holds the StateStore lock across the final version comparison and the supplied internal reconciliation operation.
+- OfflineRuntime.reconcile_with_state() now performs the final prepared-queue snapshot check under its lifecycle fence, then invokes queue reconciliation through that StateStore version guard. A stale version is mapped to OfflineConflictError and fails closed.
+- The lock order for this path is StateStore → queue. The callback is restricted to the internal bounded queue reconciliation; it must not re-enter StateStore or perform provider/network I/O.
+- Two regression tests prove that a concurrent commit cannot pass the version guard while reconciliation is active, and that stale snapshots are rejected without invoking the operation.
+
+Code commits:
+- 99d79318397d15666516a145063f9c78a335ec1d — StateStore version guard.
+- 0147ba2c0edd0dee577d325a52cbf3b82896da13 — offline reconciliation uses the guard.
+- 76f3308b39dbce9c06f372bbc88a9473568e339c — concurrency and stale-version tests.
+
+This narrows the concurrent StateStore-commit window. It does not create one distributed transaction spanning StateStore and the outbox, nor does it remove crash-recovery/idempotence requirements across the two SQLite stores.
+
+#### W01/W02 — distinguish identity-bound grant admission from human approval evidence
+
+- AuthorizationAuthority signs grants bound to the exact canonical ActionSpec fingerprint, execution ID, runtime principal ID/key fingerprint, nonce and expiry.
+- When backed by SQLite IdentityRegistry, grant nonce consumption is persisted in the same BEGIN IMMEDIATE transaction as trusted-identity admission. A second registry instance/process cannot reuse a consumed nonce; in-memory registry mode remains process-local.
+- Hypersynth.run() does not equate an authenticated user session with consent. It requires a separately injected authorization_grant_resolver for effectful provider capabilities and passes the exact generated ActionSpec, authenticated runtime principal and authenticated user principal to that resolver.
+- The unresolved authority boundary is the resolver itself: runtime does not validate a first-class user-signed approval artifact with action digest, execution/audience, principal/key version, challenge/nonce, expiry and revocation semantics. Keep the resolver fail-closed; do not infer consent from session authentication or automatically issue grants.
+
+#### W02/W05/W12 — Recovery transaction and provider receipt ordering
+
+- Durable RecoveryController.run_if_normal() still holds SQLite BEGIN IMMEDIATE across the guarded operation. The canonical worker can invoke provider I/O inside this callback. This preserves serialization against Recovery transitions but can hold the durable write lock across a slow provider call; it does not make the remote side effect atomic with local SQLite.
+- Strict provider receipt verification re-reads Recovery execution context before the ledger transaction and compare-checks the exact operation snapshot under the ledger write lock. Recovery and provider ledger are separate stores, so the final context check is not transactionally atomic with the ledger commit. Do not claim that epoch advancement and receipt commit are globally linearized.
+- Durable bounded operation leases and fencing remain the correct replacement: short admission transaction, execution/action/provider-operation binding, epoch fencing, transition drain/expiry, and no replay of indeterminate effects without authoritative reconciliation.
+
+#### W08/W09/W10/W11 — platform and federation boundaries retained
+
+- Application egress policy is not a universal OS socket/firewall/radio boundary.
+- Encrypted SQLite storage is only as recoverable as the externally supplied key authority; local storage does not create KMS/HSM custody.
+- Qualification and identity registries are local/durable where configured, but federated authority and signed lifecycle publication remain separate requirements.
+- Fixed-epoch signed vote journaling is not membership-reconfigurable distributed consensus or replicated state.
+
+#### Exact code-head verification — 76f3308b39dbce9c06f372bbc88a9473568e339c
+
+Observed on this exact code HEAD:
+- NORYX7 Tests: 1,900 passed, 37 subtests passed.
+- Core Verification: 1,900 passed, 37 subtests passed.
+- JARVIS Polyglot: Python, Rust and Go jobs passed.
+- Source Secrecy: passed.
+- Runner Smoke: passed.
+- Foundation Verification: Python compile and complete pytest steps passed; NORYX Browser verification was still running at the latest observation. No Foundation overall pass is claimed here.
+
+The six-workflow gate must be checked again on the final PR HEAD after this inventory update. No production-readiness or cross-store atomicity claim is made.
