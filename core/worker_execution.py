@@ -390,19 +390,28 @@ class CanonicalWorkerAdapter:
         self.recovery = recovery
         self.identity_registry = identity_registry
 
-    def _run_recovery_guarded(self, operation, *, expected_epoch=None):
-        """Use bounded concurrent admission only when its fence is process-local.
+    def _run_recovery_guarded(
+        self, operation, *, expected_epoch=None, require_serialized=False,
+    ):
+        """Select only a recovery fence the supplied authority actually supports.
 
-        Durable SQLite recovery keeps the existing serialized transaction fence;
-        its cross-process concurrent lease protocol is deliberately not inferred.
+        Strict envelope execution and durable recovery retain run_if_normal.
+        Bounded in-process admission is used only for the concrete in-memory
+        RecoveryController; test doubles and foreign adapters keep their
+        established serialized contract.
         """
         if self.recovery is None:
             return operation()
-        if self.recovery.durable:
-            return self.recovery.run_if_normal(
+        from .recovery import RecoveryController
+        if (
+            not require_serialized
+            and type(self.recovery) is RecoveryController
+            and not self.recovery.durable
+        ):
+            return self.recovery.run_concurrent_if_normal(
                 operation, expected_epoch=expected_epoch,
             )
-        return self.recovery.run_concurrent_if_normal(
+        return self.recovery.run_if_normal(
             operation, expected_epoch=expected_epoch,
         )
 
@@ -593,6 +602,7 @@ class CanonicalWorkerAdapter:
                 )
             decision, result = self._run_recovery_guarded(
                 operation, expected_epoch=expected_recovery_epoch,
+                require_serialized=execution_envelope is not None,
             )
             if not getattr(decision, "allowed", False):
                 check = getattr(decision, "verification", None)
