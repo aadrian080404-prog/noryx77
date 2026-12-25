@@ -182,6 +182,54 @@ class RecoveryConfigurationBoundaryTests(unittest.TestCase):
                     RecoveryController(max_concurrent_operations=value)
 
 
+class RecoveryWorkerAdapterAdmissionTests(unittest.TestCase):
+    def test_worker_adapter_uses_bounded_concurrent_admission_for_in_memory_recovery(self):
+        from .worker_execution import CanonicalWorkerAdapter
+
+        recovery = RecoveryController(max_concurrent_operations=2)
+        adapter = CanonicalWorkerAdapter(object(), recovery=recovery)
+        barrier = threading.Barrier(2, timeout=3)
+        results = []
+        errors = []
+
+        def worker(value):
+            self._capture(
+                errors,
+                lambda: results.append(adapter._run_recovery_guarded(
+                    lambda: (barrier.wait(), value)[1], expected_epoch=0,
+                )),
+            )
+
+        threads = [threading.Thread(target=worker, args=(value,)) for value in ("left", "right")]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=4)
+
+        self.assertFalse(any(thread.is_alive() for thread in threads))
+        self.assertEqual(errors, [])
+        self.assertCountEqual(results, ["left", "right"])
+        self.assertEqual(recovery.active_operations, 0)
+
+    def test_worker_adapter_keeps_durable_recovery_on_serialized_fence(self):
+        import tempfile
+        from pathlib import Path
+        from .worker_execution import CanonicalWorkerAdapter
+
+        with tempfile.TemporaryDirectory() as directory:
+            recovery = RecoveryController(
+                sqlite_path=str(Path(directory) / "worker-recovery.sqlite3"),
+            )
+            adapter = CanonicalWorkerAdapter(object(), recovery=recovery)
+            self.assertTrue(recovery.durable)
+            self.assertEqual(
+                adapter._run_recovery_guarded(lambda: "durable", expected_epoch=0),
+                "durable",
+            )
+            self.assertEqual(recovery.snapshot(), (RecoveryState.NORMAL, 0))
+            recovery.close()
+
+
 class RecoveryDurableAdmissionTests(unittest.TestCase):
     def test_sqlite_backed_controller_rejects_process_local_concurrent_admission(self):
         import tempfile
