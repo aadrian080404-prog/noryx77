@@ -20,7 +20,8 @@ class UserActionApprovalTests(unittest.TestCase):
         public = self.private.public_key().public_bytes(
             serialization.Encoding.Raw, serialization.PublicFormat.Raw,
         )
-        self.registry = PrincipalKeyRegistry(sqlite_path=str(root / "keys.sqlite"))
+        self.registry_path = str(root / "keys.sqlite")
+        self.registry = PrincipalKeyRegistry(sqlite_path=self.registry_path)
         self.registry.register(PrincipalKeyRecord(
             "user:alice", "device-key-a", 1, public, "test-authority",
         ))
@@ -121,7 +122,8 @@ class UserActionApprovalTests(unittest.TestCase):
     def test_concurrent_verifier_instances_consume_nonce_at_most_once(self):
         import threading
 
-        second = UserActionApprovalVerifier(self.registry, self.verifier_path, clock=lambda: self.now)
+        second_registry = PrincipalKeyRegistry(sqlite_path=self.registry_path)
+        second = UserActionApprovalVerifier(second_registry, self.verifier_path, clock=lambda: self.now)
         approval = self._approval()
         barrier = threading.Barrier(2)
         results = []
@@ -147,6 +149,7 @@ class UserActionApprovalTests(unittest.TestCase):
         for thread in threads:
             thread.join(timeout=5)
         second.close()
+        second_registry.close()
         self.assertFalse(any(thread.is_alive() for thread in threads))
         self.assertEqual(errors, [])
         self.assertEqual(sorted(results), [False, True])
