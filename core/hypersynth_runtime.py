@@ -156,6 +156,10 @@ class HypersynthRuntime:
             check = VerificationResult(False, "identity", "authenticated_user_principal_invalid")
             self.audit.record("hypersynth_rejected", task_id=task_id, phase="identity", reason=check.reason)
             return {"status": "rejected", "phase": "identity", "verification": check, "audit": self.audit.snapshot()}
+        if authenticated_user_principal is not None and authenticated_user_principal.is_gateway_verified() is not True:
+            check = VerificationResult(False, "identity", "authenticated_user_principal_unverified")
+            self.audit.record("hypersynth_rejected", task_id=task_id, phase="identity", reason=check.reason)
+            return {"status": "rejected", "phase": "identity", "verification": check, "audit": self.audit.snapshot()}
         if authenticated_user_principal is not None:
             now = self.wall_clock()
             if (
