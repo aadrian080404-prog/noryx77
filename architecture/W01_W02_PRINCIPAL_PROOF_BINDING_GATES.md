@@ -152,3 +152,19 @@ CI success is evidence for this exact source revision only; it is not a producti
 - The child task continues to match `step_id`, and the action remains bound to the child task and stable provider operation identity.
 - HYPERSYNTH supplies the parent task from its own routed execution context; the worker adapter fails closed when the binding is absent or mismatched, before invoking the gate or worker.
 - This does not authenticate the gateway caller. The Ed25519 proof-to-session propagation gap remains open, and strict envelope mode remains opt-in until that trust chain is complete.
+
+
+## Current source correction — 2026-12-26
+
+This section supersedes earlier historical checkpoints in this document that described principal proof as not yet connected to gateway session issuance.
+
+- `gateway/server.py` now exposes the proof challenge/session path. The challenge is bound to the gateway audience, POST method, session endpoint, client label and exact request-body digest. `PrincipalProofAuthority` verifies and consumes the Ed25519 challenge once.
+- The protected gateway requires a durable proof authority and a runtime with the strict worker-envelope profile. Legacy untrusted-client sessions are not accepted in that profile.
+- On protected execution, the gateway verifies the signed session, holds the active-principal/revocation lease through runtime dispatch, and derives the user-principal claims from the verified session. The client label remains metadata.
+- A caller-created `AuthenticatedUserPrincipal` dataclass was still a weakness at the in-process runtime boundary: type and field validation alone could not prove that the gateway had created it. The current implementation adds a claim-bound, process-local seal after gateway verification. `RuntimeAdapter`, `HypersynthRuntime`, the HYPERSYNTH kernel and complete worker-envelope admission reject unsealed or claim-modified principal objects before dispatch.
+- The seal also binds the exact claim tuple; copying a verified object and changing its fields does not retain verified status. It is an in-process provenance capability, **not** a cryptographic defense against arbitrary code execution inside the trusted Python process.
+- The user principal remains distinct from worker `AgentIdentity`. Authentication still does not equal action consent: effectful actions require the explicit approval resolver and one-shot authorization grant. A typed, independently verifiable user-signed action-approval authority remains an open gate.
+
+Implementation commits in this batch: `4fdb1d6`, `dddae38`, `8b8cd47`, `c030d18`, `7204834`, `2fc99a5`, `a640cc8`, `7e7e137`, `df5532e`. The branch history contains the complete commit IDs.
+
+Current status: gateway proof/session propagation is integrated under the protected profile and has focused no-dispatch regression coverage. It is not a claim that enrollment governance, external key custody, universal protected-profile deployment, or the signed user-approval authority is complete. Re-run all relevant CI on the exact latest HEAD before accepting the change.
