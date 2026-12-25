@@ -2696,3 +2696,16 @@ Observed on this exact PR HEAD:
 The preceding code HEAD `6e89ca790b85505c71a0659172e85aba36aec71b` also passed NORYX7 Tests and Core Verification with 1,902 passed and 37 subtests; its Foundation workflow was still in progress at the last observation. Results are not transferred between HEADs.
 
 PR #213 remains open, draft and unmerged. `main` and `architecture-freeze-2026-09-06` remain untouched. This entry does not mark W01–W12 complete or claim production readiness.
+
+### Sixth concurrent implementation pass — risk provenance continuity (2026-12-25)
+
+- Cross-workstream audit of W02/W06 found that the canonical HYPERSYNTH → UIF assessment constructor replaced the incoming task risk classification with the literal `normal`.
+- The action security boundary already rejects unsupported/high-risk actions before execution, but the UIF evidence record could still mislabel an allowed `sensitive` task as `normal`. That weakened risk provenance across planning, execution and verification, even though it did not bypass the earlier action gate.
+- Corrected `core/hypersynth.py` so `DomainAssessment.risk_level` receives the exact validated `routed_task.risk_class`.
+- Added an end-to-end regression in `tests/test_hypersynth_universal_intelligence_integration.py`: a sensitive task completes only as uncommitted without signed independent verification, and its UIF assessment retains `sensitive`.
+- Code commit: `721cf0283b473e139d3b0203d2bab79807d89213`.
+- Regression-test commit: `0028aca9a0f8f1a961a3a48bcdb167673f372736`.
+- The preceding exact HEAD `195189ebef6242cfd3272e5ceb6970170af94dc6` passed all six workflows, including Foundation/NORYX Browser. Those results do not cover this new code/test change; fresh CI is required.
+- Scope is intentionally narrow: this preserves risk provenance but does not alter the SecurityBoundary allow-list, make sensitive tasks independently verified, or grant commit eligibility. Signed independent verifier evidence remains mandatory for trusted commit.
+- Remaining concurrent gates are unchanged: durable Recovery concurrency remains serialized until cross-process leases/fencing are safe; user approval remains distinct from authenticated session identity; provider receipt/ledger and StateJournal remain separate stores; offline reconciliation is version-fenced but not a distributed transaction; OS-level egress, external key custody and reconfigurable federation consensus remain unproven.
+
