@@ -2552,3 +2552,38 @@ This is **5 successful workflows plus 1 pending**, not 6/6. A subsequent documen
 7. Federation and key lifecycle must be qualified against independently operated authorities before claims of distributed trust or hardware-backed security.
 
 No runtime source or test source was modified in this pass. The purpose of this append is to make the cross-workstream acceptance conditions source-grounded and prevent local implementation primitives from being mistaken for external trust or deployment guarantees.
+
+
+### Third concurrent source pass — W01/W02/W03/W05/W08/W09/W10/W12 (2026-12-25)
+
+This pass re-opened the live integration-branch source for the approval, worker, Recovery, provider-ledger, offline-reconciliation and memory boundaries. It corrects stale assumptions and separates implemented wiring from the remaining proof obligations.
+
+- **W01/W02 — canonical grant transport is present.** HYPERSYNTH classifies capability metadata with effect class `idempotent` or `non_idempotent` as requiring authorization. Before worker dispatch it requires an approval resolver, a well-formed authenticated agent principal, an authenticated user principal and a session client ID; it passes the exact generated `ActionSpec` and both principal contexts to the resolver and rejects a missing or malformed `AuthorizationGrant`. `CanonicalWorkerAdapter` forwards that grant to `ToolExecutor.execute`; the provider path then uses `ActionGate.authorize_and_execute`. `AuthorizationAuthority.consume_and_execute` persists the grant nonce with trusted-identity admission through the identity registry transaction, then releases the registry/authority locks before invoking provider code. This is real grant transport and one-shot admission, not merely a missing worker parameter.
+- **W01/W02 — typed approval evidence is still absent at the runtime boundary.** The resolver remains a caller-supplied authority. Runtime code does not independently validate a first-class signed approval object binding the exact canonical action digest, execution ID, authenticated user/key version, runtime principal/key fingerprint, audience, expiry, unique nonce and revocation/version context. A session principal is not consent. Keep effectful operations fail-closed when the resolver cannot establish this proof; do not synthesize grants from session authentication.
+- **W02/W05/W12 — Recovery and provider I/O are still coupled.** The canonical worker wraps `ToolExecutor.execute` in `RecoveryController.run_if_normal`. For SQLite-backed Recovery, that method owns a `BEGIN IMMEDIATE` transaction until the guarded callback returns. Because the callback can perform provider I/O, a slow or stalled provider can hold the durable Recovery write lock. This prevents a Recovery transition from interleaving, but does not make the remote effect atomic with SQLite and can delay incident transitions. The safe replacement remains a durable bounded operation-admission lease with execution/action/provider-operation binding, Recovery epoch fencing, transition drain/expiry and no blind replay of indeterminate effects. Do not move provider I/O outside the guard without that protocol.
+- **W05/W12 — strict receipt verification has a compare-and-commit shape.** `finish_with_provider_receipt` reads the operation snapshot, verifies provider and optional independent-verifier envelopes outside the ledger lock, rereads execution/Recovery context, then enters `BEGIN IMMEDIATE` and rejects if the operation snapshot changed before persisting receipt and terminal state. Remaining acceptance work: prove the Recovery context cannot advance between the final context confirmation and ledger commit, or explicitly define the permitted ordering; add cross-process receipt/revocation/epoch race tests. A signed provider assertion still does not establish settlement finality.
+- **W03/W06 — offline reconciliation is now outside the broad runtime lock for state snapshots and queue decryption.** It fences lifecycle changes, reads the canonical StateStore and prepared queue outside the runtime lock, checks StateStore version and queue identity, then reacquires the runtime lock before applying reconciliation. This reduces callback/lock inversion risk. It remains a multi-store protocol: StateStore and queue do not share one atomic transaction. Add adversarial tests for an independently concurrent StateStore commit and queue mutation at the final validation/apply boundary, plus crash/restart idempotence.
+- **W03/W09 — memory ordering remains commit-first.** Runtime commits authoritative state before publishing the memory batch; a memory failure is audited and cannot falsify the state commit. Recovery must rebuild only from committed journal evidence. Persistent encrypted storage remains configuration-dependent, with external key custody/recovery/rotation/revocation still outside the local SQLite guarantee.
+- **W08/W09/W10/W11 — platform trust remains a separate deployment gate.** Connected-peer validation is not universal socket control; key lifecycle interfaces are not an attested KMS/HSM; qualification records are not an external accreditation authority; local quorum/vote journaling is not distributed consensus. These boundaries remain explicit in the security posture and must not be upgraded by naming alone.
+
+#### Exact-head verification — `e0b91ec70f1fb8eaa73aef7593992ad2153fdb84`
+
+The six GitHub Actions workflows associated with this exact PR HEAD completed with conclusion `success`:
+- NORYX7 tests
+- NORYX7 Core Verification
+- NORYX7 Foundation Verification (Python compile, complete pytest step and NORYX Browser verification all succeeded)
+- NORYX7 JARVIS Polyglot Verification (Python, Rust and Go jobs succeeded)
+- NORYX7 Source Secrecy
+- NORYX7 Runner Smoke
+
+This establishes the repository's configured CI gate on this exact commit. It does not establish hardware-backed attestation, external KMS deployment, OS-level egress enforcement, distributed consensus, provider settlement finality or production readiness.
+
+#### Required next acceptance wave
+
+1. Introduce a typed approval-proof contract and durable nonce/revocation admission; bind the proof to the exact generated action and worker envelope, and prove that missing, altered, expired, replayed or revoked approvals produce zero provider calls.
+2. Replace the durable Recovery transaction spanning provider I/O with bounded durable leases and epoch fencing; test crash-after-effect, stale lease holder, recovery transition races and cross-process reclamation.
+3. Add deterministic concurrency/crash tests for offline StateStore/queue reconciliation and state-commit-to-memory publication.
+4. Close the provider receipt final-context/ledger-commit race with a shared transactional fence or a precisely specified safe ordering.
+5. Re-run all six workflows on the exact code HEAD after any implementation change; keep `main` and `architecture-freeze-2026-09-06` unchanged.
+
+No runtime source or test source was modified in this source-review pass. This entry records verified wiring, residual concurrency boundaries and the next implementation gates; it does not mark W01–W12 complete.
