@@ -139,7 +139,9 @@ class AgentResult:
         )
 
 
-_GATEWAY_PRINCIPAL_SEAL = object()
+@dataclass(frozen=True, slots=True)
+class _GatewayPrincipalSeal:
+    claims: tuple[object, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -164,18 +166,34 @@ class AuthenticatedUserPrincipal:
     expires_at: int
     _gateway_seal: object | None = field(default=None, repr=False, compare=False)
 
+    def _claims_tuple(self) -> tuple[object, ...]:
+        return (
+            self.principal_id, self.key_id, self.key_version, self.challenge_id,
+            self.audience, self.session_client_id, self.method, self.target,
+            self.body_sha256, self.issued_at, self.expires_at,
+        )
+
     @classmethod
     def _from_verified_gateway_session(cls, **claims):
-        """Create the in-process capability used only after gateway session verification.
+        """Create a claim-bound in-process capability after gateway verification.
 
-        This marker prevents ordinary caller-constructed claim dataclasses from
-        being mistaken for gateway-authenticated context. It is not a defense
-        against arbitrary code execution inside the trusted Python process.
+        The seal binds the exact immutable claim tuple, so dataclasses.replace()
+        cannot silently turn a verified principal into a different identity.
+        This is not a defense against arbitrary code execution inside the
+        trusted Python process.
         """
-        return cls(**claims, _gateway_seal=_GATEWAY_PRINCIPAL_SEAL)
+        principal = cls(**claims)
+        object.__setattr__(
+            principal, "_gateway_seal", _GatewayPrincipalSeal(principal._claims_tuple()),
+        )
+        return principal
 
     def is_gateway_verified(self) -> bool:
-        return self._gateway_seal is _GATEWAY_PRINCIPAL_SEAL
+        seal = self._gateway_seal
+        return (
+            type(seal) is _GatewayPrincipalSeal
+            and seal.claims == self._claims_tuple()
+        )
 
     def is_well_formed(self) -> bool:
         import re
