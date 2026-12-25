@@ -146,33 +146,41 @@ class UserActionApprovalVerifier:
             or type(key_id) is not str or not key_id.strip()
             or type(key_version) is not int or key_version <= 0
             or type(policy_revision) is not str or not policy_revision.strip()
-            or len(policy_revision.encode("utf-8")) > 256
             or type(recovery_epoch) is not int or recovery_epoch < 0
             or type(approval) is not UserActionApproval
         ):
             return False
         try:
+            if len(policy_revision.encode("utf-8")) > 256:
+                return False
             action_hash = self.action_digest(action)
             now = self._clock()
             if type(now) is not int or now <= 0:
                 return False
             if (
-                approval.principal_id != principal_id
+                type(approval.principal_id) is not str
+                or type(approval.key_id) is not str
+                or type(approval.key_version) is not int
+                or type(approval.action_digest) is not str
+                or type(approval.execution_id) is not str
+                or type(approval.policy_revision) is not str
+                or type(approval.recovery_epoch) is not int
+                or type(approval.nonce) is not str
+                or type(approval.issued_at) is not int
+                or type(approval.expires_at) is not int
+                or type(approval.signature) is not bytes
+                or approval.principal_id != principal_id
                 or approval.key_id != key_id
                 or approval.key_version != key_version
                 or approval.action_digest != action_hash
                 or approval.execution_id != action.execution_id
                 or approval.policy_revision != policy_revision
                 or approval.recovery_epoch != recovery_epoch
-                or type(approval.nonce) is not str
                 or _NONCE_RE.fullmatch(approval.nonce) is None
-                or type(approval.issued_at) is not int
-                or type(approval.expires_at) is not int
                 or approval.issued_at > now
                 or approval.expires_at <= now
                 or approval.expires_at <= approval.issued_at
                 or approval.expires_at - approval.issued_at > self._max_ttl
-                or type(approval.signature) is not bytes
                 or len(approval.signature) != 64
                 or _HEX_64_RE.fullmatch(approval.action_digest) is None
             ):
