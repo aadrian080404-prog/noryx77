@@ -73,6 +73,23 @@ class StateStore:
         with self._lock:
             return self._sequence
 
+    def _run_if_version(self, expected_version: int, operation):
+        """Run a bounded internal reconciliation while excluding concurrent commits.
+
+        The callback must be an internal, bounded operation that does not call
+        back into StateStore or perform provider/network I/O. Offline outbox
+        reconciliation uses this to keep its final version check and queue
+        transaction ordered against StateStore.commit().
+        """
+        if type(expected_version) is not int or expected_version < 0:
+            raise ValueError("invalid_state_store_version")
+        if not callable(operation):
+            raise TypeError("state_version_guard_operation_required")
+        with self._lock:
+            if self._sequence != expected_version:
+                raise RuntimeError("state_store_version_changed")
+            return operation()
+
     @staticmethod
     def _valid_id(value: str, max_bytes: int) -> bool:
         if type(value) is not str:
