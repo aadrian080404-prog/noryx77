@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from uuid import uuid4
+import math
+import time
 
 from core.contracts import AuthenticatedUserPrincipal, TaskSpec, VerificationResult
 from core.operational_runtime import OperationalNORYXRuntime
@@ -16,8 +18,9 @@ def _utf8_length(value: str, error_code: str) -> int:
 class RuntimeAdapter:
     """Translate a session-bound browser request; client_id is a label, not a principal."""
 
-    def __init__(self, runtime: OperationalNORYXRuntime | None = None):
+    def __init__(self, runtime: OperationalNORYXRuntime | None = None, *, wall_clock=None):
         self.runtime = runtime if runtime is not None else OperationalNORYXRuntime()
+        self.wall_clock = wall_clock if wall_clock is not None else time.time
 
     @property
     def protected_profile_enabled(self) -> bool:
@@ -47,6 +50,16 @@ class RuntimeAdapter:
             or user_principal.session_client_id != client_id
         ):
             raise PermissionError("authenticated_user_principal_binding_invalid")
+        if user_principal is not None:
+            now = self.wall_clock()
+            if (
+                isinstance(now, bool)
+                or not isinstance(now, (int, float))
+                or not math.isfinite(float(now))
+                or now < user_principal.issued_at
+                or now >= user_principal.expires_at
+            ):
+                raise PermissionError("authenticated_user_principal_expired")
         if type(text) is not str or not text.strip():
             raise ValueError("browser_input_required")
         input_size = _utf8_length(text, "browser_input_invalid_unicode")
