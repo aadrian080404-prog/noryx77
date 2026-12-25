@@ -259,8 +259,11 @@ class UserApprovalGrantResolver:
 
         if type(verifier) is not UserActionApprovalVerifier:
             raise ValueError("user_approval_verifier_required")
-        if type(authorization_authority) is not AuthorizationAuthority:
-            raise ValueError("authorization_authority_required")
+        if (
+            type(authorization_authority) is not AuthorizationAuthority
+            or authorization_authority.has_trusted_identity_registry is not True
+        ):
+            raise ValueError("trusted_worker_identity_registry_required")
         if not callable(approval_resolver) or not callable(recovery_epoch_resolver):
             raise ValueError("user_approval_resolvers_required")
         if type(policy_revision) is not str or not policy_revision.strip():
