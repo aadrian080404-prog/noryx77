@@ -161,17 +161,22 @@ class UserActionApprovalTests(unittest.TestCase):
     def test_hypersynth_grant_resolver_requires_signed_user_approval(self):
         from .actions import AuthorizationAuthority
         from .contracts import AuthenticatedUserPrincipal
-        from .identity import AgentIdentityAuthority
+        from .identity import AgentIdentityAuthority, IdentityRegistry
         from .user_approval import UserApprovalGrantResolver
 
         worker, _ = AgentIdentityAuthority.generate("worker:one")
+        worker_registry = IdentityRegistry()
+        worker_registry.register(worker)
         user = AuthenticatedUserPrincipal._from_verified_gateway_session(
             principal_id="user:alice", key_id="device-key-a", key_version=1,
             challenge_id="challenge-1", audience="noryx7-gateway",
             session_client_id="browser-1", method="POST", target="/v1/session",
             body_sha256="a" * 64, issued_at=self.now - 10, expires_at=self.now + 100,
         )
-        authority = AuthorizationAuthority(b"g" * 32, clock=lambda: float(self.now))
+        authority = AuthorizationAuthority(
+            b"g" * 32, clock=lambda: float(self.now),
+            identity_registry=worker_registry,
+        )
         approval = self._approval()
         resolver = UserApprovalGrantResolver(
             self.verifier, authority, lambda action, principal: approval,
@@ -186,17 +191,21 @@ class UserActionApprovalTests(unittest.TestCase):
     def test_hypersynth_grant_resolver_rejects_unsealed_user_identity(self):
         from .actions import AuthorizationAuthority
         from .contracts import AuthenticatedUserPrincipal
-        from .identity import AgentIdentityAuthority
+        from .identity import AgentIdentityAuthority, IdentityRegistry
         from .user_approval import UserApprovalGrantResolver
 
         worker, _ = AgentIdentityAuthority.generate("worker:two")
+        worker_registry = IdentityRegistry()
+        worker_registry.register(worker)
         user = AuthenticatedUserPrincipal(
             "user:alice", "device-key-a", 1, "challenge-2",
             "noryx7-gateway", "browser-2", "POST", "/v1/session",
             "a" * 64, self.now - 10, self.now + 100,
         )
         resolver = UserApprovalGrantResolver(
-            self.verifier, AuthorizationAuthority(b"h" * 32),
+            self.verifier, AuthorizationAuthority(
+                b"h" * 32, identity_registry=worker_registry,
+            ),
             lambda action, principal: self._approval(),
             policy_revision="policy-17",
             recovery_epoch_resolver=lambda: 9,
