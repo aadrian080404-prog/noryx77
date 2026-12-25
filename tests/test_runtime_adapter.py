@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import pytest
 
@@ -253,5 +253,22 @@ def test_browser_adapter_rejects_caller_constructed_principal_before_dispatch():
         RuntimeAdapter(runtime, wall_clock=lambda: 150).execute(
             client_id="browser-forged", text="must not run",
             execution_id="exec-forged", user_principal=forged,
+        )
+    assert runtime.last_task is None
+
+
+def test_browser_adapter_rejects_modified_copy_of_verified_principal():
+    runtime = FakeRuntime()
+    verified = AuthenticatedUserPrincipal._from_verified_gateway_session(
+        principal_id="user:alice", key_id="device-key-1", key_version=1,
+        challenge_id="challenge-copy", audience="noryx7-gateway",
+        session_client_id="browser-copy", method="POST", target="/v1/session",
+        body_sha256="a" * 64, issued_at=100, expires_at=200,
+    )
+    modified = replace(verified, principal_id="user:mallory")
+    with pytest.raises(PermissionError, match="authenticated_user_principal_unverified"):
+        RuntimeAdapter(runtime, wall_clock=lambda: 150).execute(
+            client_id="browser-copy", text="must not run",
+            execution_id="exec-copy", user_principal=modified,
         )
     assert runtime.last_task is None
