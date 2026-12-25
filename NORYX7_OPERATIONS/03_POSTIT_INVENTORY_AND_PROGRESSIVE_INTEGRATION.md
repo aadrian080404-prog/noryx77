@@ -2513,3 +2513,42 @@ This entry continues the W01–W12 audit from the preceding cycle. The source br
 7. Re-run all six workflows on the exact new HEAD created by this inventory update. The 6/6 result above applies only to `95e7619c4fe84f88e010c102b08876bc9d775e0b`.
 
 No runtime source or test file was changed in this cycle. This is a source-backed continuation and updated acceptance map, not a declaration that W01–W12 are production-complete.
+
+
+
+### Second concurrent source pass — W03/W05/W07/W08/W09/W10/W11/W12
+
+This pass inspected the current implementations on the integration branch, not merely the previous inventory. The following are source-level findings, not claims of external deployment.
+
+- **W03 — StateJournal:** SQLite-backed journal exposes recovery from persisted commits. Its existence does not establish atomicity with a separate memory store or a provider's external side effect. Acceptance remains crash injection across journal commit, memory promotion, acknowledgement and restore; recovery must be deterministic and idempotent.
+- **W05/W06/W12 — Provider proof:** `ProviderEffectReceipt` and `ProviderReceiptTrustStore.verify` provide typed, key-versioned signed receipt verification. `ProviderEffectProofBundle` composes provider receipt evidence with verifier assessment. This is stronger than accepting caller-supplied result digests, but the proof still depends on trust-store provisioning, provider key lifecycle, independent verifier governance and exact binding to the ledger's operation/request digest. A signed receipt proves what its issuer asserted, not economic settlement finality.
+- **W07 — FINCH:** `FINCHScoreCalibrator.evaluate` evaluates supplied holdout samples against calibration bands. The algorithm cannot independently prove custody or independence of the supplied dataset. Holdout provenance must be authenticated outside the fitting process; drift and dataset representativeness remain governance gates.
+- **W08 — Egress:** `EgressPolicy.authorize_connected_peer` validates the connected peer against an admitted request snapshot. This does not control arbitrary sockets opened outside the adapter, nor does it by itself bind DNS resolution, TLS peer identity, redirect hops and application bytes in a single transport authority. OS/platform enforcement remains a separate gate.
+- **W09 — Key lifecycle:** `KeyLifecycle` exposes versioned key records and rotate/revoke/revoke-version operations behind an `ExternalKeyBoundary`. This is a key lifecycle abstraction, not evidence that a production KMS/HSM, independent key ceremony, backup escrow or disaster-recovery path is deployed. Key material must not be assumed recoverable merely because metadata is journaled.
+- **W10 — Qualification:** `SkillQualificationRegistry` provides local qualification records and revision/evidence binding. An approved local record is not an external accreditation; production qualification needs signed authority provenance, revocation distribution and policy for requalification.
+- **W11 — Federation:** `FederationQuorum.evaluate` computes a quorum over the supplied membership/votes. The local calculation and durable vote journal are not, by themselves, a distributed consensus protocol. Network partitions, equivocation, membership transition, replicated log agreement and crash/rejoin behavior remain unproven.
+- **W01/W02 — Approval path:** HYPERSYNTH's resolver now receives the exact action and both principal contexts, but approval evidence is still a resolver responsibility rather than a first-class typed proof validated by the runtime. Worker envelope binds the action digest and session claims, but not a dedicated approval digest/nonce/revocation epoch. Keep external effects fail-closed until this contract is integrated.
+
+#### Exact-head CI snapshot before this inventory append
+
+For `f6dbc014af15fb116d3cf301cf16ae57b7d92f7b`, GitHub Actions reported:
+- NORYX7 Source Secrecy — success
+- NORYX7 Runner Smoke — success
+- NORYX7 JARVIS Polyglot Verification — success
+- NORYX7 tests — success
+- NORYX7 Core Verification — success
+- NORYX7 Foundation Verification — pending (no job records returned at the time of inspection)
+
+This is **5 successful workflows plus 1 pending**, not 6/6. A subsequent documentation commit necessarily receives a new HEAD and must be checked independently.
+
+#### Cross-segment acceptance invariants
+
+1. A session principal is identity context, never action consent.
+2. An approval proof must bind canonical action digest, execution ID, authenticated user/key version, runtime principal/key fingerprint, audience, expiry and unique nonce.
+3. Approval nonce consumption and revocation checks must be durable and linearized before a one-shot runtime grant can authorize an effect.
+4. Worker dispatch and result admission must revalidate action, identity, qualification revision and recovery epoch; an envelope is evidence binding, not authority.
+5. Provider success, independent verification, state commit and financial settlement are distinct states; no later state may be inferred from an earlier one.
+6. Every external network operation must traverse the same controlled egress boundary; application policy alone is not an OS firewall.
+7. Federation and key lifecycle must be qualified against independently operated authorities before claims of distributed trust or hardware-backed security.
+
+No runtime source or test source was modified in this pass. The purpose of this append is to make the cross-workstream acceptance conditions source-grounded and prevent local implementation primitives from being mistaken for external trust or deployment guarantees.
