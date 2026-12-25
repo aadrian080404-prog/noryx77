@@ -542,17 +542,16 @@ def test_independent_verifier_must_bind_exact_evidence_batch():
     assert result.verification.reason == "independent_semantic_verification_failed"
 def test_assessment_cannot_downgrade_task_risk_before_independent_verification():
     from dataclasses import replace
-    from core.verifier_attestation import VerifierTrustStore
 
     calls = []
-    def verifier_provider(current_task, assessments, recovery_epoch):
-        calls.append((current_task, assessments, recovery_epoch))
-        raise AssertionError("risk downgrade must be rejected before verifier invocation")
+    def independent_verifier(current_task, assessments):
+        calls.append((current_task, assessments))
+        return VerificationResult(
+            True, "independent_semantic_verification", "must_not_be_reached",
+            independent_verification_binding(current_task, assessments),
+        )
 
-    fabric = UniversalIntelligenceFabric(
-        independent_attestation_provider=verifier_provider,
-        verifier_trust_store=VerifierTrustStore(()),
-    )
+    fabric = UniversalIntelligenceFabric(independent_verifier=independent_verifier)
     normal_assessment = (
         DomainAssessment("software", "apparently normal", evidence(), 0.9, 0.1, (), "normal", "pythagorean"),
     )
