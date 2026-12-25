@@ -304,3 +304,37 @@ The remaining work is treated as one dependency graph rather than twelve indepen
 - Neither protected reference was modified.
 - This section is documentation-only; its resulting commit requires a fresh exact-HEAD CI run. The six successful workflows above apply to `b7456d4`, not to a subsequent documentation commit.
 - No production-readiness, distributed-scale, universal network enforcement, cross-store atomicity or complete W01–W12 claim is made.
+
+
+## 12. Integrated identity-provenance hardening — 2026-12-26
+
+### W01 / W02 — proof-to-runtime provenance
+
+The preceding source audit identified that a formally valid, caller-constructed `AuthenticatedUserPrincipal` could be passed directly into the runtime API. The gateway's Ed25519 proof and signed session protected the HTTP route, but the in-process dataclass itself did not carry evidence that it originated from that verified route.
+
+This implementation batch closes that specific gap:
+
+- The gateway creates the principal context only after validating the HMAC-authenticated session and checking the live key/revocation lease.
+- The principal carries a process-local seal bound to the exact immutable claim tuple. Ordinary constructor calls are unsealed; `dataclasses.replace()` with changed claims invalidates the seal.
+- `RuntimeAdapter`, `HypersynthRuntime`, the canonical HYPERSYNTH kernel and `WorkerExecutionEnvelope.validate_complete_runtime_bindings()` require this provenance before accepting the user-principal binding.
+- Regression tests cover caller-constructed claims, changed copies of a verified principal, worker-admission forgery, client-label substitution, proof expiry/future issue time and the existing protected HTTP gateway flow.
+- User identity remains separate from worker `AgentIdentity`; the gateway keeps the active-principal revocation lease across protected dispatch.
+
+**Boundary of the guarantee:** the seal is an in-process capability/provenance check. It prevents normal public API construction and accidental claim substitution; it is not a cryptographic isolation boundary against arbitrary code execution in the same Python process. The gateway signature, key registry and active revocation lease remain the cryptographic/session trust roots.
+
+### Cross-lane effects
+
+- W01/W02: proof-to-runtime provenance is now integrated in the protected path; authority-governed enrollment, external key custody and universal deployment enforcement remain open.
+- W03/W05/W12: no new cross-store atomicity or provider settlement claim. Provider effect uncertainty still requires durable reconciliation.
+- W04: recovery epoch fencing remains local; durable cross-process leases and distributed worker fencing remain open.
+- W06/W07/W10: independent semantic verifier, trusted holdout governance and signed independent reviewer authority remain open.
+- W08/W09/Android: OS/network enforcement, physical radio controls, hardware-backed device enrollment and external KMS/HSM lifecycle remain open.
+- W11: fixed-epoch vote journaling is not membership-reconfigurable distributed consensus.
+- Authentication is not consent. The explicit approval resolver and runtime-issued one-shot authorization grant remain separate from user proof; a typed, independently verifiable user-signed approval object bound to action digest, policy revision, recovery epoch and expiry is still required for the strongest protected-effect profile.
+
+### Change and verification record
+
+- Code/test commits: `4fdb1d6c2317350ddd9a25eee303625e7af368d1`, `dddae382e9cfb664f69da691f8b40bcb6f284ffa`, `8b8cd4753c64b13b0bd1b168ebbfdf8db5bafbd7`, `c030d18f042611b22a43414b35ef2b71da7275cc`, `7204834574b56f0d7f44ab3c1df94ed2aa9f927a`, `2fc99a5203b1cc9ea11421492f38540eee159026`, `a640cc84b346464be3593b2b49179d3de7b0b03b`, `7e7e137bd307b7b126be7dee4075572899442a88`, `df5532ea8ee2df022eb37b0e28343073bd118774`.
+- The earlier exact HEAD `3c88a1d27c6509fc01bd0dfb5f293aa618167877` completed all six workflows successfully. That evidence does not transfer to the new code.
+- CI for the new code HEAD was initiated, but this register update is a new documentation commit and requires verification on its own resulting HEAD. No test count is claimed here.
+- PR #213 remains draft and unmerged. `main` and `architecture-freeze-2026-09-06` remain read-only.
