@@ -336,6 +336,7 @@ class WorkerExecutionEnvelope:
             if (
                 type(user_principal_binding) is not AuthenticatedUserPrincipal
                 or not user_principal_binding.is_well_formed()
+                or user_principal_binding.is_gateway_verified() is not True
                 or user_principal_binding.principal_id != self.user_principal_id
                 or user_principal_binding.key_id != self.user_key_id
                 or user_principal_binding.key_version != self.user_key_version
