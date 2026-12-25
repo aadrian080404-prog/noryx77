@@ -1,6 +1,66 @@
 import pytest
+import threading
+
 
 from core.state import NORYXState, StateStore
+
+
+def test_state_store_version_guard_excludes_concurrent_commit():
+    store = StateStore()
+    entered = threading.Event()
+    release = threading.Event()
+    commit_started = threading.Event()
+    commit_finished = threading.Event()
+    guarded_versions = []
+    failures = []
+
+    def guarded_operation():
+        def callback():
+            entered.set()
+            if not release.wait(3):
+                raise AssertionError("guard release timed out")
+            guarded_versions.append(store.version)
+        store._run_if_version(0, callback)
+
+    def concurrent_commit():
+        commit_started.set()
+        try:
+            _commit(store)
+        except Exception as exc:
+            failures.append(exc)
+        finally:
+            commit_finished.set()
+
+    guard_thread = threading.Thread(target=guarded_operation)
+    guard_thread.start()
+    assert entered.wait(2)
+
+    commit_thread = threading.Thread(target=concurrent_commit)
+    commit_thread.start()
+    assert commit_started.wait(2)
+    assert not commit_finished.wait(0.05)
+
+    release.set()
+    guard_thread.join(2)
+    commit_thread.join(2)
+
+    assert not guard_thread.is_alive()
+    assert not commit_thread.is_alive()
+    assert not failures
+    assert guarded_versions == [0]
+    assert store.version == 1
+
+
+def test_state_store_version_guard_rejects_stale_snapshot():
+    store = StateStore()
+    _commit(store)
+    called = []
+
+    with pytest.raises(RuntimeError, match="state_store_version_changed"):
+        store._run_if_version(0, lambda: called.append(True))
+
+    assert called == []
+    assert store.version == 1
 
 
 def _commit(store, state=None, *, execution_id="execution-1", confidence=0.5):
