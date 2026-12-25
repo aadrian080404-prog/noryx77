@@ -193,12 +193,12 @@ class RecoveryWorkerAdapterAdmissionTests(unittest.TestCase):
         errors = []
 
         def worker(value):
-            self._capture(
-                errors,
-                lambda: results.append(adapter._run_recovery_guarded(
+            try:
+                results.append(adapter._run_recovery_guarded(
                     lambda: (barrier.wait(), value)[1], expected_epoch=0,
-                )),
-            )
+                ))
+            except Exception as exc:
+                errors.append(exc)
 
         threads = [threading.Thread(target=worker, args=(value,)) for value in ("left", "right")]
         for thread in threads:
