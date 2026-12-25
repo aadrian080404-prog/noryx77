@@ -165,6 +165,11 @@ class Hypersynth:
                 "perception", task,
                 VerificationResult(False, "identity", "authenticated_user_principal_invalid"),
             )
+        if authenticated_user_principal is not None and authenticated_user_principal.is_gateway_verified() is not True:
+            return self._reject(
+                "perception", task,
+                VerificationResult(False, "identity", "authenticated_user_principal_unverified"),
+            )
         if browser_origin and self.require_worker_envelope and authenticated_user_principal is None:
             return self._reject(
                 "perception", task,
