@@ -2422,3 +2422,44 @@ This audit was performed against the integration branch source after the exact-h
 6. W08: single controlled transport plus OS-level egress enforcement and platform/radio controls.
 
 No new runtime code was changed by this audit. The existing source gates remain fail-closed; implementation changes must land with adversarial regression tests and be evaluated on their exact resulting HEAD. W01–W12 remain partial until their external authorities and platform acceptance gates are demonstrated.
+
+
+### Concurrent integration cycle verification — 2026-12-25 (exact HEAD closure)
+
+This follow-up closes the previously pending CI observation and rechecks the cross-workstream acceptance gates. It does not represent a runtime implementation commit.
+
+#### Exact-head CI
+
+- PR #213 HEAD: `0c091def6d3861eae5d211475da42b0d66588ef1`.
+- All six workflows for this exact commit completed successfully: NORYX7 tests, NORYX7 Core Verification, NORYX7 Source Secrecy, NORYX7 Runner Smoke, NORYX7 JARVIS Polyglot Verification, and NORYX7 Foundation Verification.
+- Foundation Verification's final job completed successfully, including the previously pending `Verify NORYX Browser` step. Its earlier `in_progress` state is superseded.
+- This is a 6/6 CI result for the exact documented HEAD. It is not a claim that external KMS/HSM, OS egress, provider, settlement, independent-verifier, hardware-attestation or distributed-federation authorities are deployed.
+- PR #213 remains open, draft and unmerged, based on `main` at `7d900bc75843ea968aa5886d251dbfac83a5d93c`. No write was made to `main` or to `architecture-freeze-2026-09-06`.
+
+#### Consolidated concurrent status
+
+| Segment | Source-level foundation | Remaining acceptance gate |
+|---|---|---|
+| W01 Identity | Distinct runtime and user principals; durable agent-grant nonce consumption and identity revocation tombstones in SQLite. | Separate user-approval trust authority, durable approval replay/revocation and external key governance. |
+| W02 Worker | Canonical worker adapter and immutable envelope bind task, execution, runtime identity, worker, qualification, recovery epoch, action digest and user-session claims. | Add a first-class approval-evidence digest and verify the binding at dispatch and result admission. |
+| W03 State/Memory | WAL/FULL journal, commit-before-memory ordering and recoverable committed-but-unpromoted memory state. | Cross-store crash protocol, restore/rotation tests and independently recoverable key custody. |
+| W04 Recovery | Recovery epoch fencing, shared protected fabric and guarded sequential execution. | Distributed leases, cancellation and uniform identity/qualification/epoch revalidation before dispatch and result acceptance. |
+| W05 Provider | Durable provider operation ledger, stable operation IDs, signed receipt support and strict indeterminate-state fencing. | Provider-specific proof-bundle reconciliation integrated with the canonical worker and external provider authority. |
+| W06 Verification | Signed verifier attestations bind task, assessment, execution, recovery epoch and verdict. | Independent operator, trusted source provenance and semantic verifier qualification. |
+| W07 FINCH | Holdout separation and local calibration acceptance checks. | Independent holdout custody, provenance, representativeness and drift governance. |
+| W08 Egress | Application policy checks the actual connected peer against a frozen resolution snapshot; unsafe direct research/provider paths are constrained. | Single controlled transport, TLS/redirect/DNS binding, OS-level egress enforcement and platform/radio controls. |
+| W09 Keys | Encrypted persistence and caller-supplied key-provider boundaries. | KMS/HSM, key rotation/revocation, backup and disaster recovery qualification. |
+| W10 Qualification | Local qualification snapshots and fail-closed dispatch checks. | Signed external reviewer authority and independently governed qualification lifecycle. |
+| W11 Federation | Membership epoch/digest, durable local vote journal and guarded verifier transaction boundaries. | Distributed consensus, partition/reconfiguration/equivocation testing and replicated state. |
+| W12 Financial Integrity | Provider operation identity, append-only effect history and receipt/attestation binding. | Separate settlement authority, reconciliation finality and independently auditable financial records. |
+
+#### Integration decisions retained for the next implementation wave
+
+1. Do not equate `AuthenticatedUserPrincipal`, `AuthorizationGrant` and user consent. Add a distinct signed action-approval object whose statement binds the canonical full `ActionSpec` digest, execution ID, user principal/key version, runtime principal/key fingerprint, audience, validity interval and unique nonce.
+2. Verify approval against a separately provisioned user-key trust store; persist nonce consumption/revocation before issuing the existing one-shot grant. A resolver callback alone is not proof unless its approval evidence and trust decision are explicit and verifiable.
+3. Add the approval digest to the immutable worker envelope and audit record. Preserve the existing canonical ActionGate/ToolExecutor/provider-ledger chain; no alternate provider dispatch path.
+4. Keep W03/W09 commit and key lifecycle gates, W04 recovery fencing, W05/W12 receipt and settlement separation, W06/W07 verifier independence, W08 pre-byte egress checks, and W10/W11 epoch/authority constraints active in the same integration tests.
+5. Keep protected execution sequential until dispatch and result admission prove consistent identity, qualification revision, action digest and recovery epoch across the same canonical instances.
+6. Treat the six passing workflows as CI evidence for this exact source revision only. Every subsequent commit must be evaluated on its own exact HEAD.
+
+No runtime source or test file was modified in this follow-up. This entry records the exact 6/6 closure and consolidated implementation gates; W01–W12 remain partial and are not represented as production-complete.
