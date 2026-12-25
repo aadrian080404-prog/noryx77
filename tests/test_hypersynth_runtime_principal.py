@@ -52,10 +52,11 @@ def test_runtime_forwards_distinct_authenticated_user_principal_to_kernel():
     from core.contracts import AuthenticatedUserPrincipal
 
     runtime = HypersynthRuntime(wall_clock=lambda: 150)
-    user = AuthenticatedUserPrincipal(
-        "user:alice", "device-key-1", 1, "challenge-1",
-        "noryx7-gateway", "browser-1", "POST", "/v1/session",
-        "a" * 64, 100, 200,
+    user = AuthenticatedUserPrincipal._from_verified_gateway_session(
+        principal_id="user:alice", key_id="device-key-1", key_version=1,
+        challenge_id="challenge-1", audience="noryx7-gateway",
+        session_client_id="browser-1", method="POST", target="/v1/session",
+        body_sha256="a" * 64, issued_at=100, expires_at=200,
     )
     seen = {}
 
@@ -146,10 +147,11 @@ def test_runtime_rejects_expired_authenticated_user_principal_before_kernel():
     runtime = HypersynthRuntime(wall_clock=lambda: 200)
     calls = []
     runtime.kernel.run = lambda task, **kwargs: calls.append(task.task_id) or {"status": "completed"}
-    user = __import__("core.contracts", fromlist=["AuthenticatedUserPrincipal"]).AuthenticatedUserPrincipal(
-        "user:alice", "device-key-1", 1, "challenge-expired",
-        "noryx7-gateway", "browser-expired", "POST", "/v1/session",
-        "a" * 64, 100, 200,
+    user = __import__("core.contracts", fromlist=["AuthenticatedUserPrincipal"]).AuthenticatedUserPrincipal._from_verified_gateway_session(
+        principal_id="user:alice", key_id="device-key-1", key_version=1,
+        challenge_id="challenge-expired", audience="noryx7-gateway",
+        session_client_id="browser-expired", method="POST", target="/v1/session",
+        body_sha256="a" * 64, issued_at=100, expires_at=200,
     )
     task = TaskSpec(
         "browser:expired", "browser_request", "hello", "hello",
@@ -170,10 +172,11 @@ def test_runtime_rejects_future_authenticated_user_proof_before_kernel():
     calls = []
     runtime.kernel.run = lambda task, **kwargs: calls.append(task.task_id) or {"status": "completed"}
     from core.contracts import AuthenticatedUserPrincipal
-    user = AuthenticatedUserPrincipal(
-        "user:alice", "device-key-1", 1, "challenge-future",
-        "noryx7-gateway", "browser-future", "POST", "/v1/session",
-        "a" * 64, 100, 200,
+    user = AuthenticatedUserPrincipal._from_verified_gateway_session(
+        principal_id="user:alice", key_id="device-key-1", key_version=1,
+        challenge_id="challenge-future", audience="noryx7-gateway",
+        session_client_id="browser-future", method="POST", target="/v1/session",
+        body_sha256="a" * 64, issued_at=100, expires_at=200,
     )
     task = TaskSpec(
         "browser:future", "browser_request", "hello", "hello",
@@ -186,4 +189,29 @@ def test_runtime_rejects_future_authenticated_user_proof_before_kernel():
     )
     assert result["status"] == "rejected"
     assert result["verification"].reason == "authenticated_user_principal_expired"
+    assert calls == []
+
+
+def test_runtime_rejects_caller_constructed_user_principal_before_kernel():
+    from core.contracts import AuthenticatedUserPrincipal
+
+    runtime = HypersynthRuntime(wall_clock=lambda: 150)
+    calls = []
+    runtime.kernel.run = lambda task, **kwargs: calls.append(task.task_id) or {"status": "completed"}
+    forged = AuthenticatedUserPrincipal(
+        "user:alice", "device-key-1", 1, "challenge-forged",
+        "noryx7-gateway", "browser-forged", "POST", "/v1/session",
+        "a" * 64, 100, 200,
+    )
+    task = TaskSpec(
+        "browser:forged", "browser_request", "hello", "hello",
+        {"_noryx7_origin": "noryx-browser", "_noryx7_client_id": "browser-forged"},
+        execution_id="execution-forged",
+    )
+    result = runtime.run(
+        task, session_client_id="browser-forged",
+        authenticated_user_principal=forged,
+    )
+    assert result["status"] == "rejected"
+    assert result["verification"].reason == "authenticated_user_principal_unverified"
     assert calls == []
