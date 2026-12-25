@@ -171,6 +171,8 @@ def independent_verification_binding(task: TaskSpec, assessments: tuple[DomainAs
 class UniversalIntelligenceFabric:
     """Coordinate bounded domain assessment and deterministic specialist routing."""
 
+    RISK_RANK = {"normal": 0, "sensitive": 1, "high": 2}
+
     STRATEGIES = ("pythagorean", "apollonian", "eurelian")
     BUDGETS = ("reflex", "standard", "deep", "specialist", "multi_agent", "simulation", "independent_verification")
     DOMAINS = (
@@ -214,6 +216,8 @@ class UniversalIntelligenceFabric:
         # consumes untrusted task data, so only the canonical contract is admitted.
         if not _canonical_task(task, text_input=True):
             raise ValueError("invalid_task")
+        if task.risk_class not in self.RISK_RANK:
+            raise ValueError("unsupported_task_risk_class")
         objective = task.objective.lower()
         task_input = (task.input or "").lower()
         text = f"{task.task_type} {task.objective} {task.input or ''}".lower()
@@ -228,7 +232,7 @@ class UniversalIntelligenceFabric:
             score = objective_score * 3 + input_score
             if score > best_score:
                 best_score, domain = score, candidate
-        if task.risk_class.lower() in {"high", "critical"}:
+        if task.risk_class == "high":
             budget = "independent_verification"
             strategy = "eurelian"
         elif domain != "general_reasoning":
@@ -245,12 +249,23 @@ class UniversalIntelligenceFabric:
     def assess(self, task: TaskSpec, assessments: tuple[DomainAssessment, ...], *, budget: str = "standard", recovery_epoch: int | None = None) -> FabricResult:
         if not _canonical_task(task):
             return self._rejected("", "invalid_task")
+        if task.risk_class not in self.RISK_RANK:
+            return self._rejected(task.task_id, "unsupported_task_risk_class")
         if type(assessments) is not tuple or not assessments:
             return self._rejected(task.task_id, "no_domain_assessments")
         if type(budget) is not str or budget not in self.BUDGETS:
             return self._rejected(task.task_id, "invalid_cognitive_budget")
         if any(type(item) is not DomainAssessment or not item.is_well_formed() for item in assessments):
             return self._rejected(task.task_id, "malformed_domain_assessment")
+        if any(item.risk_level not in self.RISK_RANK for item in assessments):
+            return self._rejected(task.task_id, "unsupported_assessment_risk_class")
+        task_risk_rank = self.RISK_RANK[task.risk_class]
+        if any(self.RISK_RANK[item.risk_level] < task_risk_rank for item in assessments):
+            return self._rejected(task.task_id, "assessment_risk_downgrade")
+        effective_risk = max(
+            (task.risk_class, *(item.risk_level for item in assessments)),
+            key=self.RISK_RANK.__getitem__,
+        )
         domains = [item.domain for item in assessments]
         if len(domains) != len(set(domains)):
             return self._rejected(task.task_id, "duplicate_domain_assessment")
@@ -261,7 +276,7 @@ class UniversalIntelligenceFabric:
         evidence_items = [item for assessment in assessments for item in assessment.evidence]
         coverage = 0.0 if not evidence_items else sum(float(item.strength) for item in evidence_items) / len(evidence_items)
         contradiction = any(bool(item.contradictions) for item in assessments)
-        high_risk = any(item.risk_level.lower() in {"high", "critical"} for item in assessments)
+        high_risk = self.RISK_RANK[effective_risk] >= self.RISK_RANK["high"]
         high_uncertainty = any(float(item.uncertainty) > 0.5 for item in assessments)
         authenticated = False
         if contradiction:
@@ -348,6 +363,7 @@ class UniversalIntelligenceFabric:
             "domains": tuple(domains),
             "calibration_status": "signed_independent_verified" if authenticated else ("legacy_unattested" if verification.valid else "uncalibrated"),
             "high_uncertainty": high_uncertainty,
+            "effective_risk": effective_risk,
         }
         return FabricResult(task.task_id, assessments, coverage, contradiction, eligible, verification, metadata)
 
