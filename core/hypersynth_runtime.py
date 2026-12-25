@@ -1,4 +1,5 @@
 import hashlib
+import math
 import inspect
 import time
 
@@ -25,12 +26,13 @@ from .verifier_attestation import VerifierTrustStore
 
 class HypersynthRuntime:
     """Fail-closed facade owning HYPERSYNTH safety dependencies and context."""
-    def __init__(self, verifier=None, router=None, planner=None, audit=None, limits=None, memory=None, clock=None, recovery=None, qualification_registry=None, require_worker_envelope=False, principal_registry=None, provider_executor=None, independent_verifier=None, independent_attestation_provider=None, verifier_trust_store=None, authorization_authority=None):
+    def __init__(self, verifier=None, router=None, planner=None, audit=None, limits=None, memory=None, clock=None, recovery=None, qualification_registry=None, require_worker_envelope=False, principal_registry=None, provider_executor=None, independent_verifier=None, independent_attestation_provider=None, verifier_trust_store=None, authorization_authority=None, wall_clock=None):
         self.audit = audit if audit is not None else AuditLog()
         self.verifier = verifier if verifier is not None else VerificationEngine()
         self.router = router if router is not None else ResourceRouter()
         self.limits = limits if limits is not None else RuntimeLimits()
         self.clock = clock if clock is not None else time.monotonic
+        self.wall_clock = wall_clock if wall_clock is not None else time.time
         self.policy = PolicyEngine()
         self.recovery = recovery if recovery is not None else RecoveryController()
         if qualification_registry is not None and not isinstance(qualification_registry, SkillQualificationRegistry): raise TypeError("invalid_skill_qualification_registry")
@@ -154,6 +156,18 @@ class HypersynthRuntime:
             check = VerificationResult(False, "identity", "authenticated_user_principal_invalid")
             self.audit.record("hypersynth_rejected", task_id=task_id, phase="identity", reason=check.reason)
             return {"status": "rejected", "phase": "identity", "verification": check, "audit": self.audit.snapshot()}
+        if authenticated_user_principal is not None:
+            now = self.wall_clock()
+            if (
+                isinstance(now, bool)
+                or not isinstance(now, (int, float))
+                or not math.isfinite(float(now))
+                or now < authenticated_user_principal.issued_at
+                or now >= authenticated_user_principal.expires_at
+            ):
+                check = VerificationResult(False, "identity", "authenticated_user_principal_expired")
+                self.audit.record("hypersynth_rejected", task_id=task_id, phase="identity", reason=check.reason)
+                return {"status": "rejected", "phase": "identity", "verification": check, "audit": self.audit.snapshot()}
         if browser_origin and self.require_worker_envelope and authenticated_user_principal is None:
             check = VerificationResult(False, "identity", "authenticated_user_principal_required")
             self.audit.record("hypersynth_rejected", task_id=task_id, phase="identity", reason=check.reason)
