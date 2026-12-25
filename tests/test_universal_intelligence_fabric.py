@@ -584,3 +584,8 @@ def test_uif_rejects_unsupported_risk_vocabulary():
     )
     assert result.verification.reason == "unsupported_task_risk_class"
     assert result.commit_eligible is False
+
+def test_uif_risk_order_is_immutable():
+    import pytest
+    with pytest.raises(TypeError):
+        UniversalIntelligenceFabric.RISK_RANK["normal"] = 99
