@@ -557,6 +557,7 @@ class CanonicalWorkerAdapter:
                 )
                 capability_output, capability_check = self._run_recovery_guarded(
                     operation, expected_epoch=expected_recovery_epoch,
+                    require_serialized=execution_envelope is not None,
                 )
                 if not isinstance(capability_check, VerificationResult) or not capability_check.is_well_formed() or not capability_check.valid:
                     check = capability_check if isinstance(capability_check, VerificationResult) and capability_check.is_well_formed() else VerificationResult(False, "execution", "invalid_capability_verification")
