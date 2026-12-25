@@ -280,6 +280,50 @@ class AuthorizationGrantTests(unittest.TestCase):
         self.assertFalse(decision.allowed)
         self.assertEqual(decision.verification.reason, "invalid_action_contract")
 
+
+    def test_nested_mapping_subclass_is_rejected_without_running_override(self):
+        class HostileDict(dict):
+            def items(self):
+                raise AssertionError("mapping subclass code must not execute")
+
+        action = self._action(parameters={"nested": HostileDict({"value": 1})})
+        with self.assertRaisesRegex(ValueError, "unsupported_action_parameter_type"):
+            self.authority.issue(action, "exec-a")
+
+    def test_list_subclass_is_rejected_at_authorization_boundary(self):
+        class HostileList(list):
+            def __iter__(self):
+                raise AssertionError("list subclass code must not execute")
+
+        action = self._action(parameters={"nested": HostileList([1, 2])})
+        with self.assertRaisesRegex(ValueError, "unsupported_action_parameter_type"):
+            self.authority.issue(action, "exec-a")
+
+    def test_cyclic_action_parameters_fail_closed_with_bounded_error(self):
+        cyclic = {}
+        cyclic["self"] = cyclic
+        action = self._action(parameters={"nested": cyclic})
+        with self.assertRaisesRegex(ValueError, "action_parameter_depth_limit_exceeded"):
+            self.authority.issue(action, "exec-a")
+
+    def test_excessively_deep_action_parameters_are_rejected(self):
+        nested = "leaf"
+        for _ in range(34):
+            nested = {"child": nested}
+        action = self._action(parameters={"nested": nested})
+        with self.assertRaisesRegex(ValueError, "action_parameter_depth_limit_exceeded"):
+            self.authority.issue(action, "exec-a")
+
+    def test_oversized_action_parameter_string_is_rejected(self):
+        action = self._action(parameters={"payload": "x" * 16385})
+        with self.assertRaisesRegex(ValueError, "action_parameter_string_too_large"):
+            self.authority.issue(action, "exec-a")
+
+    def test_oversized_action_parameter_document_is_rejected(self):
+        action = self._action(parameters={"payload": ["x" * 12000] * 6})
+        with self.assertRaisesRegex(ValueError, "action_parameter_payload_too_large"):
+            self.authority.issue(action, "exec-a")
+
 if __name__ == "__main__":
     unittest.main()
 
