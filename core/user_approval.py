@@ -235,3 +235,77 @@ class UserActionApprovalVerifier:
             if not self._closed:
                 self._db.close()
                 self._closed = True
+
+
+class UserApprovalGrantResolver:
+    """Bridge user-signed consent to the runtime's one-shot worker grant.
+
+    Compatible with Hypersynth's authorization_grant_resolver callback:
+    (action, authenticated_worker_principal, authenticated_user_principal).
+    The approval is consumed before a runtime grant is issued; if grant
+    issuance fails, the user approval remains consumed (fail closed).
+    """
+
+    def __init__(
+        self,
+        verifier: UserActionApprovalVerifier,
+        authorization_authority,
+        approval_resolver: Callable,
+        *,
+        policy_revision: str,
+        recovery_epoch_resolver: Callable[[], int],
+    ) -> None:
+        from .actions import AuthorizationAuthority
+
+        if type(verifier) is not UserActionApprovalVerifier:
+            raise ValueError("user_approval_verifier_required")
+        if type(authorization_authority) is not AuthorizationAuthority:
+            raise ValueError("authorization_authority_required")
+        if not callable(approval_resolver) or not callable(recovery_epoch_resolver):
+            raise ValueError("user_approval_resolvers_required")
+        if type(policy_revision) is not str or not policy_revision.strip():
+            raise ValueError("user_approval_policy_revision_required")
+        try:
+            if len(policy_revision.encode("utf-8")) > 256:
+                raise ValueError("user_approval_policy_revision_invalid")
+        except UnicodeEncodeError:
+            raise ValueError("user_approval_policy_revision_invalid") from None
+        self._verifier = verifier
+        self._authority = authorization_authority
+        self._approval_resolver = approval_resolver
+        self._policy_revision = policy_revision
+        self._recovery_epoch_resolver = recovery_epoch_resolver
+
+    def __call__(self, action, authenticated_worker_principal, authenticated_user_principal):
+        from .contracts import AuthenticatedUserPrincipal
+        from .identity import AgentIdentity
+
+        if (
+            type(authenticated_worker_principal) is not AgentIdentity
+            or not authenticated_worker_principal.is_well_formed()
+            or type(authenticated_user_principal) is not AuthenticatedUserPrincipal
+            or authenticated_user_principal.is_gateway_verified() is not True
+            or not authenticated_user_principal.is_well_formed()
+        ):
+            raise PermissionError("user_approval_identity_binding_required")
+        epoch = self._recovery_epoch_resolver()
+        if type(epoch) is not int or epoch < 0:
+            raise PermissionError("user_approval_recovery_epoch_unavailable")
+        approval = self._approval_resolver(action, authenticated_user_principal)
+        if type(approval) is not UserActionApproval:
+            raise PermissionError("user_action_approval_missing")
+        accepted = self._verifier.verify_and_consume(
+            action,
+            principal_id=authenticated_user_principal.principal_id,
+            key_id=authenticated_user_principal.key_id,
+            key_version=authenticated_user_principal.key_version,
+            policy_revision=self._policy_revision,
+            recovery_epoch=epoch,
+            approval=approval,
+        )
+        if accepted is not True:
+            raise PermissionError("user_action_approval_rejected")
+        return self._authority.issue(
+            action, action.execution_id,
+            principal=authenticated_worker_principal,
+        )
