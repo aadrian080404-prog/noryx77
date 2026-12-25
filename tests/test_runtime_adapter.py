@@ -125,7 +125,7 @@ def test_browser_adapter_rejects_malformed_unicode_identity_fields(client_id, te
 
 def test_browser_adapter_propagates_distinct_verified_user_principal():
     runtime = FakeRuntime()
-    adapter = RuntimeAdapter(runtime)
+    adapter = RuntimeAdapter(runtime, wall_clock=lambda: 150)
     principal = AuthenticatedUserPrincipal(
         "user:alice", "device-key-1", 1, "challenge-1",
         "noryx7-gateway", "browser-1", "POST", "/v1/session",
@@ -204,3 +204,36 @@ def test_browser_adapter_preserves_explicit_falsey_runtime():
     result = adapter.execute(client_id="client-falsey", text="hello", execution_id="exec-falsey")
     assert result["status"] == "completed"
     assert runtime.last_session_client_id == "client-falsey"
+
+
+
+def test_browser_adapter_rejects_expired_user_proof_before_runtime_dispatch():
+    runtime = FakeRuntime()
+    principal = AuthenticatedUserPrincipal(
+        "user:alice", "device-key-1", 1, "challenge-expired",
+        "noryx7-gateway", "browser-expired", "POST", "/v1/session",
+        "a" * 64, 100, 200,
+    )
+    adapter = RuntimeAdapter(runtime, wall_clock=lambda: 200)
+    with pytest.raises(PermissionError, match="authenticated_user_principal_expired"):
+        adapter.execute(
+            client_id="browser-expired", text="must not run",
+            execution_id="exec-expired", user_principal=principal,
+        )
+    assert runtime.last_task is None
+
+
+def test_browser_adapter_rejects_future_user_proof_before_runtime_dispatch():
+    runtime = FakeRuntime()
+    principal = AuthenticatedUserPrincipal(
+        "user:alice", "device-key-1", 1, "challenge-future",
+        "noryx7-gateway", "browser-future", "POST", "/v1/session",
+        "a" * 64, 100, 200,
+    )
+    adapter = RuntimeAdapter(runtime, wall_clock=lambda: 99)
+    with pytest.raises(PermissionError, match="authenticated_user_principal_expired"):
+        adapter.execute(
+            client_id="browser-future", text="must not run",
+            execution_id="exec-future", user_principal=principal,
+        )
+    assert runtime.last_task is None
