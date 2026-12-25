@@ -2362,3 +2362,63 @@ The code-level spine has advanced materially: the latest exact HEAD passes all s
 2. Carry the approval evidence digest through the immutable worker envelope and audit record, then prove that the same ActionGate/ToolExecutor/provider-ledger instances consume the grant before any provider callback. Add replay, changed-action, changed-principal, expired-key, revocation, restart and concurrent-consumption tests.
 3. In the same integration wave, retain the W03/W09 commit-before-memory invariant, W04 recovery fencing, W05/W12 indeterminate-effect fencing, W06 independent-verifier binding, W08 pre-byte egress admission, and W10/W11 authority-epoch binding. Any concurrency change must preserve these checks at dispatch and result admission.
 4. Re-run all six workflows on the resulting exact HEAD. This section records evidence and source findings; it does not mark W01–W12 production-complete.
+
+
+### Concurrent source-level integration audit — 2026-12-25 (follow-up)
+
+This audit was performed against the integration branch source after the exact-head CI refresh. It records source contracts, not claims of live deployment or independent external assurance.
+
+#### W01/W02/W05 — user identity, action consent and provider dispatch
+
+- `AuthenticatedUserPrincipal` is a typed projection of a verified gateway session. Its contract explicitly says it is not itself a signature, credential or authority token. It binds the gateway audience, POST session endpoint, client ID, challenge, request-body digest and validity interval.
+- `WorkerExecutionEnvelope` already distinguishes the runtime principal, worker identity and user principal. It binds the canonical action digest and carries user key/session metadata. Its own contract explicitly says the envelope is not an authority token. It currently has no dedicated user-action-approval statement digest, approval nonce or approval-key revocation epoch.
+- `AuthorizationAuthority` signs a canonical action fingerprint, execution ID, runtime principal ID/key fingerprint, expiry and one-shot nonce. Its signature is HMAC under the authority secret. This is a runtime grant, not proof that the end user approved the action.
+- `HypersynthRuntime` still accepts an injected callable resolver. The authenticated user principal is checked before invoking it, but the callable's output type is checked only as `AuthorizationGrant`; the action-consent evidence is not a first-class input to the grant authority.
+- `ToolExecutor` requires explicit effect classification, trusted runtime identity, authorization-required ActionSpec, grant, authority with trusted registry, execution ID, stable action ID and provider ledger for effectful capabilities. `ActionGate.authorize_and_execute` rechecks and atomically consumes the grant with identity admission before invoking the executor. This is a strong runtime gate, but it does not manufacture user consent.
+- **Decision:** preserve the existing one-shot grant and atomic consume path. Add a separate signed user-action-approval object and verifier; never overload `AuthenticatedUserPrincipal` or `AuthorizationGrant` to mean consent. The approval must bind the canonical full ActionSpec digest, execution, user key/version, runtime principal/key fingerprint, audience, issued/expiry time and unique nonce. Persist approval nonce consumption/revocation in the authority's durable transaction before grant issuance. Add the approval digest to the worker envelope and audit record.
+
+#### W03/W09 — state, memory and key lifecycle
+
+- `StateJournal` is file-backed SQLite with WAL/FULL, append-only sequence/recovery checks and optional authenticated encryption. Encryption depends on externally supplied cipher/key lifecycle; this is not a KMS/HSM implementation.
+- `SecureMemory` supports encrypted SQLite ciphertext persistence, but its key provider and key ID are caller-provided. A persisted ciphertext store is not equivalent to independently recoverable key custody.
+- Keep the ordering invariant: verified state commit first, memory promotion second; recover a committed-but-unpromoted memory record from the journal. Do not claim cross-database atomicity unless an outbox/transaction protocol and crash tests prove it.
+- **Decision:** next qualification must exercise crash at every boundary (before journal append, after journal commit, before memory promotion, during promotion, during key rotation and during restore), with the same stable key authority across process restart.
+
+#### W04 — runtime, workers and recovery
+
+- `AgentRuntime.start/heartbeat/require_online` call router/identity/clock dependencies outside the lifecycle lock and compare generation before publishing. `require_online` explicitly describes its result as a fresh status check, not an authorization lease.
+- `RecoveryController` provides bounded concurrent admission and epoch fencing; the canonical protected plan path remains sequential. The current source does not establish distributed lease ownership or cross-node cancellation.
+- **Decision:** keep plan execution sequential until every worker dispatch and result-admission path revalidates identity, qualification revision, action digest and Recovery epoch against the same canonical instances. Then test cancellation, lease expiry, worker replacement and revocation races before raising concurrency.
+
+#### W05/W12 — provider effects and financial finality
+
+- `ProviderOperationLedger` records prepared/dispatched/succeeded/not-applied/indeterminate and reconciled states. Strict receipt mode requires trusted provider receipts and can require verifier attestations. Generic caller-supplied digest reconciliation deliberately raises in strict mode rather than clearing uncertainty.
+- **Decision:** implement provider-specific reconciliation as a proof bundle: signed provider status/effect receipt, operation/request digest, provider identity/key version, execution context and independent verifier attestation. Keep indeterminate operations fenced until this proof is accepted. Settlement/finality must remain a separate financial authority, not inferred from provider success.
+
+#### W06/W07 — semantic verification and FINCH
+
+- `VerifierAttestation` binds verifier identity/key version, task digest, assessment digest, execution, Recovery epoch, verdict and expiry. Signature validation proves trusted issuer and evidence binding; it does not prove that the verifier's semantic assessment is correct or independently operated.
+- `FinchCalibration` seals one holdout evaluation per fitted model, rejects training/holdout evidence overlap and validates only when holdout Brier score improves on its baseline. This is a useful local statistical gate, not evidence that the holdout source is independent or representative.
+- **Decision:** establish separate verifier operators, signed provenance and non-overlapping holdout custody; preserve raw, calibrated and rejected outcomes in the audit trail.
+
+#### W08 — egress and transport
+
+- `EgressPolicy.authorize_connected_peer` derives the peer from the actual connected socket and checks it against a supplied resolved-address snapshot. The source explicitly disclaims OS firewall enforcement and prevention of API bypass.
+- **Decision:** all network-capable adapters must use one controlled transport that binds hostname, resolver snapshot, selected IP, TLS identity, redirect chain and connected peer before sending application bytes. Enforce a separate OS/platform egress policy; adapter checks alone are not a device-wide boundary.
+
+#### W10/W11 — qualification and federation
+
+- `FederationQuorum` evaluates signatures against one immutable membership epoch; `FederationVoteJournal` persists membership digests and votes and avoids running caller verifiers while caller-owned SQLite transactions are open. This is a durable local vote journal, not distributed consensus or replicated state.
+- `SecureBootChain` requires an externally provisioned anchor and a measurement callback; absent a hardware-backed platform measurement adapter it is not hardware attestation.
+- **Decision:** require signed reviewer/qualification evidence with key lifecycle and revocation, then separately qualify membership changes, quorum intersection, partitions, equivocation, node restart and replicated state. Hardware attestation needs a measured-boot adapter rooted in platform hardware.
+
+#### Consolidated acceptance order (parallel workstreams, one proof chain)
+
+1. W01/W02/W05: typed signed action approval → durable nonce/revocation check → existing one-shot grant → canonical Worker envelope → atomic ActionGate consumption → provider ledger.
+2. W03/W09: durable state commit → recoverable memory promotion → external key custody and crash/restore/rotation tests.
+3. W04/W10/W11: identity + qualification + epoch revalidation at dispatch/result admission; signed reviewer authority; federation partition/reconfiguration/replication tests.
+4. W05/W12: provider-signed effect receipt + independent verifier + separate settlement finality; indeterminate remains fenced otherwise.
+5. W06/W07: independently governed semantic verifier and sealed, provenance-backed holdout validation.
+6. W08: single controlled transport plus OS-level egress enforcement and platform/radio controls.
+
+No new runtime code was changed by this audit. The existing source gates remain fail-closed; implementation changes must land with adversarial regression tests and be evaluated on their exact resulting HEAD. W01–W12 remain partial until their external authorities and platform acceptance gates are demonstrated.
