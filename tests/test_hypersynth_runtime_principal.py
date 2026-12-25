@@ -51,7 +51,7 @@ def test_runtime_rejects_malformed_authenticated_principal_before_kernel():
 def test_runtime_forwards_distinct_authenticated_user_principal_to_kernel():
     from core.contracts import AuthenticatedUserPrincipal
 
-    runtime = HypersynthRuntime()
+    runtime = HypersynthRuntime(wall_clock=lambda: 150)
     user = AuthenticatedUserPrincipal(
         "user:alice", "device-key-1", 1, "challenge-1",
         "noryx7-gateway", "browser-1", "POST", "/v1/session",
@@ -140,3 +140,50 @@ def test_runtime_rejects_non_callable_provider_approval_resolver():
     assert result["status"] == "rejected"
     assert result["phase"] == "authorization"
     assert result["verification"].reason == "authorization_grant_resolver_invalid"
+
+
+def test_runtime_rejects_expired_authenticated_user_principal_before_kernel():
+    runtime = HypersynthRuntime(wall_clock=lambda: 200)
+    calls = []
+    runtime.kernel.run = lambda task, **kwargs: calls.append(task.task_id) or {"status": "completed"}
+    user = __import__("core.contracts", fromlist=["AuthenticatedUserPrincipal"]).AuthenticatedUserPrincipal(
+        "user:alice", "device-key-1", 1, "challenge-expired",
+        "noryx7-gateway", "browser-expired", "POST", "/v1/session",
+        "a" * 64, 100, 200,
+    )
+    task = TaskSpec(
+        "browser:expired", "browser_request", "hello", "hello",
+        {"_noryx7_origin": "noryx-browser", "_noryx7_client_id": "browser-expired"},
+        execution_id="execution-expired",
+    )
+    result = runtime.run(
+        task, session_client_id="browser-expired",
+        authenticated_user_principal=user,
+    )
+    assert result["status"] == "rejected"
+    assert result["verification"].reason == "authenticated_user_principal_expired"
+    assert calls == []
+
+
+def test_runtime_rejects_future_authenticated_user_proof_before_kernel():
+    runtime = HypersynthRuntime(wall_clock=lambda: 99)
+    calls = []
+    runtime.kernel.run = lambda task, **kwargs: calls.append(task.task_id) or {"status": "completed"}
+    from core.contracts import AuthenticatedUserPrincipal
+    user = AuthenticatedUserPrincipal(
+        "user:alice", "device-key-1", 1, "challenge-future",
+        "noryx7-gateway", "browser-future", "POST", "/v1/session",
+        "a" * 64, 100, 200,
+    )
+    task = TaskSpec(
+        "browser:future", "browser_request", "hello", "hello",
+        {"_noryx7_origin": "noryx-browser", "_noryx7_client_id": "browser-future"},
+        execution_id="execution-future",
+    )
+    result = runtime.run(
+        task, session_client_id="browser-future",
+        authenticated_user_principal=user,
+    )
+    assert result["status"] == "rejected"
+    assert result["verification"].reason == "authenticated_user_principal_expired"
+    assert calls == []
