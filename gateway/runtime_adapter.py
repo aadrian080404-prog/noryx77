@@ -50,6 +50,8 @@ class RuntimeAdapter:
             or user_principal.session_client_id != client_id
         ):
             raise PermissionError("authenticated_user_principal_binding_invalid")
+        if user_principal is not None and user_principal.is_gateway_verified() is not True:
+            raise PermissionError("authenticated_user_principal_unverified")
         if user_principal is not None:
             now = self.wall_clock()
             if (
