@@ -167,3 +167,45 @@ Repository integrity at this snapshot:
 - `architecture-freeze-2026-09-06`: `0eb4994d951327625e1fe0590f44b54d90f7dd22`.
 - Both protected references remain unchanged.
 - The CI snapshot applies to the exact PR HEAD above. This register update itself is documentation-only and advances the branch; its resulting HEAD requires its own exact-head workflow verification before the next closure snapshot.
+
+
+## 9. Concurrent workstream source audit — exact PR HEAD `48424b57a97c649280ac6874d3502f1e0aea2c35` (2026-12-26)
+
+This section supersedes the earlier current-status statements for PR HEAD `b71f15f...`. The PR is still open, draft and unmerged.
+
+### Exact-head verification
+- NORYX7 Tests: **1,907 passed, 37 subtests passed**.
+- NORYX7 Core Verification: **1,907 passed, 37 subtests passed**.
+- JARVIS Polyglot: Python, Rust and Go jobs succeeded.
+- Runner Smoke: succeeded.
+- Source Secrecy: succeeded.
+- Foundation Verification: compile, complete pytest suite and setup steps succeeded; **NORYX Browser verification is still running**. Therefore the exact-head gate is **5/6 workflows complete**, not 6/6.
+- Workflow run IDs: Tests `51863877708`; Core `51863877787`; Foundation `51863877668`; JARVIS `51863877771`; Runner Smoke `51863877673`; Source Secrecy `51863877698`.
+- Tests and Core logs both report 1,907 passed and 37 subtests passed. The Foundation job has not yet published its final summary.
+
+### Cross-workstream source findings
+- **W01 — principal authority:** `gateway/principal_proof.py` has Ed25519 enrollment/challenge primitives, durable one-time challenge state, key revocation checks, and a revocation-stable principal lease. The separate architecture contract still records that this principal is not propagated through gateway session issuance into the canonical worker path. Session authentication remains distinct from explicit user approval of an effect.
+- **W02 — execution:** `WorkerExecutionEnvelope` binds task, execution, worker, qualification, recovery epoch, route, capability, action digest and optional user-request fields. It is still an evidence container, not an authority token. Protected-profile composition must make it mandatory and validate it from server-owned sources before dispatch and commit.
+- **W03 — persistence:** encrypted memory supports atomic batches and durable ciphertext storage. It remains a separate store from StateJournal; a cross-store atomic commit is not established. External key custody and restart recovery depend on supplied key lifecycle/provider configuration.
+- **W04 — Recovery:** SQLite `run_if_normal` uses `BEGIN IMMEDIATE` to serialize a bounded critical operation with cross-controller transitions. SQLite `run_concurrent_if_normal` correctly rejects with `durable_concurrent_admission_unavailable`; in-memory bounded admission is not a distributed lease.
+- **W05/W12 — external effects:** ProviderOperationLedger records request identity, attempts and effect status; proof bundles and receipt trust stores provide stricter evidence paths. The ledger remains an integration seam unless the actual canonical gateway dispatch and provider reconciliation paths require it. A provider assertion does not alone prove settlement finality.
+- **W06 — verification:** current output checks and agent-result verification do not constitute an independent semantic proof engine. Strict protected profiles must reject commit when the independently operated verifier/attestation authority is absent, stale or mismatched.
+- **W07 — FINCH:** isotonic calibration requires distinct training and holdout evidence and consumes one holdout decision per fit. It still cannot claim calibrated real-world probabilities without independently sourced, representative evidence and drift monitoring.
+- **W08 — egress:** policy binds a request to an allow-listed host/port/protocol, an unexpired lease and, where used, a connected socket peer contained in a trusted resolver snapshot. It remains application-level enforcement, not a universal OS firewall, DNS pin, redirect policy or radio kill switch.
+- **W09 — key lifecycle:** encrypted memory/journal and local key lifecycle controls exist, but external KMS/HSM custody, authority rotation, recovery, revocation propagation and deployment attestation remain external closure gates.
+- **W10 — qualification:** skill qualification has durable lifecycle and dispatch/result admission gates when configured. Evidence digests and local reviewer callbacks are not a federated signed accreditation authority.
+- **W11 — federation:** quorum evaluation binds votes to a fixed membership digest, epoch and proposal digest; vote journal persists evidence. This is not membership reconfiguration, leader/fault protocol, replicated state machine or distributed consensus.
+- **NORYX Browser / Android:** Foundation is still executing the browser verification on this HEAD. A passing Python suite does not establish Android Keystore enrollment, production pairing or OS-level network enforcement.
+
+### Next implementation gates — proceed as one dependency graph
+1. W01/W02/W10: establish server-owned principal context → explicit signed action approval → exact skill qualification snapshot → immutable worker envelope. The approval must bind canonical action digest, audience, principal/key version, execution ID, nonce/challenge, policy revision, recovery epoch and expiry/revocation state. Authentication alone must never satisfy approval.
+2. W02/W04/W05/W12: define durable operation admission with a unique lease ID, execution/action digest, provider operation ID and Recovery epoch. Fence new admissions during transition; stale workers must be unable to dispatch, reconcile or commit. Expiry/reclamation must not replay an indeterminate remote effect.
+3. W03/W05/W06/W12: define the commit protocol across provider receipt, independent verification, StateJournal and encrypted memory. Distinguish observed, independently verified, reconciled, committed and memory-published states. Crash injection must cover every boundary; do not claim cross-database atomicity where it is absent.
+4. W06/W07/W10/W11: separate trust roots and evidence provenance for verifier, calibration dataset, reviewer qualification and federation membership. No self-attestation or caller-supplied boolean may promote evidence to trusted status.
+5. W08/W09 and Android: connect application controls to platform-enforced socket/DNS/redirect policy, radio permissions, hardware-backed keys, enrollment and revocation. Keep unsupported platform controls disabled rather than represented as effective.
+
+### Protected references
+- `main`: `7d900bc75843ea968aa5886d251dbfac83a5d93c`.
+- `architecture-freeze-2026-09-06`: `0eb4994d951327625e1fe0590f44b54d90f7dd22`.
+- Both remained unchanged during this audit.
+- This section is documentation-only. Its resulting commit must receive a fresh exact-HEAD CI check; prior results do not transfer.
