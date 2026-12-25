@@ -118,6 +118,42 @@ class UserActionApprovalTests(unittest.TestCase):
         )
         self.assertFalse(self._verify(approval))
 
+    def test_concurrent_verifier_instances_consume_nonce_at_most_once(self):
+        import threading
+
+        second = UserActionApprovalVerifier(self.registry, self.verifier_path, clock=lambda: self.now)
+        approval = self._approval()
+        barrier = threading.Barrier(2)
+        results = []
+        errors = []
+
+        def consume(verifier):
+            try:
+                barrier.wait(timeout=3)
+                results.append(verifier.verify_and_consume(
+                    self.action, principal_id="user:alice", key_id="device-key-a",
+                    key_version=1, policy_revision="policy-17", recovery_epoch=9,
+                    approval=approval,
+                ))
+            except Exception as exc:
+                errors.append(exc)
+
+        threads = [
+            threading.Thread(target=consume, args=(self.verifier,)),
+            threading.Thread(target=consume, args=(second,)),
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=5)
+        second.close()
+        self.assertFalse(any(thread.is_alive() for thread in threads))
+        self.assertEqual(errors, [])
+        self.assertEqual(sorted(results), [False, True])
+
+    def test_bool_integer_substitution_in_approval_is_rejected(self):
+        approval = self._approval(key_version=True)
+        self.assertFalse(self._verify(approval))
     def test_invalid_signature_is_rejected(self):
         approval = self._approval()
         forged = UserActionApproval(
