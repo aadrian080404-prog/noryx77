@@ -2639,3 +2639,60 @@ Observed on this exact code HEAD:
 - Foundation Verification: Python compile and complete pytest steps passed; NORYX Browser verification was still running at the latest observation. No Foundation overall pass is claimed here.
 
 The six-workflow gate must be checked again on the final PR HEAD after this inventory update. No production-readiness or cross-store atomicity claim is made.
+
+
+
+### Fifth concurrent implementation pass — W02/W04/W05/W06/W07/W08/W09/W11/W12 (2026-12-25)
+
+#### W02/W04 — connect bounded recovery admission to the canonical worker adapter
+
+The worker adapter now selects the recovery boundary according to the guarantees actually available:
+
+- An exact in-memory `RecoveryController` may use `run_concurrent_if_normal` for non-envelope worker execution. The controller counts active operations under its condition lock; transitions fence new admissions and wait for admitted operations to drain before changing state/epoch.
+- Durable SQLite Recovery continues to use `run_if_normal`; this preserves the existing cross-controller/process SQLite write fence. No process-local counter is treated as a durable lease.
+- Strict `WorkerExecutionEnvelope` execution remains on `run_if_normal`, including the ToolExecutor/capability path. This preserves the stricter serialized admission contract and its existing epoch-validation expectations.
+- Foreign/test recovery adapters retain their established `run_if_normal` interface. The adapter does not assume that an arbitrary object implements the new concurrency API.
+- The worker-level regression tests cover bounded in-memory admission and the durable serialized path. An initial CI run exposed three failures in compatibility, strict-envelope fencing and test-thread error capture; those failures were corrected rather than waived.
+
+Code commits:
+- `b5c5badb0480d3a9625d142ea7f22ebd30194fe6` — preserve strict serialized worker recovery boundary and adapter compatibility.
+- `6e89ca790b85505c71a0659172e85aba36aec71b` — correct the concurrency regression test's thread error capture.
+- `21bb6515d74257d91070a96c6145991c1830d70b` — keep strict envelope capability execution serialized as well as direct-agent execution.
+
+This is a worker-boundary admission improvement, not yet parallel execution of HYPERSYNTH plan steps. The canonical HYPERSYNTH plan loop still dispatches its assignments sequentially; AgentCoordinator is not substituted into that loop. The strict protected envelope profile remains serialized until a durable lease/fencing protocol can replace the long-lived SQLite transaction without weakening incident ordering.
+
+#### W05/W12 — provider and Recovery ordering remains an explicit open gate
+
+Source review confirms that `ResilientProviderExecutor` snapshots and rechecks the Recovery epoch around provider dispatch. In the canonical strict worker path, the outer worker Recovery guard fences the full ToolExecutor/provider call. The durable guard still owns a SQLite `BEGIN IMMEDIATE` transaction while that callback runs, so a slow provider can delay Recovery transitions. The provider's remote effect and local ledger commit remain separate systems; no atomicity or settlement-finality claim is made.
+
+The next safe replacement remains a durable bounded operation-admission lease with:
+- execution ID, exact action digest, provider operation ID and Recovery epoch binding;
+- short admission/closure transactions, with provider I/O outside the SQLite write transaction;
+- transition semantics that stop new leases, drain or expire existing leases and advance the epoch before reopening;
+- stale-worker fencing at result/receipt admission; and
+- no replay of an indeterminate provider operation merely because a lease expired.
+
+#### W01/W03/W06/W07/W08/W09/W10/W11 — parallel acceptance obligations retained
+
+- W01: a first-class user-signed approval artifact and durable replay/revocation semantics remain missing at the runtime boundary; authenticated session identity is not consent.
+- W03: StateStore/offline queue reconciliation now has a StateStore version fence, but the two stores still do not share one crash-atomic transaction.
+- W06: result-shape and identity checks do not yet constitute independent semantic proof.
+- W07: FINCH holdout separation/calibration logic does not establish a trusted external dataset or real-world calibration.
+- W08: application egress policy is not OS firewall, universal socket, DNS pinning or physical radio enforcement.
+- W09: external KMS/HSM custody, attested key lifecycle, rotation, revocation and recovery remain open.
+- W10/W11: local qualification/identity registries and fixed-epoch vote journaling are not federated accreditation or membership-reconfigurable distributed consensus.
+- W12: signed provider receipts and independent verifier attestations still require a cross-store Recovery/ledger ordering proof and provider-specific settlement semantics.
+
+#### Exact-head verification — `21bb6515d74257d91070a96c6145991c1830d70b`
+
+Observed on this exact PR HEAD:
+- NORYX7 Tests: **1,902 passed, 37 subtests passed**.
+- Core Verification: **1,902 passed, 37 subtests passed**.
+- JARVIS Polyglot: Python, Rust and Go jobs passed.
+- Source Secrecy: passed.
+- Runner Smoke: passed.
+- Foundation Verification: still pending with no jobs returned by the Actions API at the latest observation; no Foundation pass is claimed.
+
+The preceding code HEAD `6e89ca790b85505c71a0659172e85aba36aec71b` also passed NORYX7 Tests and Core Verification with 1,902 passed and 37 subtests; its Foundation workflow was still in progress at the last observation. Results are not transferred between HEADs.
+
+PR #213 remains open, draft and unmerged. `main` and `architecture-freeze-2026-09-06` remain untouched. This entry does not mark W01–W12 complete or claim production readiness.
