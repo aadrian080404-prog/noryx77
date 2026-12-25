@@ -119,3 +119,28 @@ def test_hypersynth_propagates_authenticated_principal_to_canonical_worker():
     runtime.run(_task(task_id="principal-propagation"), authenticated_principal=principal)
 
     assert captured["authenticated_principal"] is principal
+
+def test_hypersynth_preserves_sensitive_task_risk_in_uif_assessment():
+    verifier = VerificationEngine()
+    router = ResourceRouter()
+    router.register(DeterministicAgent(verifier))
+    runtime = Hypersynth(verifier, router, max_steps=1, max_agents=1)
+
+    sensitive_task = TaskSpec(
+        task_id="uif-sensitive-risk",
+        task_type="conversation",
+        objective="Explain this software architecture",
+        input="Please analyze the code and architecture.",
+        constraints={},
+        verification_requirements=("agent_result",),
+        risk_class="sensitive",
+        execution_id="execution-uif-sensitive-risk",
+    )
+
+    result = runtime.run(sensitive_task)
+
+    assert result["status"] == "completed_uncommitted"
+    assessment = result["universal_intelligence"].assessments[0]
+    assert assessment.risk_level == "sensitive"
+    assert result["universal_intelligence"].commit_eligible is False
+
