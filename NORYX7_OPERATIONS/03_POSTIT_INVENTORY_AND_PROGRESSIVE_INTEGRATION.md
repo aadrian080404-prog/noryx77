@@ -2463,3 +2463,53 @@ This follow-up closes the previously pending CI observation and rechecks the cro
 6. Treat the six passing workflows as CI evidence for this exact source revision only. Every subsequent commit must be evaluated on its own exact HEAD.
 
 No runtime source or test file was modified in this follow-up. This entry records the exact 6/6 closure and consolidated implementation gates; W01–W12 remain partial and are not represented as production-complete.
+
+
+
+### Concurrent continuation — exact source HEAD 2026-12-25
+
+This entry continues the W01–W12 audit from the preceding cycle. The source branch advanced by one documentation-only commit after `0c091def6d3861eae5d211475da42b0d66588ef1`; the current PR head at inspection was `95e7619c4fe84f88e010c102b08876bc9d775e0b`. Comparing these two commits confirms that the intervening change modified only this operations inventory, with no runtime or test-source changes.
+
+#### Exact-head CI observation
+
+- Queried GitHub Actions for the exact source HEAD `95e7619c4fe84f88e010c102b08876bc9d775e0b`.
+- All six associated workflows completed with conclusion `success`: NORYX7 tests, NORYX7 Core Verification, NORYX7 Source Secrecy, NORYX7 Runner Smoke, NORYX7 JARVIS Polyglot Verification and NORYX7 Foundation Verification.
+- This is a 6/6 workflow result for that exact HEAD. No test-count total is asserted in this entry.
+- PR #213 remained open, draft and unmerged, based on `7d900bc75843ea968aa5886d251dbfac83a5d93c`. The frozen architecture baseline remains outside the write target.
+
+#### Updated W01/W02 authorization-to-worker source audit
+
+- `HypersynthRuntime.run` now calls the injected `authorization_grant_resolver` with the exact `ActionSpec`, authenticated runtime principal and `AuthenticatedUserPrincipal`. Resolver exceptions fail closed as `authorization_approval_failed`; a missing or wrong-type result fails closed as `authorization_grant_missing_or_invalid`.
+- The source comment explicitly states that a verified user session is identity context, not action consent, and that the resolver must independently validate approval for the exact action, execution and runtime principal before issuing the one-shot grant.
+- This is a meaningful integration seam: the resolver is no longer called with only an action or an unbound session. However, the runtime contract still accepts an arbitrary injected callable and validates its returned value as `AuthorizationGrant`; it does not itself require a typed signed approval statement, a separately verifiable approval digest, or durable approval-nonce consumption.
+- `WorkerExecutionEnvelope` binds `action_spec_digest` and the distinct user-session fields (principal, key ID/version, challenge, client ID, request-body digest, audience, method, target and validity interval). It has no first-class approval-statement digest, approval nonce or approval-key revocation epoch. Its own contract correctly says the envelope is not an authority token.
+- **Decision:** preserve the resolver seam and one-shot grant/ActionGate flow. The next code gate is to make the approval evidence a typed, immutable contract, validate its signature and user-key status through an explicit trust authority, persist replay consumption before grant issuance, and bind its digest into the worker envelope and audit. Do not silently treat the resolver's callable return as proof of approval.
+
+#### Concurrent W01–W12 status refresh
+
+| Segment | Verified local foundation | Remaining gate |
+|---|---|---|
+| W01 Identity | Distinct runtime/user principals; durable grant replay and identity-revocation state. | Typed signed action approval, durable approval nonce/revocation, external key governance. |
+| W02 Worker | Canonical envelope binds action digest, worker/runtime identities, qualification, recovery epoch and session claims. | Approval digest and proof validation at dispatch and result admission. |
+| W03 State/Memory | WAL/FULL journal, commit-before-memory ordering, recovery of committed-but-unpromoted memory. | Cross-store crash protocol and key rotation/restore qualification. |
+| W04 Recovery | Recovery epoch fencing, shared protected fabric and sequential protected plan path. | Distributed leases/cancellation and complete revalidation on every dispatch/result path. |
+| W05 Provider | Stable operation IDs, persistent operation ledger, signed-receipt support and indeterminate-state fencing. | Provider-specific signed proof-bundle reconciliation integrated with canonical dispatch. |
+| W06 Verification | Typed verifier attestations bind task/assessment/execution/recovery evidence. | Independent verifier operation, source provenance and semantic qualification. |
+| W07 FINCH | Holdout separation and local calibration acceptance checks. | Independent holdout custody, representativeness and drift governance. |
+| W08 Egress | Application-level connected-peer admission and constrained direct research/provider paths. | One controlled transport, TLS/redirect/DNS binding and OS/platform egress enforcement. |
+| W09 Keys | Encrypted persistence with externally supplied key-provider boundary. | KMS/HSM, rotation, revocation, backup and disaster recovery. |
+| W10 Qualification | Local qualification lifecycle and fail-closed dispatch checks. | Signed external reviewer authority and independently governed lifecycle. |
+| W11 Federation | Membership epoch/digest and durable local vote journal. | Distributed consensus, partition/reconfiguration/equivocation and replicated state. |
+| W12 Financial Integrity | Provider operation identity, append-only effect history and receipt/attestation hooks. | Separate settlement authority, finality and independently auditable financial records. |
+
+#### Next integrated acceptance cycle
+
+1. W01/W02/W05: typed signed approval → trusted user-key/revocation verification → durable nonce consumption → existing one-shot grant → envelope approval digest → ActionGate atomic consumption → provider ledger.
+2. W03/W09: inject crash tests at every state-journal/memory-promotion boundary and key rotation/restore boundary; prove recovery from persisted evidence without assuming cross-database atomicity.
+3. W04/W10/W11: bind identity, exact qualification revision, action digest and recovery epoch at both dispatch and result admission; keep the protected path sequential until cancellation and lease races are proven.
+4. W05/W12/W06: reconcile indeterminate provider operations only from a signed provider proof bundle plus independent verifier evidence; keep settlement/finality separate from provider success.
+5. W07: qualify calibration only with independently custodied holdout provenance and drift controls.
+6. W08: make all network-capable adapters use a single controlled transport and separately enforce platform/OS egress policy.
+7. Re-run all six workflows on the exact new HEAD created by this inventory update. The 6/6 result above applies only to `95e7619c4fe84f88e010c102b08876bc9d775e0b`.
+
+No runtime source or test file was changed in this cycle. This is a source-backed continuation and updated acceptance map, not a declaration that W01–W12 are production-complete.
