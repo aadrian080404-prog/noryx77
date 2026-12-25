@@ -111,7 +111,7 @@ class NoryxGateway:
                     key_id=identity["key_id"],
                     key_version=identity["key_version"],
                 ):
-                    user_principal = AuthenticatedUserPrincipal(
+                    user_principal = AuthenticatedUserPrincipal._from_verified_gateway_session(
                         principal_id=identity["principal_id"],
                         key_id=identity["key_id"],
                         key_version=identity["key_version"],
