@@ -210,10 +210,11 @@ def test_browser_adapter_preserves_explicit_falsey_runtime():
 
 def test_browser_adapter_rejects_expired_user_proof_before_runtime_dispatch():
     runtime = FakeRuntime()
-    principal = AuthenticatedUserPrincipal(
-        "user:alice", "device-key-1", 1, "challenge-expired",
-        "noryx7-gateway", "browser-expired", "POST", "/v1/session",
-        "a" * 64, 100, 200,
+    principal = AuthenticatedUserPrincipal._from_verified_gateway_session(
+        principal_id="user:alice", key_id="device-key-1", key_version=1,
+        challenge_id="challenge-expired", audience="noryx7-gateway",
+        session_client_id="browser-expired", method="POST", target="/v1/session",
+        body_sha256="a" * 64, issued_at=100, expires_at=200,
     )
     adapter = RuntimeAdapter(runtime, wall_clock=lambda: 200)
     with pytest.raises(PermissionError, match="authenticated_user_principal_expired"):
@@ -226,10 +227,11 @@ def test_browser_adapter_rejects_expired_user_proof_before_runtime_dispatch():
 
 def test_browser_adapter_rejects_future_user_proof_before_runtime_dispatch():
     runtime = FakeRuntime()
-    principal = AuthenticatedUserPrincipal(
-        "user:alice", "device-key-1", 1, "challenge-future",
-        "noryx7-gateway", "browser-future", "POST", "/v1/session",
-        "a" * 64, 100, 200,
+    principal = AuthenticatedUserPrincipal._from_verified_gateway_session(
+        principal_id="user:alice", key_id="device-key-1", key_version=1,
+        challenge_id="challenge-future", audience="noryx7-gateway",
+        session_client_id="browser-future", method="POST", target="/v1/session",
+        body_sha256="a" * 64, issued_at=100, expires_at=200,
     )
     adapter = RuntimeAdapter(runtime, wall_clock=lambda: 99)
     with pytest.raises(PermissionError, match="authenticated_user_principal_expired"):
