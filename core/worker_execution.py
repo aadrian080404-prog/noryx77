@@ -390,6 +390,22 @@ class CanonicalWorkerAdapter:
         self.recovery = recovery
         self.identity_registry = identity_registry
 
+    def _run_recovery_guarded(self, operation, *, expected_epoch=None):
+        """Use bounded concurrent admission only when its fence is process-local.
+
+        Durable SQLite recovery keeps the existing serialized transaction fence;
+        its cross-process concurrent lease protocol is deliberately not inferred.
+        """
+        if self.recovery is None:
+            return operation()
+        if self.recovery.durable:
+            return self.recovery.run_if_normal(
+                operation, expected_epoch=expected_epoch,
+            )
+        return self.recovery.run_concurrent_if_normal(
+            operation, expected_epoch=expected_epoch,
+        )
+
     def execute(
         self, agent, task: TaskSpec, action: ActionSpec, *,
         calls_used: int, execution_id: str, recovery_epoch=None,
@@ -530,12 +546,9 @@ class CanonicalWorkerAdapter:
                     action, calls_used=calls_used, execution_id=execution_id,
                     principal=authenticated_principal, **tool_authorization,
                 )
-                if self.recovery is not None:
-                    capability_output, capability_check = self.recovery.run_if_normal(
-                        operation, expected_epoch=expected_recovery_epoch,
-                    )
-                else:
-                    capability_output, capability_check = operation()
+                capability_output, capability_check = self._run_recovery_guarded(
+                    operation, expected_epoch=expected_recovery_epoch,
+                )
                 if not isinstance(capability_check, VerificationResult) or not capability_check.is_well_formed() or not capability_check.valid:
                     check = capability_check if isinstance(capability_check, VerificationResult) and capability_check.is_well_formed() else VerificationResult(False, "execution", "invalid_capability_verification")
                     return WorkerStepExecution(None, check)
@@ -578,12 +591,9 @@ class CanonicalWorkerAdapter:
                     calls_used=calls_used, execution_id=execution_id,
                     **principal_kwargs, **action_authorization,
                 )
-            if self.recovery is not None:
-                decision, result = self.recovery.run_if_normal(
-                    operation, expected_epoch=expected_recovery_epoch,
-                )
-            else:
-                decision, result = operation()
+            decision, result = self._run_recovery_guarded(
+                operation, expected_epoch=expected_recovery_epoch,
+            )
             if not getattr(decision, "allowed", False):
                 check = getattr(decision, "verification", None)
                 if isinstance(check, VerificationResult) and check.is_well_formed():
