@@ -209,3 +209,49 @@ This section supersedes the earlier current-status statements for PR HEAD `b71f1
 - `architecture-freeze-2026-09-06`: `0eb4994d951327625e1fe0590f44b54d90f7dd22`.
 - Both remained unchanged during this audit.
 - This section is documentation-only. Its resulting commit must receive a fresh exact-HEAD CI check; prior results do not transfer.
+
+
+## 10. Concurrent security-chain continuation — exact PR HEAD `fc7fbd10c8da8a8b464c1397464219bdc888a4d4` (2026-12-26)
+
+This section records the next implementation and cross-workstream audit snapshot. It supersedes status claims for earlier PR heads only where explicitly stated.
+
+### Exact-head verification
+- NORYX7 Tests: **success**.
+- NORYX7 Core Verification: **success**.
+- JARVIS Polyglot Verification: **success** (Python, Rust and Go).
+- Runner Smoke: **success**.
+- Source Secrecy: **success**.
+- Foundation Verification: compile and complete pytest suite succeeded; **Verify NORYX Browser was still running** at the last observation. Do not mark the six-workflow gate complete until that workflow concludes.
+- Run IDs: Tests `51864662950`; Core `51864662995`; Foundation `51864662970`; JARVIS `51864662978`; Runner Smoke `51864662960`; Source Secrecy `51864662947`.
+
+### Code changes on this branch
+- `gateway/runtime_adapter.py` and `core/hypersynth_runtime.py`: validate authenticated user-principal proof time bounds against a trusted runtime wall clock before dispatch/kernel entry. Expired and not-yet-valid proofs are rejected. The clock is injectable for deterministic tests.
+- `tests/test_runtime_adapter.py` and `tests/test_hypersynth_runtime_principal.py`: add expired/future proof regression cases and assert no runtime/kernel dispatch occurs.
+- `core/actions.py`: authorization action canonicalization now admits exact built-in JSON-compatible types only, rejects subclasses that could execute overridden methods, and enforces bounded depth, node count, key/string size and aggregate canonical payload size.
+- `core/test_authorization_grants.py`: add regression tests for hostile mapping/list subclasses, cycles, excessive depth and oversized values.
+- These changes strengthen proof freshness and the integrity/boundedness of the action digest. They do **not** create a user-signed consent artifact, durable cross-process operation leases, cross-database atomicity, or platform-level network enforcement.
+
+### Cross-workstream audit at this HEAD
+- **W01/W02:** Gateway and HYPERSYNTH now both check principal proof freshness. This closes the time-validity gap at those two boundaries. Principal authentication still does not equal user consent for a specific external effect. The worker envelope remains evidence binding, not authority by itself.
+- **W03/W05/W06/W12:** ProviderOperationLedger already supports signed provider receipts and optional independent verifier attestations under strict configuration, rejects unsigned terminal success in strict receipt mode, and preserves append-only event history. Receipt verification callbacks run outside the ledger lock; final state transition uses a compare-and-commit transaction. Recovery context is re-read, but its store and the provider ledger remain separate; this is not cross-database atomicity.
+- **W04:** Durable Recovery continues to serialize critical work with `BEGIN IMMEDIATE` and rejects process-local concurrent admission for SQLite-backed controllers. Do not relax this gate until durable leases, cross-process fencing, safe expiry/reclamation and indeterminate-effect handling exist.
+- **W07:** FINCH calibration still needs independent representative training/holdout evidence and drift monitoring before real-world calibration claims.
+- **W08:** EgressPolicy validates canonical host/peer addresses, a live expiring network lease, an allow-list rule and (when used) the actual connected socket peer against a trusted resolver snapshot. It is not an OS firewall, redirect control, universal socket boundary or radio kill switch.
+- **W09:** Local encrypted persistence and key-provider seams exist; production KMS/HSM custody, hardware-backed enrollment, rotation, recovery, revocation propagation and deployment attestation remain open.
+- **W10:** Skill qualification lifecycle and envelope revalidation exist when configured; reviewer callback/evidence digests are not a federated signed accreditation root.
+- **W11:** FederationQuorum binds each vote to the exact fixed membership digest, epoch and proposal digest and rejects duplicate/nonmember/invalid votes. Its signature verifier is supplied by composition; membership reconfiguration, leader/fault protocol, replicated state machine and distributed consensus are not implemented by this primitive.
+- **Recovery verification:** `RecoveryController.verify(True)` is an explicit state-machine transition gate, not cryptographic proof. The caller must be a trusted verification authority in the composition. Do not treat the boolean argument as an attestation or use it to certify a real deployment.
+
+### Next integrated implementation gates
+1. Add a first-class user-signed action approval distinct from the authenticated session and agent/runtime AuthorizationGrant. Bind exact action digest, audience, principal/key version, execution ID, one-time challenge/nonce, policy revision, Recovery epoch, expiry and live revocation.
+2. Connect canonical worker admission to a durable operation lease and Recovery fencing protocol. Do not allow an expired lease to replay an indeterminate provider operation.
+3. Establish a commit/recovery protocol across provider receipt, independent verifier, StateJournal and encrypted memory with explicit crash-recovery transitions; do not claim atomicity across separate SQLite stores.
+4. Require independently anchored verifier, reviewer, calibration and federation trust roots for protected profiles. A callback returning `True` is not itself proof of independence.
+5. Keep network and device controls fail-closed until Android Keystore enrollment and OS-enforced network/radio boundaries are actually wired and tested.
+
+### Repository integrity
+- PR #213 remains open, draft and unmerged.
+- `main`: `7d900bc75843ea968aa5886d251dbfac83a5d93c`.
+- `architecture-freeze-2026-09-06`: `0eb4994d951327625e1fe0590f44b54d90f7dd22`.
+- Both protected references remained unchanged during this continuation.
+- This register update is documentation-only. Its resulting commit requires its own exact-HEAD CI run; previous workflow results do not transfer.
