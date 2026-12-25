@@ -154,6 +154,53 @@ class UserActionApprovalTests(unittest.TestCase):
     def test_bool_integer_substitution_in_approval_is_rejected(self):
         approval = self._approval(key_version=True)
         self.assertFalse(self._verify(approval))
+
+    def test_hypersynth_grant_resolver_requires_signed_user_approval(self):
+        from .actions import AuthorizationAuthority
+        from .contracts import AuthenticatedUserPrincipal
+        from .identity import AgentIdentityAuthority
+        from .user_approval import UserApprovalGrantResolver
+
+        worker, _ = AgentIdentityAuthority.generate("worker:one")
+        user = AuthenticatedUserPrincipal._from_verified_gateway_session(
+            principal_id="user:alice", key_id="device-key-a", key_version=1,
+            challenge_id="challenge-1", audience="noryx7-gateway",
+            session_client_id="browser-1", method="POST", target="/v1/session",
+            body_sha256="a" * 64, issued_at=self.now - 10, expires_at=self.now + 100,
+        )
+        authority = AuthorizationAuthority(b"g" * 32, clock=lambda: float(self.now))
+        approval = self._approval()
+        resolver = UserApprovalGrantResolver(
+            self.verifier, authority, lambda action, principal: approval,
+            policy_revision="policy-17",
+            recovery_epoch_resolver=lambda: 9,
+        )
+        grant = resolver(self.action, worker, user)
+        self.assertTrue(authority.verify(
+            self.action, self.action.execution_id, grant, principal=worker,
+        ))
+
+    def test_hypersynth_grant_resolver_rejects_unsealed_user_identity(self):
+        from .actions import AuthorizationAuthority
+        from .contracts import AuthenticatedUserPrincipal
+        from .identity import AgentIdentityAuthority
+        from .user_approval import UserApprovalGrantResolver
+
+        worker, _ = AgentIdentityAuthority.generate("worker:two")
+        user = AuthenticatedUserPrincipal(
+            "user:alice", "device-key-a", 1, "challenge-2",
+            "noryx7-gateway", "browser-2", "POST", "/v1/session",
+            "a" * 64, self.now - 10, self.now + 100,
+        )
+        resolver = UserApprovalGrantResolver(
+            self.verifier, AuthorizationAuthority(b"h" * 32),
+            lambda action, principal: self._approval(),
+            policy_revision="policy-17",
+            recovery_epoch_resolver=lambda: 9,
+        )
+        with self.assertRaisesRegex(PermissionError, "user_approval_identity_binding_required"):
+            resolver(self.action, worker, user)
+
     def test_invalid_signature_is_rejected(self):
         approval = self._approval()
         forged = UserActionApproval(
