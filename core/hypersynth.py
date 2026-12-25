@@ -598,7 +598,7 @@ class Hypersynth:
         # truth or calibrated probability. Keep this evidence uncalibrated and
         # fail closed until an independent calibrated verifier supplies provenance.
         evidence = tuple(Evidence(f"{item.agent_id}:{item.subtask_id}", item.agent_id, item.output, 0.0) for item in subtask_gate.evidence)
-        uif_assessment = DomainAssessment(specialist_route.domain, str(results[-1].output), evidence=evidence, confidence=0.0, uncertainty=1.0, contradictions=(), risk_level="normal", strategy=specialist_route.strategy)
+        uif_assessment = DomainAssessment(specialist_route.domain, str(results[-1].output), evidence=evidence, confidence=0.0, uncertainty=1.0, contradictions=(), risk_level=routed_task.risk_class, strategy=specialist_route.strategy)
         fabric_result = self.universal_intelligence.assess(routed_task, (uif_assessment,), budget=specialist_route.budget, recovery_epoch=recovery_epoch)
         self.audit.record("universal_intelligence_assessed", task_id=routed_task.task_id, execution_id=routed_task.execution_id, domain=specialist_route.domain, evidence_coverage=fabric_result.evidence_coverage, evidence_provenance="structural_only_uncalibrated", commit_eligible=fabric_result.commit_eligible, verification_reason=fabric_result.verification.reason)
 
