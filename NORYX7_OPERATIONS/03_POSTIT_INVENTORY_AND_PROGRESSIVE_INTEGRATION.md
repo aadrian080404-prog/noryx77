@@ -2708,4 +2708,15 @@ PR #213 remains open, draft and unmerged. `main` and `architecture-freeze-2026-0
 - The preceding exact HEAD `195189ebef6242cfd3272e5ceb6970170af94dc6` passed all six workflows, including Foundation/NORYX Browser. Those results do not cover this new code/test change; fresh CI is required.
 - Scope is intentionally narrow: this preserves risk provenance but does not alter the SecurityBoundary allow-list, make sensitive tasks independently verified, or grant commit eligibility. Signed independent verifier evidence remains mandatory for trusted commit.
 - Remaining concurrent gates are unchanged: durable Recovery concurrency remains serialized until cross-process leases/fencing are safe; user approval remains distinct from authenticated session identity; provider receipt/ledger and StateJournal remain separate stores; offline reconciliation is version-fenced but not a distributed transaction; OS-level egress, external key custody and reconfigurable federation consensus remain unproven.
+### Seventh concurrent implementation pass — monotonic risk provenance at UIF boundary (2026-12-25)
 
+- Cross-workstream audit of W02/W06 found that `UniversalIntelligenceFabric.assess()` derived its `high_risk` decision only from `DomainAssessment.risk_level`, not from the originating `TaskSpec.risk_class`.
+- A caller could therefore submit a `high` task with a `normal` assessment. With a valid signed independent-verifier attestation, the old calculation could mark that UIF result commit-eligible because the assessment had downgraded the task's risk.
+- UIF now uses the same supported risk vocabulary as `VerificationEngine`: `normal`, `sensitive`, `high`. Unknown labels (including `critical`, which is not an admitted runtime risk class) fail closed.
+- Every assessment must be at least as restrictive as the task risk. Lower assessment risk is rejected before the independent-verifier callback; a higher assessment risk escalates the effective risk and blocks trusted commit when it reaches `high`.
+- `effective_risk` is now included in successful UIF metadata. Specialist routing rejects unsupported task risk labels and routes `high` tasks to the independent-verification budget.
+- Added regressions for `sensitive` and `high` task downgrade attempts, risk escalation, and unsupported `critical` labels. The downgrade test also asserts the independent-verifier provider is not called.
+- Code commit: `68ba7e54db837cddf2ff6221c243d1d9bae06c27`.
+- Initial regression tests: `7859e0ea52f5dd6b5f5c41f5785e9e2fb0906a55`; canonical trust-store fixture correction: `15ddaf3d7a2a3777e73c9acf71e486bbde4edae6`.
+- This hardens UIF risk monotonicity; it does not make `high` task execution permissible, alter SecurityBoundary policy, or substitute an approval grant for independent verification.
+- CI from the previous exact HEAD `a584ec2f35ec024a50a6dbd7c0d3fd151dcfb395` passed 6/6. That result does not cover this pass; fresh CI on the new HEAD is required.
