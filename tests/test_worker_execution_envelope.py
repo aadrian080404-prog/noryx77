@@ -1389,10 +1389,11 @@ def test_worker_envelope_requires_complete_user_identity_and_revalidates_it():
     registry = IdentityRegistry()
     registry.register(worker)
     qualifications, qualification = make_approved_qualification_registry()
-    user = AuthenticatedUserPrincipal(
-        "user:alice", "device-key-1", 1, "challenge-1",
-        "noryx7-gateway", "browser-1", "POST", "/v1/session",
-        "a" * 64, 100, 200,
+    user = AuthenticatedUserPrincipal._from_verified_gateway_session(
+        principal_id="user:alice", key_id="device-key-1", key_version=1,
+        challenge_id="challenge-1", audience="noryx7-gateway",
+        session_client_id="browser-1", method="POST", target="/v1/session",
+        body_sha256="a" * 64, issued_at=100, expires_at=200,
     )
     item = envelope(
         uif_route_id=route.route_id,
@@ -1447,6 +1448,15 @@ def test_worker_envelope_requires_complete_user_identity_and_revalidates_it():
     item.validate_complete_runtime_bindings(
         task, action, user_principal_binding=user, **common,
     )
+    forged_matching_claims = AuthenticatedUserPrincipal(
+        "user:alice", "device-key-1", 1, "challenge-1",
+        "noryx7-gateway", "browser-1", "POST", "/v1/session",
+        "a" * 64, 100, 200,
+    )
+    with pytest.raises(ValueError, match="worker_user_principal_binding_mismatch"):
+        item.validate_complete_runtime_bindings(
+            task, action, user_principal_binding=forged_matching_claims, **common,
+        )
 
     claim_substitutions = (
         AuthenticatedUserPrincipal(
