@@ -108,21 +108,22 @@ Cross-lane dependency rules:
 
 ## 5. Exact-HEAD verification snapshot
 
-At the time this register was prepared, commit `80a01198ff3c4fb757e1513d7054b41a819678c6` was the PR head.
+This register was refreshed against PR head `bee6532304d94fdd5e94901410f2d3ed56572263` on 2026-12-26. The preceding `80a01198ff3c4fb757e1513d7054b41a819678c6` snapshot is superseded.
 
-Observed checks on that exact commit:
-- Python test workflows: passed.
-- Rust: passed.
-- Go: passed.
-- Runner smoke: passed.
-- Source secrecy: passed.
-- Foundation verification: still in progress at the last observation.
+Observed checks on exact HEAD `bee6532304d94fdd5e94901410f2d3ed56572263`:
+- Foundation — compile, tests, verification: **success**.
+- Python test workflows (both): **success**.
+- JARVIS Polyglot — Python/Rust/Go: **success**.
+- Runner smoke: **success**.
+- Source secrecy scan: **success**.
+- Total check runs: **8/8 success**.
 
-No all-green claim is made for this exact commit until Foundation verification also completes successfully. Earlier all-green commits are historical evidence only and do not transfer to a later HEAD.
+This closes the CI gate for this exact commit only. It does not close the W01–W12 architectural, external-authority, deployment, or production-readiness gates listed above. Any subsequent code commit requires a new exact-HEAD verification snapshot.
 
 ## 6. Repository integrity
 
-The review confirmed:
+The review confirmed at this snapshot:
+- PR #213 head: `bee6532304d94fdd5e94901410f2d3ed56572263` (the documentation refresh commit will advance this head).
 - `main` remains at `7d900bc75843ea968aa5886d251dbfac83a5d93c`.
 - `architecture-freeze-2026-09-06` remains at `0eb4994d951327625e1fe0590f44b54d90f7dd22`.
 - PR #213 remains open, draft and unmerged.
