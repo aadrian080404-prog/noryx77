@@ -126,10 +126,11 @@ def test_browser_adapter_rejects_malformed_unicode_identity_fields(client_id, te
 def test_browser_adapter_propagates_distinct_verified_user_principal():
     runtime = FakeRuntime()
     adapter = RuntimeAdapter(runtime, wall_clock=lambda: 150)
-    principal = AuthenticatedUserPrincipal(
-        "user:alice", "device-key-1", 1, "challenge-1",
-        "noryx7-gateway", "browser-1", "POST", "/v1/session",
-        "a" * 64, 100, 200,
+    principal = AuthenticatedUserPrincipal._from_verified_gateway_session(
+        principal_id="user:alice", key_id="device-key-1", key_version=1,
+        challenge_id="challenge-1", audience="noryx7-gateway",
+        session_client_id="browser-1", method="POST", target="/v1/session",
+        body_sha256="a" * 64, issued_at=100, expires_at=200,
     )
     result = adapter.execute(
         client_id="browser-1", text="hello", execution_id="exec-user-1",
@@ -235,5 +236,20 @@ def test_browser_adapter_rejects_future_user_proof_before_runtime_dispatch():
         adapter.execute(
             client_id="browser-future", text="must not run",
             execution_id="exec-future", user_principal=principal,
+        )
+    assert runtime.last_task is None
+
+
+def test_browser_adapter_rejects_caller_constructed_principal_before_dispatch():
+    runtime = FakeRuntime()
+    forged = AuthenticatedUserPrincipal(
+        "user:alice", "device-key-1", 1, "challenge-forged",
+        "noryx7-gateway", "browser-forged", "POST", "/v1/session",
+        "a" * 64, 100, 200,
+    )
+    with pytest.raises(PermissionError, match="authenticated_user_principal_unverified"):
+        RuntimeAdapter(runtime, wall_clock=lambda: 150).execute(
+            client_id="browser-forged", text="must not run",
+            execution_id="exec-forged", user_principal=forged,
         )
     assert runtime.last_task is None
