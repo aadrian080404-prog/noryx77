@@ -255,3 +255,52 @@ This section records the next implementation and cross-workstream audit snapshot
 - `architecture-freeze-2026-09-06`: `0eb4994d951327625e1fe0590f44b54d90f7dd22`.
 - Both protected references remained unchanged during this continuation.
 - This register update is documentation-only. Its resulting commit requires its own exact-HEAD CI run; previous workflow results do not transfer.
+
+
+
+## 11. Concurrent cross-fabric continuation — exact PR HEAD `b7456d43b7f39d3898ec6d86ce21f44879040bc1` (2026-12-26)
+
+This section supersedes the pending Foundation status recorded in section 10 for the preceding code head, and records the source-level integration findings observed on the current PR head. It does not claim that W01–W12 or production deployment are complete.
+
+### Exact-head CI closure
+
+All six workflows associated with this exact PR HEAD completed with conclusion **success**:
+- NORYX7 Tests: **1,917 passed, 37 subtests passed**.
+- NORYX7 Core Verification: success.
+- Foundation Verification: success, including Python compilation, complete pytest suite and Verify NORYX Browser.
+- JARVIS Polyglot Verification: Python, Rust and Go passed.
+- Source Secrecy: success.
+- Runner Smoke: success.
+
+Run IDs: Tests `51865063401`; Core `51865063431`; Foundation `51865063513`; JARVIS `51865063393`; Runner Smoke `51865064630`; Source Secrecy `51865063464`.
+
+### Cross-fabric source findings
+
+- **W01 — principal proof:** `AuthenticatedUserPrincipal` is explicitly a verified session-claim projection, not a signature, credential or authority token. Gateway and HYPERSYNTH freshness checks reject expired/future claims. The current projection carries principal ID, key ID/version, challenge, audience, session binding, request method/target/body digest and validity interval.
+- **W01/W02 — action consent:** `AuthorizationAuthority` computes a canonical digest over action ID/type/target/parameters/risk/authorization flag/execution ID and binds its one-shot HMAC grant to execution, principal identity/key fingerprint, nonce and expiry. The canonicalizer rejects non-built-in types and bounds structure size/depth. HYPERSYNTH separately requires an injected `authorization_grant_resolver` for authorized provider actions and documents that the resolver must validate explicit approval. **The missing integration is a first-class user-signed approval artifact and a typed, independently testable verifier contract at this boundary.** A verified session or runtime HMAC grant must not be reinterpreted as end-user consent.
+- **W02/W04 — worker and Recovery:** `CanonicalWorkerAdapter` preserves ActionGate/ToolExecutor and checks identity/envelope bindings. In-memory Recovery supports bounded concurrent admission; durable SQLite Recovery deliberately rejects concurrent admission and serializes its bounded critical section with `BEGIN IMMEDIATE`. This remains the safe posture until durable operation leases, cross-process fencing, safe expiry/reclamation and stale-worker rejection are implemented.
+- **W03/W05/W12 — state and effects:** encrypted memory and StateJournal have durable options; provider operation ledger records operation identity, request digest, attempts and effect state. Provider ledger, Recovery state, StateJournal and encrypted memory remain distinct persistence domains. No cross-database atomic commit is established. An indeterminate provider effect must never be replayed solely because a local lease expires.
+- **W06 — proof:** structural output checks, identity binding and verifier callbacks do not automatically constitute an independently operated semantic proof system. Strict protected commit must continue to reject missing, stale, mismatched or untrusted verifier evidence.
+- **W07 — calibration:** FINCH's train/holdout separation and calibration mechanics do not establish trusted representative real-world data, independent validation or drift guarantees.
+- **W08/W09 — device/network:** application-level egress rules and leases do not prove OS-level DNS/socket/redirect enforcement or physical radio control. Local encryption does not prove external KMS/HSM custody, hardware-backed enrollment, key recovery, rotation or revocation propagation.
+- **W10/W11 — federation:** qualification lifecycle and fixed-epoch vote journaling are useful local primitives, not signed federated accreditation or membership-reconfigurable distributed consensus.
+
+### Unified acceptance contract for the next implementation wave
+
+The remaining work is treated as one dependency graph rather than twelve independent feature lists:
+
+1. **User approval authority (W01/W02/W10):** define a typed signed approval object binding exact canonical action digest, principal and key version, audience, execution ID, one-time challenge/nonce, policy revision, Recovery epoch and expiry. Verify against an independently trusted user-key registry and current revocation state. Authentication alone, a callback's bare boolean, or an agent-issued grant cannot satisfy this contract.
+2. **Durable operation admission (W02/W04/W05/W12):** bind a unique lease to execution ID, action digest, provider operation ID and Recovery epoch. Fence new admissions during transitions; stale workers must be unable to dispatch, reconcile or commit. Expired leases do not authorize replay of indeterminate effects.
+3. **Crash-consistent commit protocol (W03/W05/W06/W12):** model observed, provider-confirmed, independently verified, reconciled, state-committed and memory-published as distinct states. Inject crashes at every transition. Use idempotent reconciliation/outbox semantics where stores cannot share a transaction; never claim cross-database atomicity.
+4. **Independent trust roots (W06/W07/W10/W11):** separate and attest verifier, calibration data, reviewer qualification and federation membership authorities. Evidence provenance must survive restart and revocation.
+5. **Platform enforcement (W08/W09/Android):** bind app policy to platform-enforced socket/DNS/redirect controls, hardware-backed key lifecycle and device enrollment/revocation. Until verified on supported Android versions, unsupported controls remain unavailable rather than advertised as active.
+
+### Repository integrity and status
+
+- PR #213 remains open, draft and unmerged.
+- Current PR HEAD at this audit: `b7456d43b7f39d3898ec6d86ce21f44879040bc1`.
+- `main`: `7d900bc75843ea968aa5886d251dbfac83a5d93c`.
+- `architecture-freeze-2026-09-06`: `0eb4994d951327625e1fe0590f44b54d90f7dd22`.
+- Neither protected reference was modified.
+- This section is documentation-only; its resulting commit requires a fresh exact-HEAD CI run. The six successful workflows above apply to `b7456d4`, not to a subsequent documentation commit.
+- No production-readiness, distributed-scale, universal network enforcement, cross-store atomicity or complete W01–W12 claim is made.
