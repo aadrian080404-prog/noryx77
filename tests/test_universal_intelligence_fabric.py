@@ -540,3 +540,47 @@ def test_independent_verifier_must_bind_exact_evidence_batch():
     )
     assert not result.commit_eligible
     assert result.verification.reason == "independent_semantic_verification_failed"
+def test_assessment_cannot_downgrade_task_risk_before_independent_verification():
+    from dataclasses import replace
+
+    calls = []
+    def verifier_provider(current_task, assessments, recovery_epoch):
+        calls.append((current_task, assessments, recovery_epoch))
+        raise AssertionError("risk downgrade must be rejected before verifier invocation")
+
+    fabric = UniversalIntelligenceFabric(
+        independent_attestation_provider=verifier_provider,
+        verifier_trust_store=object(),
+    )
+    normal_assessment = (
+        DomainAssessment("software", "apparently normal", evidence(), 0.9, 0.1, (), "normal", "pythagorean"),
+    )
+    for risk_class in ("sensitive", "high"):
+        elevated_task = replace(task(), risk_class=risk_class)
+        result = fabric.assess(elevated_task, normal_assessment, budget="independent_verification", recovery_epoch=0)
+        assert result.verification.reason == "assessment_risk_downgrade"
+        assert result.commit_eligible is False
+        assert calls == []
+
+
+def test_assessment_risk_can_escalate_but_never_lower_task_risk():
+    from dataclasses import replace
+    sensitive_task = replace(task(), risk_class="sensitive")
+    escalated = (
+        DomainAssessment("software", "elevated risk", evidence(), 0.8, 0.2, (), "high", "eurelian"),
+    )
+    result = UniversalIntelligenceFabric().assess(sensitive_task, escalated)
+    assert result.verification.reason == "independent_verifier_unavailable"
+    assert result.metadata["effective_risk"] == "high"
+    assert result.commit_eligible is False
+
+
+def test_uif_rejects_unsupported_risk_vocabulary():
+    from dataclasses import replace
+    unsupported_task = replace(task(), risk_class="critical")
+    result = UniversalIntelligenceFabric().assess(
+        unsupported_task,
+        (DomainAssessment("software", "claim", evidence(), 0.5, 0.5, (), "critical", "standard"),),
+    )
+    assert result.verification.reason == "unsupported_task_risk_class"
+    assert result.commit_eligible is False
