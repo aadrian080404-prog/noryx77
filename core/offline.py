@@ -462,11 +462,25 @@ class OfflineRuntime:
                     raise OfflineConflictError("offline_queue_changed_during_reconciliation")
                 if state_store.version != state_version:
                     raise OfflineConflictError("offline_state_changed_during_reconciliation")
-                return reconcile(
-                    committed=committed,
-                    not_committed=not_committed,
-                    _authority=_OFFLINE_RECONCILIATION_AUTHORITY,
-                )
+                try:
+                    # Keep StateStore commits from crossing the final version
+                    # check while the prepared outbox rows are atomically
+                    # promoted/discarded. Lock order is StateStore -> queue;
+                    # no queue callback may re-enter StateStore here.
+                    return state_store._run_if_version(
+                        state_version,
+                        lambda: reconcile(
+                            committed=committed,
+                            not_committed=not_committed,
+                            _authority=_OFFLINE_RECONCILIATION_AUTHORITY,
+                        ),
+                    )
+                except RuntimeError as exc:
+                    if str(exc) == "state_store_version_changed":
+                        raise OfflineConflictError(
+                            "offline_state_changed_during_reconciliation"
+                        ) from None
+                    raise
         finally:
             with self._lock:
                 self._reconciliation_in_progress = False
