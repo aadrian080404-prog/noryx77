@@ -142,3 +142,28 @@ The integrated cycle is complete only when:
 - the frozen branch and main remain untouched until a separately authorized merge decision.
 
 Until then, the project is in **integrated hardening**, not complete production closure.
+
+
+## 8. Verification refresh — exact PR HEAD `b71f15f68c1662caa13e8c16e603c4c19aacbef7` (2026-12-26)
+
+The PR head and all associated checks were re-read from GitHub Actions for this review. This snapshot supersedes the older `bee653...` reference above for current CI status.
+
+- PR #213: open, draft, unmerged; head branch `integration/postit-inventory-2026-12-02`.
+- NORYX7 Tests: **1,907 passed, 37 subtests passed**.
+- NORYX7 Core Verification: **1,907 passed, 37 subtests passed**.
+- Foundation Verification: **success**; compile, complete pytest suite, and NORYX Browser verification steps all completed successfully.
+- JARVIS Polyglot Verification: Python, Rust and Go jobs all **success**.
+- Runner Smoke: **success**.
+- Source Secrecy: **success**.
+- Exact-head Actions snapshot: **6/6 workflow runs successful; 8/8 jobs successful**.
+- Run IDs: tests `51862724765`; core `51862724761`; Foundation `51862724775`; JARVIS `51862724838`; Runner Smoke `51862724760`; Source Secrecy `51862724778`.
+
+The Recovery source was also rechecked: `run_concurrent_if_normal` is intentionally process-local and rejects SQLite-backed controllers with `durable_concurrent_admission_unavailable`. This remains the correct fail-closed behavior until a durable cross-process lease, fencing, expiry/reclamation and external-effect reconciliation protocol is implemented. Do not remove this rejection as a shortcut.
+
+The authorization source still distinguishes the HMAC `AuthorizationGrant` from authenticated end-user principal proof. A valid session/principal proof is not, by itself, a user approval of a particular effect. A first-class, user-signed approval artifact bound to the exact action digest, audience, execution, challenge/nonce, policy revision, recovery epoch and expiry remains a separate W01/W02 closure gate; do not relabel the existing agent/runtime grant as user consent.
+
+Repository integrity at this snapshot:
+- `main`: `7d900bc75843ea968aa5886d251dbfac83a5d93c`.
+- `architecture-freeze-2026-09-06`: `0eb4994d951327625e1fe0590f44b54d90f7dd22`.
+- Both protected references remain unchanged.
+- The CI snapshot applies to the exact PR HEAD above. This register update itself is documentation-only and advances the branch; its resulting HEAD requires its own exact-head workflow verification before the next closure snapshot.
