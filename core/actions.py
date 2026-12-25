@@ -6,7 +6,6 @@ import math
 import secrets
 import threading
 import time
-from collections.abc import Mapping
 
 from .contracts import ActionSpec, VerificationResult
 from .identity import AgentIdentity, IdentityRegistry
@@ -73,24 +72,55 @@ class AuthorizationAuthority:
 
     @staticmethod
     def _canonicalize(value):
-        """Return a deterministic JSON-safe representation or fail closed."""
-        if value is None or isinstance(value, (str, bool, int)):
-            return value
-        if isinstance(value, float):
-            if not math.isfinite(value):
-                raise ValueError("non_finite_action_parameter")
-            return value
-        if isinstance(value, Mapping):
-            items = []
-            for key, item in value.items():
-                if not isinstance(key, str):
-                    raise ValueError("non_string_action_parameter_key")
-                items.append((key, AuthorizationAuthority._canonicalize(item)))
-            items.sort(key=lambda pair: pair[0])
-            return {key: item for key, item in items}
-        if isinstance(value, (list, tuple)):
-            return [AuthorizationAuthority._canonicalize(item) for item in value]
-        raise ValueError("unsupported_action_parameter_type")
+        """Canonicalize bounded built-in values without executing subclass hooks."""
+        budget = [0]
+
+        def visit(item, depth):
+            budget[0] += 1
+            if budget[0] > 8192:
+                raise ValueError("action_parameter_node_limit_exceeded")
+            if depth > 32:
+                raise ValueError("action_parameter_depth_limit_exceeded")
+
+            item_type = type(item)
+            if item is None or item_type in (bool, int):
+                return item
+            if item_type is str:
+                try:
+                    if len(item.encode("utf-8")) > 16384:
+                        raise ValueError("action_parameter_string_too_large")
+                except UnicodeEncodeError:
+                    raise ValueError("action_parameter_invalid_unicode") from None
+                return item
+            if item_type is float:
+                if not math.isfinite(item):
+                    raise ValueError("non_finite_action_parameter")
+                return item
+            if item_type is dict:
+                items = []
+                for key, child in item.items():
+                    if type(key) is not str:
+                        raise ValueError("non_string_action_parameter_key")
+                    try:
+                        if len(key.encode("utf-8")) > 256:
+                            raise ValueError("action_parameter_key_too_large")
+                    except UnicodeEncodeError:
+                        raise ValueError("action_parameter_invalid_unicode") from None
+                    items.append((key, visit(child, depth + 1)))
+                items.sort(key=lambda pair: pair[0])
+                return {key: child for key, child in items}
+            if item_type in (list, tuple):
+                return [visit(child, depth + 1) for child in item]
+            raise ValueError("unsupported_action_parameter_type")
+
+        canonical = visit(value, 0)
+        encoded = json.dumps(
+            canonical, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+            allow_nan=False,
+        ).encode("utf-8")
+        if len(encoded) > 65536:
+            raise ValueError("action_parameter_payload_too_large")
+        return canonical
 
     @classmethod
     def _action_fingerprint(cls, action: ActionSpec) -> str:
