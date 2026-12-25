@@ -1,0 +1,143 @@
+# NORYX7 — Integrated Full-Cycle Closure Register
+
+- Review date: 2026-12-26
+- Repository: `aadrian080404-prog/noryx77`
+- Review branch: `integration/postit-inventory-2026-12-02`
+- Pull request: #213 (open, draft, unmerged)
+- Review boundary: `main` and `architecture-freeze-2026-09-06` are read-only targets and must remain unchanged.
+- Purpose: one cross-workstream closure register for W01–W12, the Defense Foundation, HYPERSYNTH, Matrix, Android, offline operation, and cognitive inference.
+
+## 1. Closure semantics
+
+A workstream is not closed because a document exists, a unit test passes, or an interface is injectable. Closure requires all of:
+
+1. **Implementation:** the production path actually invokes the component under the protected profile.
+2. **Authority:** identity, capability, policy, key and revocation sources are trusted and bound at the point of use.
+3. **Durability:** restart, crash, replay, revocation and reconciliation semantics are explicit and tested.
+4. **Independence:** claims requiring independent verification use an independently governed verifier or evidence source.
+5. **Adversarial conformance:** negative, race, stale-epoch, malformed-input and failure-injection tests cover the boundary.
+6. **Deployment evidence:** the real target platform and external dependencies are configured and attested.
+7. **Exact-HEAD CI:** every required workflow passes on the exact code commit under review.
+
+A test double proves an interface contract, not production integration. A successful CI run proves only the tested code and configured suite, not system-wide security or readiness.
+
+Status labels:
+- **Implemented locally:** code and focused tests exist, but the complete protected deployment path may not use them.
+- **Integrated with gates:** a path is wired, but requires explicit configuration or remains profile-dependent.
+- **Open external / system gate:** needs a real external authority, platform control, provider, dataset, transport, or distributed protocol.
+- **Not implemented:** no production implementation is established by the reviewed source.
+
+## 2. W01–W12 closure register
+
+| Segment | Established implementation | Closure state | Remaining closure gate |
+|---|---|---|---|
+| W01 Identity / principal | Ed25519 challenge-bound principal proof, durable proof stores, active-principal lease checks, SQLite identity admission/revocation ordering | Integrated with gates | Authority-governed enrollment, trust-anchor lifecycle, external key custody and deployment-wide protected-profile enforcement |
+| W02 Canonical execution | Immutable WorkerExecutionEnvelope, canonical worker adapter, dispatch/result identity and authority revalidation | Integrated with gates | Strict envelope is opt-in/profile-dependent; prove every privileged entrypoint uses it; no distributed worker scheduler |
+| W03 State / memory | WAL-backed journals, encrypted memory, transactional batch writes and post-commit repair primitives | Implemented locally / integrated | Separate state and memory commit domains; no cross-database ACID transaction; key durability and external KMS remain open |
+| W04 Recovery / scheduling | Explicit recovery state machine, monotonic epoch, in-process bounded admission and transition fencing | Integrated with gates | Durable cross-process leases and fencing absent; SQLite-backed controller denies process-local concurrent admission; HYPERSYNTH remains sequential |
+| W05 Provider effects | Durable ProviderOperationLedger, stable operation IDs, effect states, replay fencing and optional receipt/reconciliation trust | Integrated with gates | Not universal across effectful entrypoints; provider-specific signed status, crash-after-effect reconciliation and settlement finality |
+| W06 Verification | Output checks, task/evidence digest binding, verifier-attestation and independent-verifier interfaces | Integrated with gates | Default structural checks are not independent semantic proof; independent verifier authority and coverage for every protected result |
+| W07 FINCH | Isotonic calibration, holdout separation, evidence IDs/digests and baseline evaluation | Implemented locally | Trusted independently sourced holdout population, drift monitoring, governance and external validation |
+| W08 Egress / device | Adapter-owned DNS snapshot, connected-peer check, device capability gate and expiring leases | Integrated with gates | Trusted resolver/transport composition, OS firewall/socket sandbox, DNS provenance and physical radio control |
+| W09 Key lifecycle | ExternalKeyBoundary contract and durable key lifecycle metadata; encrypted local stores | Implemented locally / integrated | Actual KMS/HSM provider, custody, backup, rotation, revocation distribution and disaster recovery |
+| W10 Qualification | Version-bound skill qualification and dispatch/result admission checks | Integrated with gates | Independent signed reviewer authority and federation-wide qualification governance |
+| W11 Federation | Fixed-membership-epoch quorum evaluation, signed votes and durable vote journal | Implemented locally | Production transport, distributed consensus, safe membership reconfiguration, partition handling and replicated-state recovery |
+| W12 Financial integrity | Stable operation identity, provider effect ledger, receipt/proof bundle interfaces | Integrated with gates | Universal ledger-aware effect routing, provider receipts, settlement reconciliation, double-entry accounting and independent financial finality |
+
+## 3. Cross-cutting closure register
+
+### Defense Foundation and PCTF
+
+The repository contains a canonical defense/security architecture, security invariants, trust-domain separation, a Proof-Carrying Transition Fabric (PCTF), schemas and conformance vectors. These are normative architecture and local conformance assets. They do not establish hardware-rooted trust, universal runtime adoption, or production deployment.
+
+**Required closure:** demonstrate every protected transition against the same canonical protocol, with trusted principal and capability binding, independently verified receipts, monotonic state transitions, and exact deployment evidence.
+
+### HYPERSYNTH and agent composition
+
+The canonical HYPERSYNTH route preserves ActionGate / ToolExecutor, worker-envelope checks, recovery fencing, supervisor admission, verification and result handling. OperationalAgentFabric and qualification paths are configurable. Separate agent fabrics and coordinator APIs must not be mistaken for one unified execution plane.
+
+**Required closure:** one kernel-owned execution path for every privileged action; no bypass via direct agent calls; strict identity/qualification/capability revalidation at dispatch and result admission; explicit action budgets; deterministic recovery and external-effect reconciliation. Keep unknown or effectful steps sequential.
+
+### Cognitive pattern recognition
+
+`NORYX7_OPERATIONS/05_COGNITIVE_PATTERN_RECOGNITION_AND_EVIDENCE.md` defines the architecture contract for observation provenance, structural/temporal/statistical candidate detection, competing hypotheses, holdout evaluation, calibration, adversarial testing and Inference Evidence Packages.
+
+**State:** architecture contract only. No complete native pattern-recognition engine, independent real-world predictive validation, or production cognitive subsystem is claimed by this document.
+
+**Required closure:** implement bounded detectors; provenance-bind observations; pre-register forecasts; compare with null/base-rate baselines; preserve misses and counterexamples; independently verify holdout results; prevent any inference score from authorizing actions or bypassing ActionGate.
+
+Symbolic frameworks (astrology, tarot, numerology, omens, archetypes) remain explicitly typed interpretive hypotheses unless prospective, blinded and independently replicated evidence establishes predictive value. Intuition can propose a hypothesis; it cannot certify itself.
+
+### Matrix, device sovereignty and offline operation
+
+Local-first processing, offline queues, signed receipts and reconnect evidence contracts exist. Offline reconnect remains fail-closed unless a trusted verifier is installed at the transport composition root and derives proof from the live authenticated channel. A caller-created evidence object or test callback is not live channel authentication.
+
+**Required closure:** concrete device enrollment and signer, secure key storage, live channel-binding transport, signed acknowledgement trust, revocation propagation, resource budgets and verified sync/recovery semantics. Local participation remains explicit, voluntary and revocable.
+
+### Android and secure boot
+
+The Android browser validates challenge-bound session responses and fails closed without a configured principal signer. A successful Android Gradle verification is not proof that the app is paired or enrolled. Secure boot abstractions require a trusted measurement provider; software interfaces do not establish TPM, UEFI, firmware or hardware-rooted attestation.
+
+**Required closure:** Android Keystore-backed Ed25519 signer, authority-governed enrollment/revocation, supported API/signer matrix, protected gateway pairing, and hardware measurement adapter with attestation chain.
+
+### External provider and financial finality
+
+A durable local ledger can preserve uncertainty and prevent unsafe replay, but it cannot independently prove what an external provider finally did. Unknown outcomes remain indeterminate until trusted provider evidence resolves them.
+
+**Required closure:** provider-specific signed receipts/status, settlement/reconciliation adapters, crash-after-effect recovery tests, universal routing for externally effectful capabilities and independently auditable double-entry records.
+
+## 4. Dependency order for one integrated parallel cycle
+
+Run these lanes concurrently, but merge only through shared contracts and exact evidence:
+
+- **A — Authority and identity:** W01, W09, W10, Android signer/enrollment, revocation and trust-anchor governance.
+- **B — Canonical execution:** W02, W04, HYPERSYNTH, agent fabrics, action budgets, sequential equivalence and safe concurrency gates.
+- **C — State and external effects:** W03, W05, W12, durable commit/reconciliation, receipts, settlement and memory repair.
+- **D — Verification and cognition:** W06, W07, pattern-recognition implementation, evidence provenance, independent verifier and holdout governance.
+- **E — Device and network defense:** W08, Matrix, offline queues/reconnect, trusted transport, OS isolation and radio policy.
+- **F — Federation and deployment:** W11, membership lifecycle, consensus, secure boot, platform attestations, deployment profile and observability.
+
+Cross-lane dependency rules:
+1. No execution before authority and recovery admission.
+2. No external effect without stable operation identity and the required ledger/receipt policy.
+3. No durable memory update before verified state commit.
+4. No pattern or model output is an authorization.
+5. No federated claim is trusted solely because a quorum voted for it.
+6. No offline reconnect without live-channel evidence.
+7. No production claim without external dependency and deployment evidence.
+
+## 5. Exact-HEAD verification snapshot
+
+At the time this register was prepared, commit `80a01198ff3c4fb757e1513d7054b41a819678c6` was the PR head.
+
+Observed checks on that exact commit:
+- Python test workflows: passed.
+- Rust: passed.
+- Go: passed.
+- Runner smoke: passed.
+- Source secrecy: passed.
+- Foundation verification: still in progress at the last observation.
+
+No all-green claim is made for this exact commit until Foundation verification also completes successfully. Earlier all-green commits are historical evidence only and do not transfer to a later HEAD.
+
+## 6. Repository integrity
+
+The review confirmed:
+- `main` remains at `7d900bc75843ea968aa5886d251dbfac83a5d93c`.
+- `architecture-freeze-2026-09-06` remains at `0eb4994d951327625e1fe0590f44b54d90f7dd22`.
+- PR #213 remains open, draft and unmerged.
+- This closure register belongs on `integration/postit-inventory-2026-12-02`.
+
+Do not merge, force-push, modify the frozen baseline, enable protected production profiles, or claim production readiness merely to make the register appear closed.
+
+## 7. Definition of complete cycle
+
+The integrated cycle is complete only when:
+- every W01–W12 closure gate has a named implementation, owner/authority, evidence artifact and passing exact-HEAD acceptance suite;
+- all cross-cutting gates above are either implemented and verified or explicitly excluded from the target deployment profile by a fail-closed policy;
+- all remaining external dependencies are connected to real providers/platforms and tested;
+- every workflow passes on the final exact code HEAD;
+- the PR review confirms no bypass, weakened invariant, false success, or stale evidence;
+- the frozen branch and main remain untouched until a separately authorized merge decision.
+
+Until then, the project is in **integrated hardening**, not complete production closure.
