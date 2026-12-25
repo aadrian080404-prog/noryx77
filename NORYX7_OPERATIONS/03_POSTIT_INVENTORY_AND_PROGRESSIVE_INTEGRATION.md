@@ -2717,6 +2717,6 @@ PR #213 remains open, draft and unmerged. `main` and `architecture-freeze-2026-0
 - `effective_risk` is now included in successful UIF metadata. Specialist routing rejects unsupported task risk labels and routes `high` tasks to the independent-verification budget.
 - Added regressions for `sensitive` and `high` task downgrade attempts, risk escalation, and unsupported `critical` labels. The downgrade test also asserts the independent-verifier provider is not called.
 - Code commit: `68ba7e54db837cddf2ff6221c243d1d9bae06c27`.
-- Initial regression tests: `7859e0ea52f5dd6b5f5c41f5785e9e2fb0906a55`; canonical trust-store fixture correction: `15ddaf3d7a2a3777e73c9acf71e486bbde4edae6`.
+- Initial regression tests: `7859e0ea52f5dd6b5f5c41f5785e9e2fb0906a55`; an intermediate trust-store fixture was corrected in `15ddaf3d7a2a3777e73c9acf71e486bbde4edae6`, then replaced with a valid legacy-verifier fixture in `29c87f8b71fe658b96516c08dc3baa0e0c11fe22` so the regression asserts the provider is not invoked without requiring an empty trust store.
 - This hardens UIF risk monotonicity; it does not make `high` task execution permissible, alter SecurityBoundary policy, or substitute an approval grant for independent verification.
 - CI from the previous exact HEAD `a584ec2f35ec024a50a6dbd7c0d3fd151dcfb395` passed 6/6. That result does not cover this pass; fresh CI on the new HEAD is required.
