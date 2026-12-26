@@ -384,8 +384,6 @@ class RuntimeEncryptedMemoryTests(unittest.TestCase):
         runtime.close()
 
 
-if __name__ == "__main__":
-    unittest.main()
 
     def test_postcommit_memory_reconciliation_is_idempotent_across_runtime_connections(self):
         import threading
@@ -477,3 +475,7 @@ if __name__ == "__main__":
             finally:
                 for runtime in runtimes:
                     runtime.close()
+
+
+if __name__ == "__main__":
+    unittest.main()
