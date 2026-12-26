@@ -63,7 +63,7 @@ def test_new_lease_increments_resource_fence_and_rejects_stale_lease(tmp_path):
         recovery.close()
 
 
-def test_expired_lease_blocks_reacquisition_until_reconciliation(tmp_path):
+def test_expired_lease_blocks_reacquisition_until_independent_reconciliation(tmp_path):
     _, recovery, store = setup_store(tmp_path)
     try:
         lease = acquire(store, now=100)
@@ -74,6 +74,20 @@ def test_expired_lease_blocks_reacquisition_until_reconciliation(tmp_path):
         # Expiry does not silently release an operation that may have had an effect.
         with pytest.raises(PermissionError, match="recovery_lease_expired_requires_reconciliation"):
             store.settle(lease, outcome="committed", proof_digest=PROOF, now=121)
+        with pytest.raises(PermissionError, match="independent_reconciliation_verifier_required"):
+            store.reconcile(lease, outcome="not_applied", proof_digest=PROOF)
+
+        reviewer = DurableExecutionLeaseStore(
+            str(tmp_path / "recovery-leases.sqlite"),
+            reconciliation_verifier=lambda item, outcome, digest: item.execution_id == "exec-1" and outcome == "not_applied" and digest == PROOF,
+        )
+        try:
+            reconciled = reviewer.reconcile(lease, outcome="not_applied", proof_digest=PROOF)
+            assert reconciled.status == "not_applied"
+            next_lease = acquire(reviewer, execution="exec-2", now=122)
+            assert next_lease.fencing_token == lease.fencing_token + 1
+        finally:
+            reviewer.close()
     finally:
         store.close()
         recovery.close()
