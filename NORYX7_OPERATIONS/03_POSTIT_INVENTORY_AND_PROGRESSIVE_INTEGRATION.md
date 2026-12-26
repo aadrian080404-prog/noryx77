@@ -2766,3 +2766,42 @@ PR #213 remains open, draft and unmerged. `main` and `architecture-freeze-2026-0
 6. Re-run all six workflows on the final PR HEAD; do not transfer results from an earlier code or documentation commit.
 
 This pass records source-grounded gaps and a test correction. It does not mark W01–W12 complete and makes no production-readiness, universal enforcement, hardware-attestation, distributed-consensus or settlement-finality claim.
+### Ninth concurrent implementation pass — authority lifecycle hardening and cross-workstream audit (2026-12-26)
+
+#### W01 — pinned enrollment authority is now an enforced trust boundary
+
+- Found that PrincipalKeyRegistry.register_from_authority() and revoke_from_authority() verified Ed25519 signatures, but public register() and revoke() remained callable even when an out-of-band enrollment authority key had been pinned. This allowed unsigned local code paths to bypass the configured authority policy.
+- Changed the registry so direct registration and revocation are available only when no enrollment authority key is pinned (explicit bootstrap/development mode).
+- When an authority key is pinned, direct calls fail closed with principal_enrollment_signature_required / principal_revocation_signature_required; authority-verified paths use internal registry transitions after verifying canonical signed statements.
+- Added regressions proving unsigned enrollment does not create an active key, unsigned revocation leaves an enrolled key active, and correctly signed revocation still succeeds.
+- Test commit: c468980b5539ddae76962b9a108dc8cd338cf282; implementation commit: 3021631914f723e7baedb9f825ad962cca516b50.
+- Scope: this enforces the pinned-key policy inside the registry. It does not configure the production web application's authority, supply the out-of-band trust anchor, implement user/device enrollment UX, or wire a concrete Android signer.
+
+#### W02/W04 — lease proof and expiry controls retained
+
+- The preceding exact HEAD 8b3085e3f5b3a7f89f1dff0e2423d851b3d2e3eb passed all six CI workflows.
+- Lease changes reject forged lease claims before verifier callbacks, revalidate the persisted lease and Recovery epoch at settlement commit, require expiry before reconciliation, and reject settlement if the lease expires while independent verification runs.
+- The durable lease store remains a local SQLite admission/fencing primitive. It is not yet integrated into canonical worker dispatch, and provider-side fencing enforcement is absent. It must not be represented as preventing stale external effects yet.
+
+#### W03/W05/W12 — commit and effect boundaries
+
+- Re-audited StateStore/StateJournal and memory batch paths. StateJournal append precedes in-memory StateStore publication, and encrypted memory batch operations are atomic within their own store.
+- StateJournal, memory, Recovery and ProviderOperationLedger remain separate persistence domains. Their independent SQLite transactions do not form one atomic cross-store commit. Recovery/outbox replay and indeterminate provider operations still require explicit reconciliation.
+- Provider receipts and signed verifier attestations remain evidence, not proof of final external financial settlement. No cross-store atomicity or settlement-finality claim is added.
+
+#### W08 — egress provenance
+
+- Reconfirmed that connected-peer authorization derives the remote peer from the actual socket and compares it with a resolver-address snapshot supplied by the connector.
+- The snapshot's provenance is not authenticated by EgressPolicy itself. Next gate remains a typed resolver/connector result binding the resolution, connection attempt and socket peer, with redirect, reconnect and DNS-rebinding race tests. No OS-level enforcement or universal transport interception is claimed.
+
+#### W09/W10/W11 and Android
+
+- Key custody remains dependent on external KMS/HSM or platform key-provider contracts; encrypted SQLite does not prove hardware-backed custody, recovery or revocation propagation.
+- Qualification and federation remain local evidence/registry mechanisms, not independently governed accreditation or reconfigurable distributed consensus.
+- Android Gateway client enforces proof pairing at the protocol boundary, but MainActivity still does not inject a concrete authority-enrolled signer. No hardware-backed Ed25519 claim is made.
+
+#### Exact-HEAD verification for this pass
+
+- On code HEAD 3021631914f723e7baedb9f825ad962cca516b50, NORYX7 Tests, Core Verification, JARVIS Polyglot, Source Secrecy and Runner Smoke completed successfully.
+- Foundation Verification had completed Python compilation and the full pytest suite successfully; its NORYX Browser verification step was still running at the audit snapshot.
+- Any later documentation commit requires a fresh exact-HEAD CI check. This appendix does not mark W01–W12 complete or declare the platform production-ready.
