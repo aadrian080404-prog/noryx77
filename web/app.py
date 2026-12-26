@@ -9,7 +9,9 @@ from functools import lru_cache
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, PlainTextResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
+
+from core.readiness import evaluate_protected_local_readiness
 from pydantic import BaseModel
 
 from core.operational_runtime import OperationalNORYXRuntime
@@ -142,6 +144,29 @@ def gateway_health():
             status_code=503,
             detail=f"gateway_runtime_unhealthy:{type(exc).__name__}",
         ) from exc
+
+@app.get("/ready")
+def readiness():
+    """Report protected local execution readiness separately from process liveness."""
+    try:
+        health = get_gateway().health()
+    except Exception:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "status": "not_ready",
+                "ready": False,
+                "scope": "single_device_protected_local_execution",
+                "missing_requirements": ["gateway_health_unavailable"],
+                "external_effects_ready": False,
+                "external_effects_missing_requirements": ["local_protected_execution_not_ready"],
+            },
+        )
+    report = evaluate_protected_local_readiness(health)
+    return JSONResponse(
+        status_code=200 if report["ready"] else 503,
+        content=report,
+    )
 
 
 @app.post("/v1/session/challenge")
