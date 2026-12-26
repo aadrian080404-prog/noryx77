@@ -72,3 +72,114 @@ def test_web_health_exposes_runtime_security_posture_without_claiming_unconfigur
     assert response.status_code == 200
     assert response.json()["status"] == "healthy"
     assert response.json()["security_posture"] == expected_posture
+
+
+def test_web_gateway_exposes_proof_challenge_route_and_binds_exact_session_body(monkeypatch):
+    import base64
+    import hashlib
+    import json
+    from types import SimpleNamespace
+
+    class ProofAuthority:
+        def __init__(self):
+            self.calls = []
+
+        def issue_challenge(self, **kwargs):
+            self.calls.append(kwargs)
+            return SimpleNamespace(
+                challenge_id="challenge-1",
+                statement=b"exact challenge statement",
+                expires_at=2000000000,
+                body_sha256=hashlib.sha256(kwargs["body"]).hexdigest(),
+            )
+
+    class ProofGateway:
+        def __init__(self):
+            self.principal_proof_authority = ProofAuthority()
+
+    gateway = ProofGateway()
+    monkeypatch.setattr(web_app, "get_gateway", lambda: gateway)
+    session_body = b'{"client_id":"android-install-1"}'
+    response = TestClient(web_app.app).post(
+        "/v1/session/challenge",
+        json={
+            "key_id": "android-key-1",
+            "key_version": 1,
+            "session_body_b64": base64.b64encode(session_body).decode("ascii"),
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "challenge_issued"
+    assert base64.b64decode(response.json()["statement_b64"]) == b"exact challenge statement"
+    assert gateway.principal_proof_authority.calls == [{
+        "key_id": "android-key-1",
+        "key_version": 1,
+        "method": "POST",
+        "target": "/v1/session",
+        "body": session_body,
+        "session_client_id": "android-install-1",
+    }]
+
+
+def test_web_gateway_proof_session_forwards_exact_raw_body_and_signature(monkeypatch):
+    import base64
+
+    class ProofGateway:
+        principal_proof_authority = object()
+
+        def __init__(self):
+            self.calls = []
+
+        def create_authenticated_session(self, **kwargs):
+            self.calls.append(kwargs)
+            return {
+                "status": "session_issued",
+                "client_id": kwargs["client_id"],
+                "identity_kind": "authenticated_user_principal",
+                "authenticated": True,
+                "session_token": "proof-bound-token",
+            }
+
+    gateway = ProofGateway()
+    monkeypatch.setattr(web_app, "get_gateway", lambda: gateway)
+    raw_body = b'{"client_id":"android-install-1"}'
+    signature = bytes(range(64))
+    encoded_signature = base64.urlsafe_b64encode(signature).decode("ascii").rstrip("=")
+    response = TestClient(web_app.app).post(
+        "/v1/session",
+        content=raw_body,
+        headers={
+            "Content-Type": "application/json",
+            "X-NORYX7-Challenge-ID": "challenge-1",
+            "X-NORYX7-Signature": encoded_signature,
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["authenticated"] is True
+    assert gateway.calls == [{
+        "challenge_id": "challenge-1",
+        "signature": signature,
+        "client_id": "android-install-1",
+        "request_body": raw_body,
+    }]
+
+
+def test_web_gateway_rejects_noncanonical_proof_signature_header(monkeypatch):
+    from types import SimpleNamespace
+
+    gateway = SimpleNamespace(principal_proof_authority=object())
+    monkeypatch.setattr(web_app, "get_gateway", lambda: gateway)
+    response = TestClient(web_app.app).post(
+        "/v1/session",
+        content=b'{"client_id":"android-install-1"}',
+        headers={
+            "Content-Type": "application/json",
+            "X-NORYX7-Challenge-ID": "challenge-1",
+            "X-NORYX7-Signature": "not+base64",
+        },
+    )
+
+    assert response.status_code == 401
+    assert response.json()["detail"] == "principal_proof_invalid"
