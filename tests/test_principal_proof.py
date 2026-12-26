@@ -1109,3 +1109,38 @@ def test_pinned_enrollment_authority_cannot_be_replaced_on_registry_restart(tmp_
         PrincipalKeyRegistry(
             sqlite_path=path, enrollment_authority_public_key=other_public,
         )
+
+def test_registry_mode_persists_bootstrap_without_allowing_implicit_promotion(tmp_path):
+    path = str(tmp_path / "registry-bootstrap-mode.sqlite3")
+    first = PrincipalKeyRegistry(sqlite_path=path)
+    first.close()
+    reopened = PrincipalKeyRegistry(sqlite_path=path)
+    reopened.close()
+    issuer = Ed25519PrivateKey.generate()
+    issuer_public = issuer.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    with pytest.raises(PermissionError, match="principal_enrollment_authority_mode_mismatch"):
+        PrincipalKeyRegistry(
+            sqlite_path=path, enrollment_authority_public_key=issuer_public,
+        )
+
+
+def test_registry_rejects_missing_authority_pin_when_existing_keys_are_present(tmp_path):
+    issuer = Ed25519PrivateKey.generate()
+    issuer_public = issuer.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    path = str(tmp_path / "registry-missing-pin.sqlite3")
+    registry = PrincipalKeyRegistry(
+        sqlite_path=path, enrollment_authority_public_key=issuer_public,
+    )
+    registry._db.execute(
+        "DELETE FROM principal_registry_config WHERE config_key='registry_mode'"
+    )
+    registry._db.execute(
+        "DELETE FROM principal_registry_config WHERE config_key='enrollment_authority_sha256'"
+    )
+    registry.close()
+    with pytest.raises(PermissionError, match="principal_enrollment_authority_pin_missing"):
+        PrincipalKeyRegistry(sqlite_path=path)
