@@ -86,7 +86,7 @@ class MainActivity : AppCompatActivity() {
         }
         val dialog = AlertDialog.Builder(this)
             .setTitle("NORYX7 Gateway")
-            .setMessage("Richiesta → Gateway → Runtime → risposta verificata")
+            .setMessage("Richiesta → Gateway → Runtime → esito e stato del commit")
             .setView(container)
             .setNegativeButton("Annulla", null)
             .setPositiveButton("Invia", null)
