@@ -3070,3 +3070,42 @@ The target is not completion of every NORYX7 subsystem. The target is a small, c
 - At the latest poll on 2026-12-27, Source Secrecy had passed; NORYX7 Tests, Core Verification and Runner Smoke were still running; JARVIS Polyglot was queued; Foundation Verification was pending. No six-of-six result is claimed for this code head until every workflow completes successfully.
 - The preceding documentation/operations head `e44f212a7000c6ab642d2a28a7efea18dbd19683` completed all six workflows successfully. That result does not transfer to the new code commits.
 - `main` remains `7d900bc75843ea968aa5886d251dbfac83a5d93c`; frozen baseline remains `0eb4994d951327625e1fe0590f44b54d90f7dd22`. PR #213 remains draft and unmerged. No deployment or production-readiness claim is made.
+
+
+### Seventeenth concurrent implementation pass — cross-boundary posture and egress input hardening (2026-12-27)
+
+#### W02/W03/W04/W05/W08/W07/W09/W10/W11/W12 — explicit negative evidence in runtime posture
+
+- Extended `OperationalNORYXRuntime.security_posture()` to report unresolved integration boundaries explicitly rather than infer them from adjacent primitives:
+  - `durable_execution_lease_dispatch_bound=false`
+  - `provider_fencing_enforced_at_effect_recipient=false`
+  - `state_memory_atomic_commit=false`
+  - `provider_recovery_atomic_commit=false`
+  - `egress_resolver_provenance_authenticated=false`
+  - `finch_dataset_provenance_attested=false`
+  - `financial_settlement_finality_attested=false`
+  - `federated_accreditation_authority_configured=false`
+  - `membership_reconfiguration_consensus_attested=false`
+- These are intentionally conservative disclosures. They do not claim that a lease primitive fences a provider, that separate SQLite stores form one transaction, that a caller-provided DNS snapshot is authenticated, that FINCH evidence is representative, or that local reviewer signatures establish an independent federation authority.
+- Implementation commit: `7e2d9d72fcdfe32ac1909017faab1105fa1b0158`.
+- Regression coverage asserts every unresolved flag remains false in the configured-but-not-production runtime posture. Test commit: `f897cedb744979c3ab4f861bea7383b2bb5948b5`.
+
+#### W08 — connected-peer input hardening
+
+- Extended the live loopback TCP test to reject IPv4-mapped IPv6 resolver answers, scoped IPv6 addresses and hostnames supplied where canonical numeric resolver answers are required.
+- Existing checks continue to require the actual socket peer to match one unique canonical resolver address and the active egress policy.
+- Test commit: `dc0e3ccd217c58b85eb8cb200a40b5f692d2d17d`.
+- This remains a connector-level check. It does not authenticate DNS provenance, pin every redirect/reconnect, intercept arbitrary sockets, or install an OS firewall.
+
+#### W07/W10/W11 — calibration and qualification boundaries retained
+
+- FINCH continues to require unique evidence IDs, disjoint training/holdout evidence, both outcome classes, one sealed holdout evaluation and Brier improvement before a score is labelled validated.
+- The evidence digest is a content-integrity check, not source provenance or an independent dataset attestation. Dataset representativeness and drift remain unproven.
+- Signed skill reviewer attestations are locally checked against the configured identity registry; they do not establish an independent accreditation authority or federated membership consensus.
+
+#### Exact-HEAD CI and repository protection
+
+- Code head: `dc0e3ccd217c58b85eb8cb200a40b5f692d2d17d`.
+- At the latest poll on 2026-12-27, Source Secrecy and Runner Smoke had passed; Python, Go and Rust jobs had passed; Foundation, NORYX7 Tests and Core Verification were still running. No six-of-six conclusion is claimed for this head until every workflow has completed successfully.
+- Prior exact head `ea01dbe64ac31194a7da7e946d565b0cbf7d035b` had all six workflows green, including Android/NORYX Browser.
+- `main` remains `7d900bc75843ea968aa5886d251dbfac83a5d93c`; frozen baseline remains `0eb4994d951327625e1fe0590f44b54d90f7dd22`. PR #213 remains draft and unmerged. No deployment or production-readiness claim is made.
