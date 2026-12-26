@@ -3032,3 +3032,41 @@ The target is not completion of every NORYX7 subsystem. The target is a small, c
 - Current PR head before this documentation-only addition: `95987003b119e41eeab2097d63b828939d7a37ad`.
 - On that exact head, NORYX7 Tests and Core Verification have completed successfully; JARVIS Polyglot, Source Secrecy and Runner Smoke have completed successfully. Foundation Verification passed compile and the complete pytest suite and was still executing the Android/NORYX Browser verification step at the latest poll. No six-of-six result is claimed for this head until that final job completes.
 - This section defines the acceptance target and does not claim that the listed end-to-end gates are already implemented.
+
+
+### Sixteenth concurrent implementation pass — truthful readiness and restart memory repair (2026-12-27)
+
+#### W01/W06 — release readiness is now a separate, fail-closed contract
+
+- Added `core/readiness.py` with a pure evaluator for the first `single_device_protected_local_execution` candidate.
+- Added `GET /ready` in `web/app.py`. It evaluates the actual gateway health/security posture and returns HTTP 503 with explicit missing requirements unless all protected local gates are true. Process liveness remains available through `/v1/health`; a live process is no longer conflated with an operationally ready protected runtime.
+- The local gate requires proof-bound principal identity and durable proof authority, protected worker envelope, bound authorization authority, explicit user-action approval, durable Recovery, canonical protected dispatch, qualification, encrypted durable journal and memory with key-lifecycle configuration, and both independent semantic verifier configuration and signed verifier trust.
+- External side-effect readiness is reported separately. It requires the configured provider executor, durable operation ledger, provider receipts and independent verifier attestations. Local readiness does not silently imply provider-effect readiness.
+- Federation, OS-wide egress enforcement and financial settlement finality are explicitly outside this first readiness gate.
+- The hosted `get_gateway()` composition still does not inject a provisioned PrincipalProofAuthority or protected runtime. Therefore the hosted bootstrap configuration is expected to remain `not_ready` (503) even while `/v1/health` reports the HTTP service live. This is an intentional truthful disclosure, not a deployment activation.
+- Implementation commits: readiness evaluator `60ee09e4bba5e378652f94bdb71dd1f5caa100af`, hosted route `145c37d81635894ed85db36211744c00e677a7ab`, verifier-gate correction `8755c5a8239093a365b0bf107527f9845b5ed546`.
+- Tests: `tests/test_readiness.py` covers complete gates, untrusted bootstrap, absent independent verification and the distinction between local readiness and external-effect readiness; `tests/web/test_hosted_readiness.py` verifies that the real FastAPI route returns 503 for the live but unprotected hosted composition. Test commits: `5a5201930a6c2a3f44fc6ae8f1c07c07451ec3a6`, `3cd98485bb4f7de25caff5432015bd93cf060180`, `b13d1cd9a559037e01bff38f1c2917f9323c53df`, `e75ca2f7968484760e2985885497873f1e2a8927`.
+
+#### W03 — committed memory is reconstructed during runtime startup
+
+- `NORYXRuntime` now calls the existing journal-authoritative `reconcile_committed_memory()` after state, memory and audit components are composed whenever a durable StateJournal is configured.
+- The recovery path uses `put_many_if_absent`: exact replays are idempotent, missing memory records are restored from committed journal entries, and conflicting records fail startup instead of being overwritten.
+- Added `tests/test_runtime_memory_recovery.py`: it preloads a durable StateJournal commit, creates a fresh runtime, verifies both deterministic memory records are reconstructed, then replays reconciliation and verifies no duplicate insertion.
+- Implementation commit: `965c8dc6c5c0d2d38995274952c481a0eb239599`. Test commit: `3c9de1c0a3b0983dbbd6ba12ca910562e9868d20`.
+- This closes the startup invocation gap for the journal-to-memory repair path. It does **not** make StateJournal and memory one atomic database, nor does it solve provider-ledger/Recovery cross-store atomicity.
+
+#### W02/W04/W05/W08/W09/W10/W11/W12 — integration blockers preserved
+
+- W02/W04: the durable execution lease still is not enforced by the canonical worker/provider recipient; no stale-worker effect fence is claimed.
+- W05/W12: provider receipts and strict reconciliation remain composition-dependent; external settlement finality and double-entry accounting are not supplied by the readiness endpoint.
+- W08: connected-peer checks still depend on resolver provenance and do not provide OS-wide egress enforcement.
+- W09: external KMS/HSM custody, hardware attestation, key recovery and independent audit anchoring remain open.
+- W10/W11: local qualification and fixed-epoch vote journaling do not create an independent federated accreditation authority or membership-reconfigurable consensus.
+- Android proof pairing remains fail-closed until a concrete enrolled signer is injected into the application.
+
+#### Exact-HEAD verification and repository protection
+
+- Exact code head containing the readiness and startup-recovery changes: `b13d1cd9a559037e01bff38f1c2917f9323c53df`.
+- At the latest poll on 2026-12-27, Source Secrecy had passed; NORYX7 Tests, Core Verification and Runner Smoke were still running; JARVIS Polyglot was queued; Foundation Verification was pending. No six-of-six result is claimed for this code head until every workflow completes successfully.
+- The preceding documentation/operations head `e44f212a7000c6ab642d2a28a7efea18dbd19683` completed all six workflows successfully. That result does not transfer to the new code commits.
+- `main` remains `7d900bc75843ea968aa5886d251dbfac83a5d93c`; frozen baseline remains `0eb4994d951327625e1fe0590f44b54d90f7dd22`. PR #213 remains draft and unmerged. No deployment or production-readiness claim is made.
