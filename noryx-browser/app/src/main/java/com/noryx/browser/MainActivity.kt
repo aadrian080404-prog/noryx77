@@ -114,9 +114,14 @@ class MainActivity : AppCompatActivity() {
                 val result = client.execute(text)
                 runOnUiThread {
                     dialog.dismiss()
+                    val statusNote = if (result.status == "completed_uncommitted") {
+                        "Stato: risposta prodotta, ma non committata. Non è stata registrata come stato persistente verificato."
+                    } else {
+                        "Stato: ${result.status}"
+                    }
                     AlertDialog.Builder(this)
-                        .setTitle("NORYX7 — Risposta verificata")
-                        .setMessage(result.result)
+                        .setTitle("NORYX7 — Risposta")
+                        .setMessage("${result.result}\n\n$statusNote")
                         .setPositiveButton("OK", null)
                         .show()
                 }
