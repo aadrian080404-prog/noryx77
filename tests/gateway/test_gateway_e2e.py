@@ -599,6 +599,9 @@ def test_gateway_health_distinguishes_service_liveness_from_protected_security_p
         signing_secret="signing-test",
     )
 
+    # This fake returns a mapping for heartbeat assertions elsewhere;
+    # health serialization expects the runtime's iterable agent records.
+    gateway.runtime.runtime.heartbeat_agents = lambda: []
     health = gateway.health()
 
     assert health["status"] == "ok"
