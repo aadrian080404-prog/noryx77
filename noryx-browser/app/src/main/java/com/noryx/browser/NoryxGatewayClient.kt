@@ -231,7 +231,8 @@ class NoryxGatewayClient internal constructor(
             )
         }
         val result = parseObject(response.body)
-        if (result.optString("status", "") != "completed") {
+        val executionStatus = result.optString("status", "")
+        if (executionStatus !in setOf("completed", "completed_uncommitted")) {
             throw GatewayException("gateway_execution_not_completed")
         }
         val answer = result.optString("result", "")
@@ -251,7 +252,7 @@ class NoryxGatewayClient internal constructor(
         if (verificationStage !is String || verificationStage.isBlank()) {
             throw GatewayException("gateway_verification_stage_missing")
         }
-        return ExecuteResult("completed", taskIdValue, responseExecutionIdValue, answer, verificationStage)
+        return ExecuteResult(executionStatus, taskIdValue, responseExecutionIdValue, answer, verificationStage)
     }
 
     @Synchronized
