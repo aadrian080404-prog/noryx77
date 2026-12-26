@@ -28,6 +28,7 @@ _LOCAL_REQUIREMENTS = (
     "memory_persistence_required",
     "memory_encrypted",
     "memory_key_lifecycle_configured",
+    "independent_verifier_configured",
     "protected_commit_verification_configured",
 )
 
