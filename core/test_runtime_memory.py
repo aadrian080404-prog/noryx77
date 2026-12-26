@@ -97,14 +97,23 @@ class RuntimeEncryptedMemoryTests(unittest.TestCase):
                 memory_store_cipher=self._cipher(),
                 memory_store_key_id="runtime-memory-key",
             )
+            # Startup has already replayed the journal-authoritative memory
+            # projection; a second reconciliation is an exact idempotent no-op.
             result = recovered.reconcile_committed_memory()
             self.assertEqual(
                 result,
                 {
                     "commits_checked": 1,
-                    "commits_complete": 0,
-                    "records_repaired": 1,
+                    "commits_complete": 1,
+                    "records_repaired": 0,
                 },
+            )
+            self.assertEqual(
+                recovered.memory.get(
+                    "task:reconcile-exec-1:reconcile-task-1",
+                    execution_id="reconcile-exec-1",
+                ),
+                existing,
             )
             self.assertEqual(
                 recovered.memory.get(
