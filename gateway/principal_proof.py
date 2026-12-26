@@ -168,16 +168,25 @@ class PrincipalKeyRegistry:
             )
             enable_wal(self._db)
             self._db.execute("PRAGMA synchronous=FULL")
-            # Persist the enrollment trust-anchor fingerprint in the same
-            # database as enrolled keys. A restart must not silently downgrade
-            # a previously pinned registry to unsigned development mode.
+            # Persist the registry mode so a restart cannot silently change
+            # between authority-pinned and bootstrap enrollment.
             self._db.execute(
                 "CREATE TABLE IF NOT EXISTS principal_registry_config ("
                 "config_key TEXT PRIMARY KEY, config_value BLOB NOT NULL)"
             )
+            self._db.execute(
+                "CREATE TABLE IF NOT EXISTS principal_keys ("
+                "key_id TEXT NOT NULL, key_version INTEGER NOT NULL, principal_id TEXT NOT NULL, "
+                "public_key BLOB NOT NULL, authority_ref TEXT NOT NULL, revoked INTEGER NOT NULL DEFAULT 0, "
+                "PRIMARY KEY(key_id, key_version))"
+            )
             self._db.execute("BEGIN IMMEDIATE")
             try:
-                pinned = self._db.execute(
+                mode_row = self._db.execute(
+                    "SELECT config_value FROM principal_registry_config "
+                    "WHERE config_key='registry_mode'"
+                ).fetchone()
+                legacy_pin = self._db.execute(
                     "SELECT config_value FROM principal_registry_config "
                     "WHERE config_key='enrollment_authority_sha256'"
                 ).fetchone()
@@ -185,18 +194,54 @@ class PrincipalKeyRegistry:
                     hashlib.sha256(enrollment_authority_public_key).digest()
                     if enrollment_authority_public_key is not None else None
                 )
-                if pinned is not None:
-                    if type(pinned) is not tuple or len(pinned) != 1 or type(pinned[0]) is not bytes or len(pinned[0]) != 32:
+                if mode_row is not None:
+                    if type(mode_row) is not tuple or len(mode_row) != 1 or type(mode_row[0]) is not bytes:
+                        raise RuntimeError("persisted_principal_registry_mode_malformed")
+                    mode = mode_row[0]
+                    if mode == b"bootstrap":
+                        if configured_fingerprint is not None:
+                            raise PermissionError("principal_enrollment_authority_mode_mismatch")
+                    elif mode.startswith(b"pinned:") and len(mode) == 39:
+                        stored_fingerprint = mode[7:]
+                        if configured_fingerprint is None:
+                            raise PermissionError("principal_enrollment_authority_required")
+                        if stored_fingerprint != configured_fingerprint:
+                            raise PermissionError("principal_enrollment_authority_mismatch")
+                    else:
+                        raise RuntimeError("persisted_principal_registry_mode_malformed")
+                elif legacy_pin is not None:
+                    if (
+                        type(legacy_pin) is not tuple or len(legacy_pin) != 1
+                        or type(legacy_pin[0]) is not bytes or len(legacy_pin[0]) != 32
+                    ):
                         raise RuntimeError("persisted_enrollment_authority_pin_malformed")
                     if configured_fingerprint is None:
                         raise PermissionError("principal_enrollment_authority_required")
-                    if pinned[0] != configured_fingerprint:
+                    if legacy_pin[0] != configured_fingerprint:
                         raise PermissionError("principal_enrollment_authority_mismatch")
-                elif configured_fingerprint is not None:
                     self._db.execute(
                         "INSERT INTO principal_registry_config(config_key,config_value) VALUES (?,?)",
-                        ("enrollment_authority_sha256", configured_fingerprint),
+                        ("registry_mode", b"pinned:" + configured_fingerprint),
                     )
+                else:
+                    existing_keys = self._db.execute(
+                        "SELECT COUNT(*) FROM principal_keys"
+                    ).fetchone()[0]
+                    if type(existing_keys) is not int or existing_keys != 0:
+                        raise PermissionError("principal_enrollment_authority_pin_missing")
+                    mode = (
+                        b"pinned:" + configured_fingerprint
+                        if configured_fingerprint is not None else b"bootstrap"
+                    )
+                    self._db.execute(
+                        "INSERT INTO principal_registry_config(config_key,config_value) VALUES (?,?)",
+                        ("registry_mode", mode),
+                    )
+                    if configured_fingerprint is not None:
+                        self._db.execute(
+                            "INSERT INTO principal_registry_config(config_key,config_value) VALUES (?,?)",
+                            ("enrollment_authority_sha256", configured_fingerprint),
+                        )
                 self._db.execute("COMMIT")
             except BaseException:
                 if self._db.in_transaction:
@@ -204,12 +249,6 @@ class PrincipalKeyRegistry:
                 self._db.close()
                 self._closed = True
                 raise
-            self._db.execute(
-                "CREATE TABLE IF NOT EXISTS principal_keys ("
-                "key_id TEXT NOT NULL, key_version INTEGER NOT NULL, principal_id TEXT NOT NULL, "
-                "public_key BLOB NOT NULL, authority_ref TEXT NOT NULL, revoked INTEGER NOT NULL DEFAULT 0, "
-                "PRIMARY KEY(key_id, key_version))"
-            )
             for row in self._db.execute(
                 "SELECT principal_id, key_id, key_version, public_key, authority_ref, revoked "
                 "FROM principal_keys"
