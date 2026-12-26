@@ -276,7 +276,20 @@ class NoryxGatewayClientAuthTest {
         assertEquals(0, sessionCalls)
     }
 
-    private fun executeError(responseBody: String): String {
+    @Test
+    fun executePreservesCompletedUncommittedStatusWithoutPromotingIt() {
+        val body = """{"status":"completed_uncommitted","task_id":"task-1","execution_id":"expected","result":"answer","verification":{"valid":true,"stage":"runtime_results"}}"""
+        val result = executeResult(body)
+        assertEquals("completed_uncommitted", result.status)
+        assertEquals("answer", result.result)
+    }
+
+    private fun executeError(responseBody: String): String =
+        org.junit.Assert.assertThrows(
+            NoryxGatewayClient.GatewayException::class.java,
+        ) { executeResult(responseBody) }.message.orEmpty()
+
+    private fun executeResult(responseBody: String): NoryxGatewayClient.ExecuteResult {
         val sessionBytes = """{"client_id":"noryx-browser-android"}""".toByteArray(Charsets.UTF_8)
         val digest = java.security.MessageDigest.getInstance("SHA-256")
             .digest(sessionBytes).joinToString("") { "%02x".format(it) }
@@ -310,10 +323,6 @@ class NoryxGatewayClientAuthTest {
             transport = transport,
             proofSigner = signer,
         )
-        return org.junit.Assert.assertThrows(
-            NoryxGatewayClient.GatewayException::class.java,
-        ) {
-            client.execute("test task", executionId = "expected")
-        }.message.orEmpty()
+        return client.execute("test task", executionId = "expected")
     }
 }
