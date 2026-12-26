@@ -2944,3 +2944,45 @@ This pass records source-grounded gaps and a test correction. It does not mark W
 - The six workflows all passed on exact HEAD `645df41683239885e9e7c78b746f09f7b4751213`: NORYX7 Tests, Core Verification, Foundation Verification, JARVIS Polyglot, Source Secrecy and Runner Smoke.
 - That green result predates the new HTTP and live-socket regression tests. Their commits require a fresh exact-HEAD CI run before they can be considered validated.
 - `main` remains `7d900bc75843ea968aa5886d251dbfac83a5d93c`; frozen baseline remains `0eb4994d951327625e1fe0590f44b54d90f7dd22`. PR #213 remains draft and unmerged.
+
+
+### Fourteenth concurrent implementation pass — exact-head verification and cross-boundary re-audit (2026-12-26)
+
+#### Exact PR HEAD and CI closure
+- PR #213 remains open, draft and unmerged. Exact head observed: `ced713501360bfd2e6be91ae2f75dae7e6de756e`.
+- The previously pending Foundation Verification run `51956399752` has now completed successfully. Its only job, `Foundation — compile, tests, verification`, reports conclusion `success`.
+- Combined with the five workflows already completed successfully on this exact head (NORYX7 Tests, Core Verification, JARVIS Polyglot, Source Secrecy and Runner Smoke), the six-workflow gate is now green for `ced7135`.
+- This verifies the CI workflows on this branch head only. It does not merge the PR, deploy a release, or establish production readiness.
+
+#### W01 — hosted composition remains intentionally unprotected
+- Re-read `web/app.py`: `get_gateway()` constructs `NoryxGateway(runtime_adapter=...)` without injecting a `PrincipalProofAuthority`. The hosted HTTP proof-challenge route therefore fails closed when the authority is unavailable, while the bootstrap profile remains explicitly `untrusted_client_label`.
+- Re-read `gateway/server.py`: protected mode requires both a durable `PrincipalProofAuthority` and a runtime whose `protected_profile_enabled` is exactly true. The constructor rejects either half-configured state.
+- Decision: do not activate proof-bound hosted identity by inventing environment variables, deriving a trust root from request data, or silently generating a key at startup. The missing production inputs are a provisioned authority public key, durable registry path, governed enrollment/revocation process, and a protected runtime composition. Existing HTTP regression coverage remains the correct fail-closed guard until those inputs exist.
+
+#### W02/W04 — recovery lease is not yet a dispatch fence
+- Re-read `core/recovery_leases.py`: lease acquisition, currentness checks and settlement are transactionally guarded; settlement rechecks expiry after the independent verifier returns and checks the recovery epoch again before commit.
+- The API still has no provider-side fencing-token acceptance contract and is not wired into the canonical HYPERSYNTH dispatch path. A preflight `assert_current()` cannot stop a stale worker from producing an external effect after the check.
+- Decision: preserve the integration blocker. Next acceptance gate is an adapter/provider contract that atomically rejects stale fencing tokens at the effect recipient, plus crash/restart and stale-worker tests across dispatch and recovery transitions.
+
+#### W03 — journal append consistency is local, not cross-store atomicity
+- Re-read `core/state_journal.py`: append uses `BEGIN IMMEDIATE`, validates the existing chain and contiguous sequence in the same transaction, rejects duplicate execution IDs, and commits the record atomically within the journal database.
+- Encryption remains configurable; callers must explicitly require it and provide the cipher/key ID. Journal, provider ledger, Recovery and encrypted memory remain separate transactional domains.
+- Decision: do not describe the overall state/effect/memory path as atomic. A durable outbox or equivalent recovery protocol must define replay, compensation and publication ordering across stores before claiming that property.
+
+#### W05/W12 — provider effect proof is opt-in and not settlement finality
+- Re-read `core/provider_operation_ledger.py`: strict mode prevents terminal success/no-effect transitions through the plain `finish()` method; proof-aware completion binds provider receipt fields to the operation, request digest, execution and recovery epoch, with optional independent verifier attestation. Strict reconciliation rejects the digest-only human reconciliation path.
+- The ledger remains an optional component, and provider-specific status queries, signed settlement finality and double-entry accounting are not established across all adapters.
+- Decision: retain indeterminate outcomes as blocked from blind replay. Do not equate receipt verification with external financial settlement.
+
+#### W08 — live socket evidence is useful but connector trust is still external
+- Re-read `core/egress.py` and `tests/test_egress_connected_peer.py`: the authorization method obtains the actual connected peer through `getpeername()`, canonicalizes it, rejects IPv4-mapped IPv6 aliases and duplicate/mismatching resolver snapshots, then applies the application allow-list and network lease.
+- The resolver snapshot is still supplied by the connector. The function does not authenticate resolver provenance, bind redirects/reconnects to one immutable resolution, enforce every transport, or install an OS firewall. Explicitly permitted private addresses may also be necessary for the local/federated mesh, so blanket rejection of private ranges would be architecturally incorrect without a destination-class policy.
+- OWASP's SSRF guidance independently supports the next boundary: validate all A/AAAA answers and special-purpose ranges, pin the actual connection to the validated address, preserve hostname/TLS identity, and reapply policy to redirects and retries. This is a design/acceptance criterion, not evidence that the current connector already implements it.
+
+#### W06/W07/W09/W10/W11 — gates retained
+- W06: structural output checks and proof bundles do not yet constitute a separately operated semantic verifier.
+- W07: holdout separation/calibration code does not establish trusted real-world data provenance or drift monitoring.
+- W09: external KMS/HSM custody, key recovery/rotation/revocation propagation and independent audit anchoring remain open.
+- W10: qualification state and reviewer separation do not yet provide a federated signed accreditation authority.
+- W11: fixed-epoch vote journaling is not membership-reconfigurable distributed consensus or replicated payload durability.
+- No cosmetic integration was made where the required authority, transaction, or recipient-side enforcement contract is absent. The next code wave should prioritize end-to-end acceptance tests at those boundaries rather than widening interfaces without an enforcing recipient.
