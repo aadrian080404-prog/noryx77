@@ -184,3 +184,25 @@ def test_lease_rejects_noncanonical_action_digest(tmp_path, bad_digest):
     finally:
         store.close()
         recovery.close()
+
+def test_lease_settlement_requires_independent_verifier(tmp_path):
+    path = str(tmp_path / "recovery-leases.sqlite")
+    recovery = RecoveryController(sqlite_path=path)
+    store = DurableExecutionLeaseStore(path)
+    try:
+        lease = acquire(store)
+        with pytest.raises(PermissionError, match="independent_settlement_verifier_required"):
+            store.settle(lease, outcome="committed", proof_digest=PROOF, now=101)
+        rejected = DurableExecutionLeaseStore(
+            path, reconciliation_verifier=lambda item, outcome, digest: False,
+        )
+        try:
+            with pytest.raises(PermissionError, match="independent_settlement_proof_rejected"):
+                rejected.settle(lease, outcome="committed", proof_digest=PROOF, now=101)
+        finally:
+            rejected.close()
+        # A failed proof review must leave the lease active and fenced.
+        store.assert_current(lease, now=102)
+    finally:
+        store.close()
+        recovery.close()
