@@ -397,12 +397,13 @@ def test_operational_runtime_security_posture_reports_configured_controls_withou
     cipher = AuthenticatedCipher(key_provider)
     ledger = ProviderOperationLedger(str(tmp_path / "posture-ledger.sqlite"))
     provider_executor = ResilientProviderExecutor(operation_ledger=ledger)
+    recovery = RecoveryController(
+        sqlite_path=str(tmp_path / "posture-recovery.sqlite"),
+    )
 
     runtime = OperationalNORYXRuntime(
         model_fabric=ModelFabric([FakeOperationalModel()], runtime_id="posture-configured"),
-        recovery_controller=RecoveryController(
-            sqlite_path=str(tmp_path / "posture-recovery.sqlite"),
-        ),
+        recovery_controller=recovery,
         state_journal_path=str(tmp_path / "posture-state.sqlite"),
         state_journal_cipher=cipher,
         state_journal_key_id="posture-key",
@@ -413,6 +414,8 @@ def test_operational_runtime_security_posture_reports_configured_controls_withou
         independent_verifier=lambda task, assessments: None,
     )
     posture = runtime.security_posture()
+    assert posture["recovery_state_persistent"] is True
+    assert posture["recovery_process_local_concurrent_admission_enabled"] is False
     assert posture["state_journal_persistent"] is True
     assert posture["state_journal_encrypted"] is True
     assert posture["memory_persistent"] is True
@@ -429,6 +432,7 @@ def test_operational_runtime_security_posture_reports_configured_controls_withou
     assert posture["os_egress_enforcement_attested"] is False
     assert posture["federated_consensus_attested"] is False
     runtime.close()
+    recovery.close()
     ledger.close()
 
 
