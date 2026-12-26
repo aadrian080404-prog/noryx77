@@ -206,3 +206,41 @@ def test_lease_settlement_requires_independent_verifier(tmp_path):
     finally:
         store.close()
         recovery.close()
+
+def test_lease_fence_survives_store_restart(tmp_path):
+    path = str(tmp_path / "recovery-leases.sqlite")
+    recovery = RecoveryController(sqlite_path=path)
+    store = DurableExecutionLeaseStore(
+        path,
+        reconciliation_verifier=lambda item, outcome, digest:
+            item.execution_id == "exec-restart" and outcome == "not_applied" and digest == PROOF,
+    )
+    try:
+        lease = store.acquire(
+            execution_id="exec-restart", resource_id="provider:restart",
+            action_digest=DIGEST, provider_operation_id="provider-op-restart",
+            recovery_epoch=0, owner_id="node-before-restart", now=100,
+        )
+        store.close()
+        reopened = DurableExecutionLeaseStore(
+            path,
+            reconciliation_verifier=lambda item, outcome, digest:
+                item.execution_id == "exec-restart" and outcome == "not_applied" and digest == PROOF,
+        )
+        try:
+            reopened.assert_current(lease, now=101)
+            with pytest.raises(PermissionError, match="recovery_resource_lease_held"):
+                acquire(reopened, execution="exec-after-restart", resource="provider:restart", now=102)
+            reconciled = reopened.reconcile(
+                lease, outcome="not_applied", proof_digest=PROOF,
+            )
+            assert reconciled.status == "not_applied"
+            next_lease = acquire(
+                reopened, execution="exec-after-restart",
+                resource="provider:restart", now=103,
+            )
+            assert next_lease.fencing_token == lease.fencing_token + 1
+        finally:
+            reopened.close()
+    finally:
+        recovery.close()
