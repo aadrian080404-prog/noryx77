@@ -633,6 +633,9 @@ def test_gateway_health_never_labels_bootstrap_identity_as_authenticated():
         bootstrap_token="bootstrap-test",
         signing_secret="signing-test",
     )
+    # The fake returns a mapping for execution tests; health consumes the
+    # runtime contract of iterable AgentRuntimeStatus records.
+    gateway.runtime.runtime.heartbeat_agents = lambda: []
 
     health = gateway.health()
 
