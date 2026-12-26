@@ -125,3 +125,26 @@ def test_durable_run_if_normal_serializes_cross_instance_recovery_transition(tmp
     assert first.snapshot() == (RecoveryState.INCIDENT, 1)
     first.close()
     second.close()
+
+def test_durable_recovery_denies_concurrent_admission_before_running_operation(tmp_path):
+    recovery = RecoveryController(
+        sqlite_path=str(tmp_path / "durable-concurrent-admission.sqlite"),
+    )
+    called = False
+
+    def operation():
+        nonlocal called
+        called = True
+        return "must-not-run"
+
+    try:
+        with pytest.raises(
+            PermissionError,
+            match="durable_concurrent_admission_unavailable",
+        ):
+            recovery.run_concurrent_if_normal(operation, expected_epoch=0)
+        assert called is False
+        assert recovery.snapshot() == (RecoveryState.NORMAL, 0)
+    finally:
+        recovery.close()
+
