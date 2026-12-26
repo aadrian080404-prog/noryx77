@@ -237,6 +237,11 @@ class DurableExecutionLeaseStore:
         if outcome not in {"committed", "not_applied"}:
             raise ValueError("recovery_lease_terminal_outcome_invalid")
         proof_digest = _digest(proof_digest, "proof_digest")
+        verifier = self._reconciliation_verifier
+        if verifier is None:
+            raise PermissionError("independent_settlement_verifier_required")
+        if verifier(lease, outcome, proof_digest) is not True:
+            raise PermissionError("independent_settlement_proof_rejected")
         self.assert_current(lease, now=now)
         self._ensure_open()
         self._db.execute("BEGIN IMMEDIATE")
