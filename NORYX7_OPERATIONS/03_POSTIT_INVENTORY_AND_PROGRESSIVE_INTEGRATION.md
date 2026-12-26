@@ -2805,3 +2805,30 @@ This pass records source-grounded gaps and a test correction. It does not mark W
 - On code HEAD 3021631914f723e7baedb9f825ad962cca516b50, NORYX7 Tests, Core Verification, JARVIS Polyglot, Source Secrecy and Runner Smoke completed successfully.
 - Foundation Verification had completed Python compilation and the full pytest suite successfully; its NORYX Browser verification step was still running at the audit snapshot.
 - Any later documentation commit requires a fresh exact-HEAD CI check. This appendix does not mark W01–W12 complete or declare the platform production-ready.
+### Tenth concurrent implementation pass — persistent registry-mode integrity (2026-12-26)
+
+#### W01 — prevent bootstrap/pinned mode drift across restarts
+
+- A further review found that persisting only the enrollment-authority fingerprint did not persist the registry's bootstrap-versus-pinned mode. A database initialized in bootstrap mode could be implicitly promoted on restart, while deleting the fingerprint row from a populated pinned registry could silently resemble an unpinned database.
+- Added a durable registry_mode record (bootstrap or pinned plus SHA-256 fingerprint) in the same SQLite registry database as principal keys.
+- Bootstrap mode remains stable across restarts and cannot be silently promoted by supplying a new authority key. Pinned mode requires the same configured authority key on every restart. Legacy fingerprint-only pinned databases are migrated only when the matching key is supplied.
+- If both mode and legacy pin metadata are absent while principal keys already exist, startup fails closed with principal_enrollment_authority_pin_missing; malformed mode metadata is rejected.
+- Added regression coverage for bootstrap-mode persistence, implicit-promotion rejection, and missing-pin detection on a populated registry.
+- Test commits: 0b83399fe354f30f38328e8b17a5af0344f4fdee, da062ab4ff764a285894ffeae9ad4728c7046bbf.
+- Implementation commit: 37b86951255776d14307dbc361969526efe8151e.
+- Scope: this protects configuration consistency against accidental downgrade and missing metadata. It does not protect the SQLite file from a privileged attacker who can rewrite the database, and it does not supply an external KMS/HSM or deployment trust anchor.
+
+#### Cross-workstream revalidation
+
+- W02/W04: the durable lease remains an admission primitive only; canonical worker dispatch and provider-side monotonic fencing are not integrated. Do not move provider I/O outside Recovery's durable guard until crash, stale-worker and transition-drain semantics are enforced end to end.
+- W03/W05/W12: StateJournal, memory, Recovery and provider ledger remain separate commit domains. No atomic cross-store transaction or provider settlement finality is claimed.
+- W06/W07: verifier independence and FINCH holdout provenance/drift still require external authority and evidence.
+- W08: connected-peer checks bind the actual socket peer to a resolver-address list, but the list's provenance is supplied by the connector and is not authenticated by EgressPolicy. DNS rebinding/redirect/reconnect and OS-level enforcement remain open.
+- W09/W10/W11: external key custody, independent skill accreditation and reconfigurable distributed membership consensus remain open.
+- Android: MainActivity still constructs NoryxGatewayClient without a concrete enrolled PrincipalProofSigner; no hardware-backed signing claim is made.
+
+#### Exact-HEAD verification
+
+- The six workflows were all green on the preceding code HEAD 34c4c0f21153c9a57f4805d2ba3d72d492da90c2.
+- The new registry-mode implementation HEAD and its subsequent test correction are undergoing a fresh six-workflow run. Results from 37b8695 or 34c4c0f must not be attributed to the latest HEAD da062ab4ff764a285894ffeae9ad4728c7046bbf.
+- This pass does not mark W01–W12 complete and does not declare the deployed service or Android client production-ready.
