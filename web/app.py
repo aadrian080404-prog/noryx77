@@ -34,6 +34,19 @@ class GatewayExecuteRequest(BaseModel):
     execution_id: str | None = None
 
 
+async def _read_bounded_body(request: Request, *, limit: int) -> bytes:
+    if type(limit) is not int or limit <= 0:
+        raise ValueError("invalid_request_body_limit")
+    chunks = []
+    total = 0
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > limit:
+            raise ValueError("request_body_too_large")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 def _decode_json_object(raw: bytes) -> dict:
     def unique_object(pairs):
         result = {}
@@ -134,7 +147,7 @@ def gateway_health():
 @app.post("/v1/session/challenge")
 async def gateway_session_challenge(http_request: Request):
     try:
-        body = _decode_json_object(await http_request.body())
+        body = _decode_json_object(await _read_bounded_body(http_request, limit=16 * 1024))
         encoded_body = body.get("session_body_b64")
         if type(encoded_body) is not str or not encoded_body:
             raise ValueError("session_body_required")
@@ -178,7 +191,7 @@ async def gateway_session_challenge(http_request: Request):
 
 @app.post("/v1/session")
 async def gateway_session(http_request: Request):
-    raw = await http_request.body()
+    raw = await _read_bounded_body(http_request, limit=8192)
     try:
         body = _decode_json_object(raw)
         client_id = body.get("client_id")
