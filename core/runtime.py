@@ -223,6 +223,10 @@ class NORYXRuntime:
         self.tool_executor = self.hypersynth.tool_executor
         self.frontier_capabilities = self.hypersynth.frontier_capabilities
         self._offline: OfflineRuntime | None = None
+        # Rebuild any memory publication lost after a durable state commit.
+        # The journal is authoritative; conflicting memory records fail startup.
+        if self.state_journal is not None:
+            self.reconcile_committed_memory()
 
     def configure_offline(
         self,
