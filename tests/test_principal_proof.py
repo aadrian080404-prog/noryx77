@@ -1132,8 +1132,18 @@ def test_registry_rejects_missing_authority_pin_when_existing_keys_are_present(t
         serialization.Encoding.Raw, serialization.PublicFormat.Raw,
     )
     path = str(tmp_path / "registry-missing-pin.sqlite3")
+    device = Ed25519PrivateKey.generate()
+    device_public = device.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    record = PrincipalKeyRecord(
+        "principal:alice", "device-key-pin-loss", 1, device_public, "enrollment-pin-loss",
+    )
     registry = PrincipalKeyRegistry(
         sqlite_path=path, enrollment_authority_public_key=issuer_public,
+    )
+    registry.register_from_authority(
+        record, signature=issuer.sign(PrincipalKeyRegistry.enrollment_statement(record)),
     )
     registry._db.execute(
         "DELETE FROM principal_registry_config WHERE config_key='registry_mode'"
