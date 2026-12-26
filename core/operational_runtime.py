@@ -108,6 +108,10 @@ class OperationalNORYXRuntime(NORYXRuntime):
                 policy_revision=user_approval_policy_revision,
                 recovery_epoch_resolver=lambda: self.recovery.snapshot()[1],
             )
+        self.hypersynth.authorization_grant_resolver = self.user_approval_grant_resolver
+        self.hypersynth.require_authorization_grant_resolver = require_user_action_approval
+        self.hypersynth.kernel.authorization_grant_resolver = self.user_approval_grant_resolver
+        self.hypersynth.kernel.require_authorization_grant_resolver = require_user_action_approval
         self.agent_runtime = AgentRuntime(self.router, self.identity_registry)
         self.agent_fabric = OperationalAgentFabric(
             self.router, self.verifier, audit=self.audit,
