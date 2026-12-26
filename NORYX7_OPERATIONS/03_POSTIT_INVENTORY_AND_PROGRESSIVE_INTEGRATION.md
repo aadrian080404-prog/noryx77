@@ -2832,3 +2832,44 @@ This pass records source-grounded gaps and a test correction. It does not mark W
 - The six workflows were all green on the preceding code HEAD 34c4c0f21153c9a57f4805d2ba3d72d492da90c2.
 - The new registry-mode implementation HEAD and its subsequent test correction are undergoing a fresh six-workflow run. Results from 37b8695 or 34c4c0f must not be attributed to the latest HEAD da062ab4ff764a285894ffeae9ad4728c7046bbf.
 - This pass does not mark W01–W12 complete and does not declare the deployed service or Android client production-ready.
+### Eleventh concurrent implementation pass — cross-boundary wiring audit (2026-12-26)
+
+#### W01 — HTTP composition remains intentionally unprotected until trust configuration exists
+
+- `web/app.py:get_gateway()` still constructs `NoryxGateway` without `PrincipalProofAuthority`; `/v1/session/challenge` therefore fails closed with authority unavailable, while `/v1/session` retains the bootstrap-token path.
+- `gateway/server.py` reports `identity_mode=untrusted_client_label` and `security_status=unprotected` when no durable proof authority and protected runtime are composed. Do not describe the hosted HTTP deployment as proof-bound.
+- The constructor contract requires a durable registry/challenge authority and a protected runtime together. No deployment trust-anchor, durable registry path, challenge database, or principal provisioning workflow is currently wired into the web composition. Do not silently enable a partial profile.
+
+#### W02/W04 — worker/lease boundary
+
+- `DurableExecutionLeaseStore` provides durable local admission and monotonic fencing-token allocation, but `CanonicalWorkerAdapter.execute()` does not acquire or settle these leases and provider adapters do not enforce the token at the effect boundary.
+- A preflight `assert_current()` cannot prevent a stale worker from issuing an effect after the check. Integration remains blocked until provider-side conditional fencing or an equivalent atomic recipient-side guard is available, plus crash and recovery-transition tests.
+
+#### W03 — journal and memory publication
+
+- `StateJournal` and encrypted memory are separate stores; the operational runtime exposes posture flags for each but no cross-store atomic transaction.
+- Protected runtime tests deliberately preserve `completed_uncommitted` when independent verification is absent. This is the safe behavior; do not publish memory or report a committed result on that path.
+- A future solution must define replayable commit intent/outbox semantics and idempotent memory publication, rather than assuming two SQLite databases commit atomically.
+
+#### W05/W06/W12 — external effects and evidence
+
+- `ProviderOperationLedger.finish()` can still record terminal status without a provider receipt when strict receipt policy is disabled. `finish_with_provider_receipt()` has a strict path, but its trust stores and context callbacks are composition dependencies and are not universally wired.
+- Receipt verification plus a distinct verifier attestation binds evidence to an operation context; it does not independently establish external settlement finality or reconcile a bank/provider's authoritative ledger.
+- Keep indeterminate operations blocked until reconciliation evidence is reviewed; no generic cross-store transaction with Recovery is claimed.
+
+#### W08 — egress evidence boundary
+
+- `EgressPolicy.authorize_connected_peer()` derives the actual socket peer and checks membership in a supplied resolver-address tuple/list, with tests for malformed, duplicate, mapped-IPv6, spoofed-socket and lease-expiry cases.
+- The API accepts caller-supplied resolver evidence and does not authenticate the resolver, bind a redirect/reconnect lifecycle, or enforce all process traffic at the OS boundary. The current function is a peer/snapshot consistency check, not complete DNS pinning or universal egress control.
+
+#### W09/W10/W11 and Android
+
+- Runtime posture explicitly reports `external_kms_attested`, `os_egress_enforcement_attested`, and `federated_consensus_attested` as false. No evidence currently supports changing these flags.
+- External key custody/recovery, independent qualification authority, membership reconfiguration and distributed consensus remain separate governance and protocol tasks.
+- Android `NoryxGatewayClient` requires an injected `PrincipalProofSigner`, but `MainActivity` does not provide an enrolled signer. The client therefore fails closed for proof-bound pairing; Android enrollment is not complete.
+
+#### CI exact HEAD
+
+- PR #213 HEAD `c422d7559669a0b2263e90fcad1abcc7aab10899`: NORYX7 tests, Core Verification, JARVIS Polyglot, Source Secrecy and Runner Smoke succeeded. Foundation Verification remains pending with no job reported; this is not a six-of-six green result.
+- `main` remains `7d900bc75843ea968aa5886d251dbfac83a5d93c`; frozen branch remains `0eb4994d951327625e1fe0590f44b54d90f7dd22`. PR remains draft and unmerged.
+- No hosted deployment, production protected profile, Android proof pairing, or end-to-end provider fencing is claimed.
