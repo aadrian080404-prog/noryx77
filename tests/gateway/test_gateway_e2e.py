@@ -609,6 +609,7 @@ def test_gateway_health_distinguishes_service_liveness_from_protected_security_p
     assert health["auth"] == "enabled"
     assert health["identity_mode"] == "untrusted_client_label"
     assert health["principal_proof_authority_configured"] is False
+    assert health["principal_proof_authority_durable"] is False
     assert health["protected_profile_enabled"] is False
     assert health["security_status"] == "unprotected"
 
