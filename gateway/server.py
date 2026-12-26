@@ -92,6 +92,7 @@ class NoryxGateway:
             "status": "session_issued",
             "client_id": client_id,
             "identity_kind": "authenticated_user_principal",
+            "authenticated": True,
             "session_token": token,
         }
 
