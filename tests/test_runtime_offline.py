@@ -212,15 +212,15 @@ def test_runtime_repairs_memory_projection_from_encrypted_state_journal(tmp_path
     assert runtime.state.get("exec-1") is not None
     runtime.close()
 
+    # Runtime startup repairs the projection before serving new work.
     reopened = _runtime(queue_path)
-    assert len(reopened.memory) == 0
+    assert len(reopened.memory) == 2
     repaired = reopened.reconcile_committed_memory()
     assert repaired == {
         "commits_checked": 1,
-        "commits_complete": 0,
-        "records_repaired": 2,
+        "commits_complete": 1,
+        "records_repaired": 0,
     }
-    assert len(reopened.memory) == 2
     assert reopened.reconcile_committed_memory() == {
         "commits_checked": 1,
         "commits_complete": 1,
