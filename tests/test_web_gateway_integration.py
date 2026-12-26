@@ -183,3 +183,27 @@ def test_web_gateway_rejects_noncanonical_proof_signature_header(monkeypatch):
 
     assert response.status_code == 401
     assert response.json()["detail"] == "principal_proof_invalid"
+
+
+def test_web_gateway_rejects_oversized_proof_session_bodies_before_gateway_access(monkeypatch):
+    def forbidden_gateway():
+        raise AssertionError("oversized proof requests must be rejected before gateway access")
+
+    monkeypatch.setattr(web_app, "get_gateway", forbidden_gateway)
+    client = TestClient(web_app.app)
+
+    challenge_response = client.post(
+        "/v1/session/challenge",
+        content=b"x" * (16 * 1024 + 1),
+        headers={"Content-Type": "application/json"},
+    )
+    assert challenge_response.status_code == 400
+    assert challenge_response.json()["detail"] == "request_body_too_large"
+
+    session_response = client.post(
+        "/v1/session",
+        content=b"x" * (8192 + 1),
+        headers={"Content-Type": "application/json"},
+    )
+    assert session_response.status_code == 400
+    assert session_response.json()["detail"] == "request_body_too_large"
