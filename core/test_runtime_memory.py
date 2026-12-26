@@ -429,6 +429,22 @@ class RuntimeEncryptedMemoryTests(unittest.TestCase):
                 )
                 for _ in range(2)
             ]
+            # Simulate a crash after the durable state commit but before
+            # memory projection publication. Both runtime connections must
+            # observe the missing records and race to repair them atomically.
+            missing_ids = (
+                "task:concurrent-reconcile-exec:concurrent-reconcile-task",
+                "execution:concurrent-reconcile-exec:final",
+            )
+            for memory_id in missing_ids:
+                self.assertTrue(runtimes[0].memory.delete(memory_id))
+                self.assertIsNone(
+                    runtimes[1].memory.get(
+                        memory_id,
+                        execution_id="concurrent-reconcile-exec",
+                    )
+                )
+
             barrier = threading.Barrier(2)
             results = []
             failures = []
