@@ -250,3 +250,56 @@ def test_lease_fence_survives_store_restart(tmp_path):
             reopened.close()
     finally:
         recovery.close()
+
+def test_lease_epoch_fence_observes_transition_from_second_recovery_instance(tmp_path):
+    path, recovery, store = setup_store(tmp_path)
+    second_recovery = RecoveryController(sqlite_path=path)
+    try:
+        lease = acquire(store)
+        second_recovery.incident()
+
+        with pytest.raises(PermissionError, match="recovery_epoch_changed"):
+            store.assert_current(lease, now=101)
+
+        with pytest.raises(PermissionError, match="recovery_state_denies_lease"):
+            acquire(store, execution="exec-after-incident", now=102)
+    finally:
+        second_recovery.close()
+        store.close()
+        recovery.close()
+
+
+def test_settlement_rechecks_recovery_after_independent_verifier_callback(tmp_path):
+    path = str(tmp_path / "recovery-leases.sqlite")
+    recovery = RecoveryController(sqlite_path=path)
+    store = None
+    try:
+        lease_holder = {}
+
+        def verifier(item, outcome, digest):
+            # The callback is outside the lease transaction. Simulate an
+            # independently committed incident transition during proof review.
+            recovery.incident()
+            return (
+                item == lease_holder["lease"]
+                and outcome == "committed"
+                and digest == PROOF
+            )
+
+        store = DurableExecutionLeaseStore(
+            path, reconciliation_verifier=verifier,
+        )
+        lease = acquire(store)
+        lease_holder["lease"] = lease
+
+        with pytest.raises(PermissionError, match="recovery_epoch_changed"):
+            store.settle(
+                lease, outcome="committed", proof_digest=PROOF, now=101,
+            )
+
+        with pytest.raises(PermissionError, match="recovery_epoch_changed"):
+            store.assert_current(lease, now=102)
+    finally:
+        if store is not None:
+            store.close()
+        recovery.close()
