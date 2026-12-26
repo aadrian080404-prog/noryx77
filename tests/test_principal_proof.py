@@ -1076,3 +1076,36 @@ def test_pinned_enrollment_authority_blocks_unsigned_direct_revocation():
     )
     with pytest.raises(PermissionError, match="principal_key_not_active"):
         registry.get_active(record.key_id, record.key_version)
+
+def test_pinned_enrollment_authority_cannot_be_removed_on_registry_restart(tmp_path):
+    issuer = Ed25519PrivateKey.generate()
+    issuer_public = issuer.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    path = str(tmp_path / "pinned-authority-restart.sqlite3")
+    first = PrincipalKeyRegistry(
+        sqlite_path=path, enrollment_authority_public_key=issuer_public,
+    )
+    first.close()
+    with pytest.raises(PermissionError, match="principal_enrollment_authority_required"):
+        PrincipalKeyRegistry(sqlite_path=path)
+
+
+def test_pinned_enrollment_authority_cannot_be_replaced_on_registry_restart(tmp_path):
+    issuer = Ed25519PrivateKey.generate()
+    other_issuer = Ed25519PrivateKey.generate()
+    issuer_public = issuer.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    other_public = other_issuer.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    path = str(tmp_path / "pinned-authority-mismatch.sqlite3")
+    first = PrincipalKeyRegistry(
+        sqlite_path=path, enrollment_authority_public_key=issuer_public,
+    )
+    first.close()
+    with pytest.raises(PermissionError, match="principal_enrollment_authority_mismatch"):
+        PrincipalKeyRegistry(
+            sqlite_path=path, enrollment_authority_public_key=other_public,
+        )
