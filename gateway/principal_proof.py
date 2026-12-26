@@ -168,6 +168,42 @@ class PrincipalKeyRegistry:
             )
             enable_wal(self._db)
             self._db.execute("PRAGMA synchronous=FULL")
+            # Persist the enrollment trust-anchor fingerprint in the same
+            # database as enrolled keys. A restart must not silently downgrade
+            # a previously pinned registry to unsigned development mode.
+            self._db.execute(
+                "CREATE TABLE IF NOT EXISTS principal_registry_config ("
+                "config_key TEXT PRIMARY KEY, config_value BLOB NOT NULL)"
+            )
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                pinned = self._db.execute(
+                    "SELECT config_value FROM principal_registry_config "
+                    "WHERE config_key='enrollment_authority_sha256'"
+                ).fetchone()
+                configured_fingerprint = (
+                    hashlib.sha256(enrollment_authority_public_key).digest()
+                    if enrollment_authority_public_key is not None else None
+                )
+                if pinned is not None:
+                    if type(pinned) is not tuple or len(pinned) != 1 or type(pinned[0]) is not bytes or len(pinned[0]) != 32:
+                        raise RuntimeError("persisted_enrollment_authority_pin_malformed")
+                    if configured_fingerprint is None:
+                        raise PermissionError("principal_enrollment_authority_required")
+                    if pinned[0] != configured_fingerprint:
+                        raise PermissionError("principal_enrollment_authority_mismatch")
+                elif configured_fingerprint is not None:
+                    self._db.execute(
+                        "INSERT INTO principal_registry_config(config_key,config_value) VALUES (?,?)",
+                        ("enrollment_authority_sha256", configured_fingerprint),
+                    )
+                self._db.execute("COMMIT")
+            except BaseException:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                self._db.close()
+                self._closed = True
+                raise
             self._db.execute(
                 "CREATE TABLE IF NOT EXISTS principal_keys ("
                 "key_id TEXT NOT NULL, key_version INTEGER NOT NULL, principal_id TEXT NOT NULL, "
