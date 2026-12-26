@@ -240,13 +240,26 @@ class DurableExecutionLeaseStore:
         verifier = self._reconciliation_verifier
         if verifier is None:
             raise PermissionError("independent_settlement_verifier_required")
+        # Reject forged/stale lease claims before invoking an independent
+        # verifier. Revalidate the persisted row again inside the write
+        # transaction because the preflight and verifier are not atomic.
+        self.assert_current(lease, now=now)
         if verifier(lease, outcome, proof_digest) is not True:
             raise PermissionError("independent_settlement_proof_rejected")
-        self.assert_current(lease, now=now)
         self._ensure_open()
         self._db.execute("BEGIN IMMEDIATE")
         try:
             state, epoch = self._recovery_snapshot()
+            row = self._db.execute(
+                "SELECT execution_id,resource_id,action_digest,provider_operation_id,"
+                "recovery_epoch,fencing_token,owner_id,expires_at,status "
+                "FROM recovery_execution_leases WHERE execution_id=?",
+                (lease.execution_id,),
+            ).fetchone()
+            if row is None or self._lease(row) != lease:
+                raise PermissionError("recovery_lease_fence_mismatch")
+            if lease.status != "active":
+                raise PermissionError("recovery_lease_not_active")
             if state != "normal" or epoch != lease.recovery_epoch:
                 raise PermissionError("recovery_epoch_changed")
             changed = self._db.execute(
