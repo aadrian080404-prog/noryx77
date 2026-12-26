@@ -2913,3 +2913,34 @@ This pass records source-grounded gaps and a test correction. It does not mark W
 
 - PR #213 now includes fixture correction commit `d8496a8da906f2ed096fa71efbfeb5e45b625328`; CI for this exact HEAD must be polled before any green status is claimed.
 - `main` remains `7d900bc75843ea968aa5886d251dbfac83a5d93c`; frozen baseline remains `0eb4994d951327625e1fe0590f44b54d90f7dd22`. PR remains draft and unmerged.
+
+
+### Thirteenth concurrent implementation pass — hosted identity and live egress regression coverage (2026-12-26)
+
+#### W01 — hosted gateway posture is now tested through HTTP
+
+- Added `test_hosted_gateway_bootstrap_is_explicitly_untrusted_and_proof_challenge_fails_closed` using the real `NoryxGateway` composition and FastAPI routes.
+- It asserts that a gateway without a durable `PrincipalProofAuthority` reports `untrusted_client_label`, `protected_profile_enabled=false`, and `security_status=unprotected`; bootstrap sessions remain explicitly untrusted and do not claim `authenticated=true`; proof challenge issuance returns `principal_proof_authority_unavailable`.
+- This closes a gap between gateway-unit health tests and HTTP route behavior. It does not configure the hosted deployment with a proof authority or change bootstrap behavior.
+- Test commit: `ef3fbbd9ccb27bfd6fb65f414502b482098520b4`.
+
+#### W08 — real connected TCP peer regression test
+
+- Added `tests/test_egress_connected_peer.py`, which opens a loopback TCP listener/client pair and passes the accepted socket to `authorize_connected_peer()`.
+- The test verifies that the actual peer plus a matching single-address resolver snapshot is authorized, while a mismatched address and duplicate resolver entries are denied.
+- This validates the socket-peer comparison against a live TCP connection rather than a mocked socket. It does not authenticate DNS provenance, exercise redirect/reconnect lifecycle, or prove OS-wide egress enforcement.
+- Test commit: `02ae2f127a4f847220f9dd14c3cfb4927ffc2151`.
+
+#### W02/W03/W04/W05/W06/W07/W09/W10/W11/W12 — parallel boundary disposition
+
+- W02/W04: lease admission is not wired into canonical dispatch; no provider-side fencing recipient exists in the current adapter contract. Preserve the current fail-closed boundary.
+- W03/W05/W12: StateJournal, Recovery, memory and provider ledger have independent durable transactions. A replayable outbox/commit-intent protocol plus idempotent consumers is required before cross-store publication can be claimed.
+- W06/W07: local verification structure and holdout split do not supply external verifier governance or dataset provenance/drift evidence.
+- W09/W10/W11: no external KMS/HSM, independent qualification authority, or membership-reconfigurable distributed consensus is attested.
+- Android: the gateway client requires an injected signer, but MainActivity still creates it without one; pairing therefore remains fail-closed. No signer implementation or enrollment flow was fabricated.
+
+#### Exact-HEAD CI and repository protection
+
+- The six workflows all passed on exact HEAD `645df41683239885e9e7c78b746f09f7b4751213`: NORYX7 Tests, Core Verification, Foundation Verification, JARVIS Polyglot, Source Secrecy and Runner Smoke.
+- That green result predates the new HTTP and live-socket regression tests. Their commits require a fresh exact-HEAD CI run before they can be considered validated.
+- `main` remains `7d900bc75843ea968aa5886d251dbfac83a5d93c`; frozen baseline remains `0eb4994d951327625e1fe0590f44b54d90f7dd22`. PR #213 remains draft and unmerged.
