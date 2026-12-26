@@ -1,0 +1,89 @@
+from core.readiness import evaluate_protected_local_readiness
+
+
+def _ready_health():
+    local = {
+        "worker_envelope_required": True,
+        "authorization_authority_configured": True,
+        "authorization_authority_registry_bound": True,
+        "user_action_approval_required": True,
+        "user_action_approval_resolver_configured": True,
+        "recovery_state_persistent": True,
+        "agent_dispatch_protected": True,
+        "agent_canonical_worker_dispatch_configured": True,
+        "agent_fabric_single_instance_bound": True,
+        "skill_qualification_configured": True,
+        "state_journal_persistent": True,
+        "state_journal_encrypted": True,
+        "state_journal_key_lifecycle_configured": True,
+        "memory_persistent": True,
+        "memory_persistence_required": True,
+        "memory_encrypted": True,
+        "memory_key_lifecycle_configured": True,
+        "protected_commit_verification_configured": True,
+    }
+    external = {
+        "provider_executor_configured": True,
+        "provider_operation_ledger_configured": True,
+        "provider_receipts_required": True,
+        "independent_provider_verifier_attestations_required": True,
+        "strict_provider_evidence_configured": True,
+    }
+    return {
+        "status": "ok",
+        "identity_mode": "proof_bound_principal",
+        "principal_proof_authority_configured": True,
+        "principal_proof_authority_durable": True,
+        "protected_profile_enabled": True,
+        "security_status": "protected",
+        "security_posture": {**local, **external},
+    }
+
+
+def test_protected_local_readiness_requires_every_gate():
+    health = _ready_health()
+    report = evaluate_protected_local_readiness(health)
+    assert report["ready"] is True
+    assert report["status"] == "ready"
+    assert report["external_effects_ready"] is True
+
+
+def test_bootstrap_or_untrusted_gateway_is_never_release_ready():
+    health = _ready_health()
+    health["identity_mode"] = "untrusted_client_label"
+    health["principal_proof_authority_durable"] = False
+    health["protected_profile_enabled"] = False
+    health["security_status"] = "unprotected"
+
+    report = evaluate_protected_local_readiness(health)
+    assert report["ready"] is False
+    assert "identity_mode" in report["missing_requirements"]
+    assert "principal_proof_authority_durable" in report["missing_requirements"]
+    assert "protected_profile_enabled" in report["missing_requirements"]
+
+
+def test_structural_output_check_without_signed_independent_verifier_is_not_ready():
+    health = _ready_health()
+    health["security_posture"]["protected_commit_verification_configured"] = False
+
+    report = evaluate_protected_local_readiness(health)
+    assert report["ready"] is False
+    assert "protected_commit_verification_configured" in report["missing_requirements"]
+
+
+def test_local_readiness_does_not_claim_external_effect_readiness():
+    health = _ready_health()
+    health["security_posture"]["provider_receipts_required"] = False
+    health["security_posture"]["strict_provider_evidence_configured"] = False
+
+    report = evaluate_protected_local_readiness(health)
+    assert report["ready"] is True
+    assert report["external_effects_ready"] is False
+    assert "provider_receipts_required" in report["external_effects_missing_requirements"]
+
+
+def test_missing_or_malformed_posture_fails_closed():
+    report = evaluate_protected_local_readiness({"status": "ok"})
+    assert report["ready"] is False
+    assert "security_status" in report["missing_requirements"]
+    assert "worker_envelope_required" in report["missing_requirements"]
