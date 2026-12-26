@@ -227,6 +227,12 @@ class PrincipalKeyRegistry:
             self._closed = True
 
     def register(self, record: PrincipalKeyRecord) -> None:
+        """Register directly only in an explicitly unpinned development registry."""
+        if self._enrollment_authority_public_key is not None:
+            raise PermissionError("principal_enrollment_signature_required")
+        self._register_record(record)
+
+    def _register_record(self, record: PrincipalKeyRecord) -> None:
         if type(record) is not PrincipalKeyRecord or not record.is_well_formed():
             raise ValueError("invalid_principal_key_record")
         identity = (record.key_id, record.key_version)
@@ -310,7 +316,7 @@ class PrincipalKeyRegistry:
             ).verify(signature, statement)
         except (InvalidSignature, ValueError, TypeError):
             raise PermissionError("principal_enrollment_signature_invalid") from None
-        self.register(record)
+        self._register_record(record)
 
     @staticmethod
     def revocation_statement(
@@ -350,9 +356,15 @@ class PrincipalKeyRegistry:
         record = self.get_active(key_id, key_version)
         if record.authority_ref != authority_ref:
             raise PermissionError("principal_revocation_authority_binding_mismatch")
-        self.revoke(key_id, key_version)
+        self._revoke_record(key_id, key_version)
 
     def revoke(self, key_id: str, key_version: int) -> None:
+        """Revoke directly only in an explicitly unpinned development registry."""
+        if self._enrollment_authority_public_key is not None:
+            raise PermissionError("principal_revocation_signature_required")
+        self._revoke_record(key_id, key_version)
+
+    def _revoke_record(self, key_id: str, key_version: int) -> None:
         _text(key_id, "key_id")
         if type(key_version) is not int or key_version <= 0:
             raise ValueError("invalid_key_version")
