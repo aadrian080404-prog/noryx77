@@ -419,3 +419,22 @@ def test_indeterminate_lease_cannot_be_reconciled_before_expiry(tmp_path):
     finally:
         store.close()
         recovery.close()
+
+def test_settlement_rechecks_expiry_after_verifier_returns(tmp_path, monkeypatch):
+    _, recovery, store = setup_store(tmp_path)
+    try:
+        lease = acquire(store, now=100)
+        clock = iter((119, 120))
+        monkeypatch.setattr("core.recovery_leases.time.time", lambda: next(clock))
+
+        with pytest.raises(PermissionError, match="recovery_lease_expired_requires_reconciliation"):
+            store.settle(
+                lease, outcome="committed", proof_digest=PROOF,
+            )
+        assert store._db.execute(
+            "SELECT status FROM recovery_execution_leases WHERE execution_id=?",
+            (lease.execution_id,),
+        ).fetchone() == ("active",)
+    finally:
+        store.close()
+        recovery.close()
