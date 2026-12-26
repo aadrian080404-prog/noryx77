@@ -98,3 +98,43 @@ def test_hosted_gateway_rejects_missing_authorization(monkeypatch):
     )
     assert response.status_code == 401
     assert response.json()["detail"] == "authorization_required"
+
+
+def test_hosted_gateway_bootstrap_is_explicitly_untrusted_and_proof_challenge_fails_closed(monkeypatch):
+    gateway = NoryxGateway(
+        runtime_adapter=RuntimeAdapter(FakeOperationalRuntime()),
+        bootstrap_token="hosted-bootstrap-test",
+        signing_secret="hosted-signing-test",
+    )
+    monkeypatch.setattr(web_app, "get_gateway", lambda: gateway)
+    client = TestClient(web_app.app)
+
+    health = client.get("/v1/health")
+    assert health.status_code == 200
+    assert health.json()["identity_mode"] == "untrusted_client_label"
+    assert health.json()["principal_proof_authority_configured"] is False
+    assert health.json()["principal_proof_authority_durable"] is False
+    assert health.json()["protected_profile_enabled"] is False
+    assert health.json()["security_status"] == "unprotected"
+
+    session = client.post(
+        "/v1/session",
+        json={
+            "bootstrap_token": "hosted-bootstrap-test",
+            "client_id": "untrusted-browser-label",
+        },
+    )
+    assert session.status_code == 200
+    assert session.json()["identity_kind"] == "untrusted_client_label"
+    assert session.json().get("authenticated") is not True
+
+    challenge = client.post(
+        "/v1/session/challenge",
+        json={
+            "key_id": "unprovisioned-key",
+            "key_version": 1,
+            "session_body_b64": "eyJjbGllbnRfaWQiOiJ1bnRydXN0ZWQtYnJvd3Nlci1sYWJlbCJ9",
+        },
+    )
+    assert challenge.status_code == 401
+    assert challenge.json()["detail"] == "principal_proof_authority_unavailable"
