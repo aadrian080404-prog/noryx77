@@ -2878,3 +2878,38 @@ This pass records source-grounded gaps and a test correction. It does not mark W
 - Added `test_gateway_health_never_labels_bootstrap_identity_as_authenticated`: a gateway without a durable PrincipalProofAuthority must report `identity_mode=untrusted_client_label`, `protected_profile_enabled=false`, and `security_status=unprotected`, even though the legacy bootstrap session mechanism is enabled.
 - This is a health-contract regression test only. It does not configure proof-bound authentication or change the hosted deployment posture.
 - Test commit: `cd6c6fd11063c4cd9a9a28d5a47a8efae8951ecb7`.
+
+
+### Twelfth concurrent implementation pass — CI failure isolation and boundary revalidation (2026-12-26)
+
+#### W01 — health regression fixture correction
+
+- Exact PR HEAD `79456cd324e854af0e1e55cdd6ffd9886309aa95` completed all six workflows: JARVIS Polyglot, Source Secrecy and Runner Smoke passed; NORYX7 Tests, Core Verification and Foundation Verification failed.
+- The three failures had one common cause: `test_gateway_health_never_labels_bootstrap_identity_as_authenticated` invoked `NoryxGateway.health()` with the shared `FakeRuntime`, whose `heartbeat_agents()` returns a mapping of strings. The production health serializer consumes the runtime contract of iterable `AgentRuntimeStatus` records and attempted to read `agent_id` from each mapping key.
+- This was a test-fixture mismatch, not evidence that the bootstrap identity was mislabeled. The test now overrides the fake heartbeat with an empty iterable, matching the runtime status-record contract used by the adjacent health tests. Production health/security logic was not weakened or changed.
+- Fixture correction commit: `d8496a8da906f2ed096fa71efbfeb5e45b625328`. Fresh CI on this exact new HEAD is required; the earlier failures remain recorded and no pass is inferred.
+
+#### W08 — connected-peer enforcement boundary rechecked
+
+- `authorize_connected_peer()` reads the peer from the actual connected socket and rejects malformed, duplicate or non-matching resolver address sets before calling the allow-list/lease decision.
+- The resolver address set is still supplied by the connector. This function does not authenticate resolver provenance, bind redirects/reconnects to one immutable resolution, or prevent a caller from bypassing the policy API. No universal socket/OS firewall guarantee is claimed.
+- Next useful test boundary is a connector-level integration test that resolves, connects, validates the peer and handles redirect/reconnect using one authenticated resolution context. A unit-level caller-supplied list cannot prove that boundary.
+
+#### W03/W05/W12 — commit and effect boundary retained
+
+- StateJournal, encrypted memory, Recovery and ProviderOperationLedger remain separate persistence/transaction domains. Do not equate independent SQLite durability with atomic cross-domain commit.
+- Provider receipts and independent verifier attestations remain optional composition policies; no universal provider settlement-finality or bank-ledger reconciliation claim is supported.
+- W02/W04 remains blocked from dispatch integration until the provider/effect recipient can atomically enforce fencing against stale workers and the Recovery/provider cross-store transition has a crash-safe protocol.
+
+#### Remaining parallel workstreams
+
+- W01: proof authority is not composed by `web/app.py`; keep hosted HTTP in explicitly unprotected/bootstrap posture until durable trust-anchor configuration and enrollment are supplied.
+- W06/W07: structural verification and heuristic/calibrated score paths still need independently governed verifier evidence and trusted holdout provenance/drift controls.
+- W09: external KMS/HSM custody, key recovery and hardware attestation remain unimplemented; do not relabel software encryption as hardware trust.
+- W10/W11: local qualification and fixed-epoch vote journaling do not establish an independent accreditation authority or reconfigurable distributed consensus.
+- Android: `MainActivity` still does not inject an enrolled `PrincipalProofSigner`; proof-bound pairing remains fail-closed and incomplete.
+
+#### Exact-HEAD status
+
+- PR #213 now includes fixture correction commit `d8496a8da906f2ed096fa71efbfeb5e45b625328`; CI for this exact HEAD must be polled before any green status is claimed.
+- `main` remains `7d900bc75843ea968aa5886d251dbfac83a5d93c`; frozen baseline remains `0eb4994d951327625e1fe0590f44b54d90f7dd22`. PR remains draft and unmerged.
