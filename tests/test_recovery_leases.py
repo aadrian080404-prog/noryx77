@@ -332,3 +332,29 @@ def test_settlement_rechecks_recovery_after_preflight_before_commit(tmp_path):
     finally:
         store.close()
         recovery.close()
+
+def test_invalid_lease_is_rejected_before_independent_verifier_is_invoked(tmp_path):
+    from dataclasses import replace
+
+    calls = []
+    path = str(tmp_path / "recovery-leases.sqlite")
+    recovery = RecoveryController(sqlite_path=path)
+    store = DurableExecutionLeaseStore(
+        path,
+        reconciliation_verifier=lambda item, outcome, digest:
+            calls.append((item, outcome, digest)) or True,
+    )
+    try:
+        lease = acquire(store)
+        forged = replace(lease, owner_id="attacker-node")
+
+        with pytest.raises(PermissionError, match="recovery_lease_fence_mismatch"):
+            store.settle(
+                forged, outcome="committed", proof_digest=PROOF, now=101,
+            )
+
+        assert calls == []
+        store.assert_current(lease, now=102)
+    finally:
+        store.close()
+        recovery.close()
