@@ -20,6 +20,7 @@ def _ready_health():
         "memory_persistence_required": True,
         "memory_encrypted": True,
         "memory_key_lifecycle_configured": True,
+        "independent_verifier_configured": True,
         "protected_commit_verification_configured": True,
     }
     external = {
