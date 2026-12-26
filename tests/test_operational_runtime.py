@@ -500,6 +500,8 @@ def test_operational_runtime_security_posture_does_not_infer_controls_from_impor
     )
     posture = runtime.security_posture()
     assert posture["worker_envelope_required"] is False
+    assert posture["recovery_state_persistent"] is False
+    assert posture["recovery_concurrent_admission_enabled"] is True
     assert posture["skill_qualification_configured"] is False
     assert posture["state_journal_persistent"] is False
     assert posture["state_journal_encrypted"] is False
