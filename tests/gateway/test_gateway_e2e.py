@@ -627,3 +627,18 @@ def test_gateway_health_downgrades_identity_when_proof_authority_closes(tmp_path
     finally:
         authority._registry.close()
 
+def test_gateway_health_never_labels_bootstrap_identity_as_authenticated():
+    gateway = NoryxGateway(
+        runtime_adapter=RuntimeAdapter(FakeRuntime()),
+        bootstrap_token="bootstrap-test",
+        signing_secret="signing-test",
+    )
+
+    health = gateway.health()
+
+    assert health["auth"] == "enabled"
+    assert health["identity_mode"] == "untrusted_client_label"
+    assert health["principal_proof_authority_configured"] is False
+    assert health["principal_proof_authority_durable"] is False
+    assert health["protected_profile_enabled"] is False
+    assert health["security_status"] == "unprotected"
