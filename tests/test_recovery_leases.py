@@ -384,3 +384,38 @@ def test_invalid_reconciliation_lease_is_rejected_before_verifier_invocation(tmp
     finally:
         store.close()
         recovery.close()
+
+def test_reconciliation_cannot_release_a_lease_before_its_expiry(tmp_path):
+    _, recovery, store = setup_store(tmp_path)
+    try:
+        lease = acquire(store, now=100)
+        with pytest.raises(PermissionError, match="recovery_lease_not_expired"):
+            store.reconcile(
+                lease, outcome="not_applied", proof_digest=PROOF, now=119,
+            )
+        store.assert_current(lease, now=119)
+        reconciled = store.reconcile(
+            lease, outcome="not_applied", proof_digest=PROOF, now=120,
+        )
+        assert reconciled.status == "not_applied"
+    finally:
+        store.close()
+        recovery.close()
+
+
+def test_indeterminate_lease_cannot_be_reconciled_before_expiry(tmp_path):
+    _, recovery, store = setup_store(tmp_path)
+    try:
+        lease = acquire(store, now=100)
+        indeterminate = store.mark_indeterminate(lease)
+        with pytest.raises(PermissionError, match="recovery_lease_not_expired"):
+            store.reconcile(
+                indeterminate, outcome="not_applied", proof_digest=PROOF, now=119,
+            )
+        reconciled = store.reconcile(
+            indeterminate, outcome="not_applied", proof_digest=PROOF, now=120,
+        )
+        assert reconciled.status == "not_applied"
+    finally:
+        store.close()
+        recovery.close()
