@@ -83,7 +83,7 @@ class DurableExecutionLeaseStore:
         )
         self._db.execute(
             "CREATE UNIQUE INDEX IF NOT EXISTS recovery_one_active_lease_per_resource "
-            "ON recovery_execution_leases(resource_id) WHERE status='active'"
+            "ON recovery_execution_leases(resource_id) WHERE status IN ('active','indeterminate')"
         )
 
     def _ensure_open(self) -> None:
@@ -139,7 +139,7 @@ class DurableExecutionLeaseStore:
             ).fetchone() is not None:
                 raise PermissionError("recovery_execution_already_claimed")
             if self._db.execute(
-                "SELECT 1 FROM recovery_execution_leases WHERE resource_id=? AND status='active'",
+                "SELECT 1 FROM recovery_execution_leases WHERE resource_id=? AND status IN ('active','indeterminate')",
                 (resource_id,),
             ).fetchone() is not None:
                 raise PermissionError("recovery_resource_lease_held")
