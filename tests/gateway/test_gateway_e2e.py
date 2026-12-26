@@ -613,3 +613,17 @@ def test_gateway_health_distinguishes_service_liveness_from_protected_security_p
     assert health["protected_profile_enabled"] is False
     assert health["security_status"] == "unprotected"
 
+def test_gateway_health_downgrades_identity_when_proof_authority_closes(tmp_path):
+    gateway, _private, authority = _proof_gateway(tmp_path)
+    try:
+        authority.close()
+        gateway.runtime.runtime.heartbeat_agents = lambda: []
+        health = gateway.health()
+        assert health["principal_proof_authority_configured"] is True
+        assert health["principal_proof_authority_durable"] is False
+        assert health["identity_mode"] == "untrusted_client_label"
+        assert health["protected_profile_enabled"] is False
+        assert health["security_status"] == "unprotected"
+    finally:
+        authority._registry.close()
+
