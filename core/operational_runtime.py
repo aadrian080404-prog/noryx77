@@ -216,6 +216,8 @@ class OperationalNORYXRuntime(NORYXRuntime):
                     if self.require_worker_envelope else self.identity_registry
                 ) is True
             ),
+            "recovery_state_persistent": self.recovery.durable is True,
+            "recovery_concurrent_admission_enabled": self.recovery.durable is not True,
             "agent_dispatch_protected": self.agent_fabric.protected_dispatch is True,
             "agent_canonical_worker_dispatch_configured": canonical_worker_dispatch,
             "agent_fabric_single_instance_bound": canonical_fabric_dispatch,
