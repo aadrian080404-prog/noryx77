@@ -234,6 +234,8 @@ def test_operational_runtime_exposes_explicit_protected_worker_profile(tmp_path)
     assert posture["authorization_authority_registry_bound"] is True
     assert posture["memory_persistence_required"] is True
     assert posture["memory_persistent"] is True
+    assert posture["recovery_state_persistent"] is True
+    assert posture["recovery_concurrent_admission_enabled"] is False
     assert posture["state_journal_persistent"] is True
     assert posture["state_journal_encrypted"] is True
     assert posture["independent_verifier_configured"] is True
@@ -389,6 +391,7 @@ def test_operational_runtime_security_posture_reports_configured_controls_withou
     from core.crypto import AuthenticatedCipher, InMemoryKeyProvider
     from core.provider_operation_ledger import ProviderOperationLedger
     from core.provider_resilience import ResilientProviderExecutor
+    from core.recovery import RecoveryController
 
     key_provider = InMemoryKeyProvider({"posture-key": b"p" * 32})
     cipher = AuthenticatedCipher(key_provider)
@@ -397,6 +400,9 @@ def test_operational_runtime_security_posture_reports_configured_controls_withou
 
     runtime = OperationalNORYXRuntime(
         model_fabric=ModelFabric([FakeOperationalModel()], runtime_id="posture-configured"),
+        recovery_controller=RecoveryController(
+            sqlite_path=str(tmp_path / "posture-recovery.sqlite"),
+        ),
         state_journal_path=str(tmp_path / "posture-state.sqlite"),
         state_journal_cipher=cipher,
         state_journal_key_id="posture-key",
