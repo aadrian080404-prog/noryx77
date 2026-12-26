@@ -80,8 +80,14 @@ def test_expired_lease_blocks_reacquisition_until_independent_reconciliation(tmp
         # Expiry does not silently release an operation that may have had an effect.
         with pytest.raises(PermissionError, match="recovery_lease_expired_requires_reconciliation"):
             store.settle(lease, outcome="committed", proof_digest=PROOF, now=121)
-        with pytest.raises(PermissionError, match="independent_reconciliation_verifier_required"):
-            store.reconcile(lease, outcome="not_applied", proof_digest=PROOF)
+        # The store created by setup_store has a test verifier; explicitly use
+        # an unconfigured instance to prove reconciliation fails closed without one.
+        unverified = DurableExecutionLeaseStore(str(tmp_path / "recovery-leases.sqlite"))
+        try:
+            with pytest.raises(PermissionError, match="independent_reconciliation_verifier_required"):
+                unverified.reconcile(lease, outcome="not_applied", proof_digest=PROOF)
+        finally:
+            unverified.close()
 
         reviewer = DurableExecutionLeaseStore(
             str(tmp_path / "recovery-leases.sqlite"),
