@@ -1,4 +1,6 @@
 from core.readiness import evaluate_protected_local_readiness
+from fastapi.testclient import TestClient
+from web import app as web_app
 
 
 def _ready_health():
@@ -90,3 +92,15 @@ def test_missing_or_malformed_posture_fails_closed():
     assert report["ready"] is False
     assert "security_status" in report["missing_requirements"]
     assert "worker_envelope_required" in report["missing_requirements"]
+
+
+def test_ready_http_endpoint_returns_success_only_for_complete_local_profile(monkeypatch):
+    class Gateway:
+        def health(self):
+            return _ready_health()
+
+    monkeypatch.setattr(web_app, "get_gateway", lambda: Gateway())
+    response = TestClient(web_app.app).get("/ready")
+    assert response.status_code == 200
+    assert response.json()["ready"] is True
+    assert response.json()["external_effects_ready"] is True
