@@ -2720,3 +2720,49 @@ PR #213 remains open, draft and unmerged. `main` and `architecture-freeze-2026-0
 - Initial regression tests: `7859e0ea52f5dd6b5f5c41f5785e9e2fb0906a55`; an intermediate trust-store fixture was corrected in `15ddaf3d7a2a3777e73c9acf71e486bbde4edae6`, then replaced with a valid legacy-verifier fixture in `29c87f8b71fe658b96516c08dc3baa0e0c11fe22` so the regression asserts the provider is not invoked without requiring an empty trust store.
 - This hardens UIF risk monotonicity; it does not make `high` task execution permissible, alter SecurityBoundary policy, or substitute an approval grant for independent verification.
 - CI from the previous exact HEAD `a584ec2f35ec024a50a6dbd7c0d3fd151dcfb395` passed 6/6. That result does not cover this pass; fresh CI on the new HEAD is required.
+
+
+### Eighth concurrent source and test pass — W01/W02/W04/W05/W08/W09/W11/W12 (2026-12-26)
+
+#### W02/W04 — durable lease regression and bounded scope
+
+- CI on the preceding code HEAD `a69ed9e0eea5c10388341200845278578560848c` exposed one test failure: `test_expired_lease_blocks_reacquisition_until_independent_reconciliation` expected reconciliation to reject a missing verifier, but its shared `setup_store()` helper had already configured a verifier.
+- Corrected the test to create a second `DurableExecutionLeaseStore` instance with no verifier, assert that reconciliation fails closed, then use a separately configured test reviewer to prove the accepted transition. Test-only commit: `965c1fe0ccef91d6bfdd90f044a4ec0206ac6f36`.
+- The new lease store remains an admission primitive, not a dispatch integration. It is not yet consumed by `CanonicalWorkerAdapter` or provider adapters, and the remote provider does not yet enforce its fencing token. No stale-worker prevention claim is made for external effects.
+- Exact-HEAD CI for `965c1fe0ccef91d6bfdd90f044a4ec0206ac6f36` was still running at this review snapshot: Runner Smoke and Source Secrecy passed; NORYX7 tests, Core Verification, JARVIS Polyglot and Foundation Verification remained in progress. No full pass count is claimed.
+
+#### W01 — gateway proof authority remains unbound in the application composition
+
+- `gateway/principal_proof.py` provides durable challenge and Ed25519 verification primitives, but `web/app.py:get_gateway()` constructs `NoryxGateway` without injecting a `PrincipalProofAuthority`.
+- The HTTP challenge endpoint therefore reports authority unavailable unless a different composition path supplies it; the session endpoint still accepts the configured bootstrap-token route when no proof headers are present.
+- This is not a cryptographic primitive defect. It is an application composition and deployment-profile gap. Do not silently remove bootstrap compatibility or claim proof-bound authentication is active until an authority-controlled enrollment/key-store configuration and an explicit protected-profile policy exist.
+- Android `NoryxGatewayClient` accepts a `PrincipalProofSigner` abstraction and fails closed when proof is required but absent. The application still has no concrete authority-enrolled signer wired into its activity composition. Hardware-backed Ed25519 support is not assumed.
+
+#### W05/W12 — provider ledger and lease are distinct control planes
+
+- `ProviderOperationLedger.finish_with_provider_receipt()` supports strict provider receipt verification and optional independent verifier attestations when its strict policy and trust stores are configured.
+- The ledger is still optional and not universally wired across all provider entrypoints. Its SQLite transaction cannot atomically commit with Recovery's separate database/state transition. A signed receipt or verifier attestation does not prove external financial settlement finality.
+- The durable execution lease and provider ledger are not yet one transaction or one provider-enforced fencing protocol. Keep indeterminate operations blocked pending authoritative reconciliation.
+
+#### W08 — connected-peer proof is conditional on resolver provenance
+
+- `EgressPolicy.authorize_connected_peer()` reads the actual socket peer with `getpeername()` and checks membership in a supplied resolver snapshot before applying the application allow-list.
+- The method explicitly relies on the connector to supply a trusted resolver snapshot; the method itself does not authenticate that snapshot or prevent callers from bypassing the policy API. It is not universal socket interception, DNS pinning across all transports, an OS firewall or physical radio control.
+- Next acceptance test should bind resolver output, connection attempt and peer identity to one typed resolver/connector result, then exercise redirect, reconnect and rebinding races. Do not add a caller-supplied hostname/IP comparison and label it trusted resolution.
+
+#### W03/W09/W10/W11 — retained external trust boundaries
+
+- Persistent encrypted memory and StateJournal remain dependent on externally supplied key custody; local SQLite persistence is not KMS/HSM attestation, key recovery or revocation propagation.
+- Skill qualification remains a local registry and does not become an independently governed accreditation authority by passing dispatch tests.
+- Federation vote journaling remains local durable evidence for fixed membership epochs, not reconfigurable distributed consensus or replicated state.
+
+#### Next parallel acceptance gates
+
+1. Define and inject the authority-controlled gateway enrollment/key-store profile; explicitly test that production protected mode rejects bootstrap fallback.
+2. Implement and inject an Android signer only after the key enrollment and platform keystore contract is specified and tested.
+3. Connect durable lease admission to worker/provider dispatch only with a provider-side monotonic fencing contract and crash-after-effect tests.
+4. Bind resolver provenance and socket peer identity in the egress connector; test redirects, reconnects and DNS rebinding.
+5. Close the Recovery/provider-ledger cross-store ordering race or specify a safe reconciliation protocol with adversarial crash/race tests.
+6. Re-run all six workflows on the final PR HEAD; do not transfer results from an earlier code or documentation commit.
+
+This pass records source-grounded gaps and a test correction. It does not mark W01–W12 complete and makes no production-readiness, universal enforcement, hardware-attestation, distributed-consensus or settlement-finality claim.
