@@ -8,10 +8,10 @@ RecoveryController so lease admission and recovery transitions share a lock.
 from __future__ import annotations
 
 from dataclasses import dataclass
-import hashlib
 import re
 import sqlite3
 import time
+from typing import Callable
 
 from .sqlite_utils import enable_wal
 
@@ -59,8 +59,14 @@ class DurableExecutionLeaseStore:
     fencing infrastructure, not proof that a provider effect was committed.
     """
 
-    def __init__(self, sqlite_path: str) -> None:
+    def __init__(
+        self, sqlite_path: str, *,
+        reconciliation_verifier: Callable[[DurableExecutionLease, str, str], bool] | None = None,
+    ) -> None:
         _required_text(sqlite_path, "durable_lease_path", max_bytes=4096)
+        if reconciliation_verifier is not None and not callable(reconciliation_verifier):
+            raise ValueError("reconciliation_verifier_invalid")
+        self._reconciliation_verifier = reconciliation_verifier
         if sqlite_path == ":memory:":
             raise ValueError("durable_lease_path_required")
         self._db = sqlite3.connect(
@@ -239,6 +245,57 @@ class DurableExecutionLeaseStore:
                 lease.provider_operation_id, lease.recovery_epoch,
                 lease.fencing_token, lease.owner_id, lease.expires_at,
                 outcome,
+            )
+        except BaseException:
+            if self._db.in_transaction:
+                self._db.execute("ROLLBACK")
+            raise
+
+    def reconcile(
+        self, lease: DurableExecutionLease, *, outcome: str,
+        proof_digest: str,
+    ) -> DurableExecutionLease:
+        """Release an expired/indeterminate resource only after external proof review.
+
+        The configured verifier must independently validate the proof bundle
+        represented by proof_digest. Recovery may be in incident mode: this
+        operation closes an existing uncertainty and never admits new work.
+        """
+        if outcome not in {"committed", "not_applied"}:
+            raise ValueError("recovery_lease_terminal_outcome_invalid")
+        if type(lease) is not DurableExecutionLease or lease.status not in {"active", "indeterminate"}:
+            raise ValueError("durable_reconcilable_lease_required")
+        proof_digest = _digest(proof_digest, "proof_digest")
+        verifier = self._reconciliation_verifier
+        if verifier is None:
+            raise PermissionError("independent_reconciliation_verifier_required")
+        if verifier(lease, outcome, proof_digest) is not True:
+            raise PermissionError("independent_reconciliation_proof_rejected")
+        self._ensure_open()
+        self._db.execute("BEGIN IMMEDIATE")
+        try:
+            row = self._db.execute(
+                "SELECT execution_id,resource_id,action_digest,provider_operation_id,"
+                "recovery_epoch,fencing_token,owner_id,expires_at,status "
+                "FROM recovery_execution_leases WHERE execution_id=?",
+                (lease.execution_id,),
+            ).fetchone()
+            if row is None or self._lease(row) != lease:
+                raise PermissionError("recovery_lease_settlement_conflict")
+            if row[8] not in {"active", "indeterminate"}:
+                raise PermissionError("recovery_lease_not_reconcilable")
+            changed = self._db.execute(
+                "UPDATE recovery_execution_leases SET status=?, proof_digest=? "
+                "WHERE execution_id=? AND fencing_token=? AND status IN ('active','indeterminate')",
+                (outcome, proof_digest, lease.execution_id, lease.fencing_token),
+            ).rowcount
+            if changed != 1:
+                raise PermissionError("recovery_lease_settlement_conflict")
+            self._db.execute("COMMIT")
+            return DurableExecutionLease(
+                lease.execution_id, lease.resource_id, lease.action_digest,
+                lease.provider_operation_id, lease.recovery_epoch,
+                lease.fencing_token, lease.owner_id, lease.expires_at, outcome,
             )
         except BaseException:
             if self._db.in_transaction:
