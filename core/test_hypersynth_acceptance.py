@@ -69,8 +69,8 @@ class HypersynthAcceptanceTests(unittest.TestCase):
         router.register(EchoAgent("agent-b", self.verifier))
         kernel = Hypersynth(self.verifier, router, planner=TwoStepPlanner(), action_gate=self.gate(), memory=MemoryStore(), max_agents=2)
         result = kernel.run(self.task())
-        self.assertEqual(result["status"], "completed")
-        self.assertEqual(result["phase"], "metacognition")
+        self.assertEqual(result["status"], "completed_uncommitted")
+        self.assertEqual(result["phase"], "verification")
         self.assertEqual(len(result["results"]), 2)
         self.assertEqual(result["reflection"]["agents_used"], ("agent-a", "agent-b"))
         self.assertTrue(result["verification"].valid)
@@ -91,8 +91,8 @@ class HypersynthAcceptanceTests(unittest.TestCase):
         kernel = Hypersynth(self.verifier, router, action_gate=self.gate())
         result = kernel.run(self.task(task_id="missing-verification"))
         self.assertEqual(result["status"], "rejected")
-        self.assertEqual(result["phase"], "verification")
-        self.assertEqual(result["verification"].reason, "null_output")
+        self.assertEqual(result["phase"], "execution")
+        self.assertEqual(result["verification"].reason, "worker_result_verification_invalid")
 
     def test_runtime_unexpected_failure_is_fail_closed(self):
         class ExplodingVerifier(VerificationEngine):
@@ -119,14 +119,15 @@ class HypersynthAcceptanceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             Hypersynth(self.verifier, router, max_agents=0)
 
-    def test_plan_cannot_escape_agent_execution_bound(self):
+    def test_plan_step_count_is_independent_of_available_agent_count(self):
         router = ResourceRouter()
         router.register(EchoAgent("only", self.verifier))
-        kernel = Hypersynth(self.verifier, router, planner=ThreeStepPlanner(), action_gate=self.gate(), max_agents=2)
+        kernel = Hypersynth(self.verifier, router, planner=ThreeStepPlanner(), action_gate=self.gate(), max_steps=3, max_agents=2)
         result = kernel.run(self.task(task_id="plan-bound"))
-        self.assertEqual(result["status"], "rejected")
-        self.assertEqual(result["phase"], "planning")
-        self.assertEqual(result["verification"].reason, "plan_exceeds_execution_bound")
+        self.assertEqual(result["status"], "completed_uncommitted")
+        self.assertEqual(len(result["plan"].steps), 3)
+        self.assertEqual(len(result["results"]), 3)
+        self.assertEqual({item.agent_id for item in result["results"]}, {"only"})
 
     def test_runtime_deadline_is_fail_closed(self):
         ticks = iter((0.0, 2.0))

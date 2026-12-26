@@ -5,7 +5,7 @@ from typing import Any
 from core.contracts import ActionSpec, VerificationResult
 from core.actions import AuthorizationAuthority, AuthorizationGrant
 from core.identity import AgentIdentity
-from core.tools import ToolExecutor
+from core.tools import ToolExecutor, jarvis_provider_operation_id
 from core.verification import VerificationEngine
 from jarvis.core.contracts import ActionResult, Plan, PlanStep, Request
 from noryx7_runtime.contracts import Intent, PlanStep as RuntimePlanStep
@@ -68,6 +68,11 @@ class JarvisRuntimeBridge:
         )
 
     @staticmethod
+    def _provider_operation_id(execution_id: str, step_id: str) -> str:
+        """Stable identity for one provider effect within one admitted request."""
+        return jarvis_provider_operation_id(execution_id, step_id)
+
+    @staticmethod
     def _runtime_step(step: PlanStep) -> RuntimePlanStep:
         return RuntimePlanStep(
             step_id=step.step_id,
@@ -104,6 +109,15 @@ class JarvisRuntimeBridge:
             ):
                 raise PermissionError("capability_denied")
 
+            action_parameters = dict(envelope.parameters)
+            if envelope.action_type == "provider_execute":
+                # Reserved field is overwritten, never trusted from the planner.
+                action_parameters["__jarvis_operation_id"] = (
+                    self._provider_operation_id(
+                        envelope.execution_id, envelope.step_id
+                    )
+                )
+
             action = ActionSpec(
                 action_id=f"{envelope.execution_id}:{envelope.step_id}:{envelope.nonce}",
                 # JARVIS capabilities and Core action types are distinct
@@ -113,7 +127,7 @@ class JarvisRuntimeBridge:
                 action_type="jarvis_capability",
                 target=envelope.target,
                 parameters={
-                    **dict(envelope.parameters),
+                    **action_parameters,
                     "__jarvis_step_id": envelope.step_id,
                     "__jarvis_capability": envelope.action_type,
                     "__jarvis_principal_id": request.principal_id,

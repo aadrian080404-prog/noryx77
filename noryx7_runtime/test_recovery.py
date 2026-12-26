@@ -79,3 +79,16 @@ def test_recovery_preserves_provenance_binding_and_chain_digest():
         provenance_digest=recovered[0].provenance_digest, provenance_seal=recovered[0].provenance_seal,
     )
     assert attestation_digest(rebuilt) == attestation_digest(first)
+
+
+def test_recovery_rejects_truthy_non_boolean_verifier_result():
+    signer = Ed25519AttestationSigner.generate()
+    journal = StateJournal(verifier=signer)
+    journal.append(attestation(signer))
+
+    class TruthyVerifier:
+        def verify(self, value, signature):
+            return 1
+
+    with pytest.raises(RecoveryError, match="attestation verification failed"):
+        RuntimeRecovery(journal, TruthyVerifier()).recover("exec")

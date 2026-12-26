@@ -86,7 +86,7 @@ class MainActivity : AppCompatActivity() {
         }
         val dialog = AlertDialog.Builder(this)
             .setTitle("NORYX7 Gateway")
-            .setMessage("Richiesta → Gateway → Runtime → risposta verificata")
+            .setMessage("Richiesta → Gateway → Runtime → esito e stato del commit")
             .setView(container)
             .setNegativeButton("Annulla", null)
             .setPositiveButton("Invia", null)
@@ -114,9 +114,14 @@ class MainActivity : AppCompatActivity() {
                 val result = client.execute(text)
                 runOnUiThread {
                     dialog.dismiss()
+                    val statusNote = if (result.status == "completed_uncommitted") {
+                        "Stato: risposta prodotta, ma non committata. Non è stata registrata come stato persistente verificato."
+                    } else {
+                        "Stato: ${result.status}"
+                    }
                     AlertDialog.Builder(this)
-                        .setTitle("NORYX7 — Risposta verificata")
-                        .setMessage(result.result)
+                        .setTitle("NORYX7 — Risposta")
+                        .setMessage("${result.result}\n\n$statusNote")
                         .setPositiveButton("OK", null)
                         .show()
                 }
@@ -135,7 +140,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun createGatewayClient(): NoryxGatewayClient = NoryxGatewayClient(
         baseUrl = getString(R.string.noryx_gateway_url),
-        bootstrapToken = getString(R.string.noryx_gateway_bootstrap_token),
         clientId = getString(R.string.noryx_gateway_client_id),
     )
 

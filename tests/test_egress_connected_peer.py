@@ -1,0 +1,42 @@
+import socket
+
+from core.egress import EgressPolicy, EgressRequest
+
+
+def test_connected_peer_authorization_uses_actual_tcp_peer_and_resolver_snapshot():
+    policy = EgressPolicy(clock=lambda: 100)
+    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    accepted = None
+    try:
+        server.bind(("127.0.0.1", 0))
+        server.listen(1)
+        port = server.getsockname()[1]
+        client.connect(("127.0.0.1", port))
+        accepted, _ = server.accept()
+
+        policy.allow("test-connector", "127.0.0.1", port)
+        policy.open_network_lease("test-lease", expires_at=200)
+        request = EgressRequest("test-connector", "127.0.0.1", port)
+
+        assert policy.authorize_connected_peer(
+            request,
+            connected_socket=accepted,
+            resolved_addresses=("127.0.0.1",),
+        ) is True
+        assert policy.authorize_connected_peer(
+            request,
+            connected_socket=accepted,
+            resolved_addresses=("127.0.0.2",),
+        ) is False
+        assert policy.authorize_connected_peer(
+            request,
+            connected_socket=accepted,
+            resolved_addresses=("127.0.0.1", "127.0.0.1"),
+        ) is False
+    finally:
+        if accepted is not None:
+            accepted.close()
+        client.close()
+        server.close()
+        policy.close()

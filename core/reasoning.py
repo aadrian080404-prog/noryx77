@@ -80,8 +80,8 @@ class CrossChecker:
         if task.execution_id and execution_ids[0] != task.execution_id: return VerificationResult(False, "cross_check", "execution_identity_mismatch")
         result_task_ids = [result.task_id for result in results]
         if len(set(result_task_ids)) != len(result_task_ids): return VerificationResult(False, "cross_check", "duplicate_result_task")
-        agent_ids = [result.agent_id for result in results]
-        if len(set(agent_ids)) != len(agent_ids): return VerificationResult(False, "cross_check", "duplicate_agent_result")
+        # One trusted agent may execute multiple distinct plan steps sequentially.
+        # Per-result identity is still checked by the supervisor and task IDs remain unique.
         expected_set = set(expected_step_ids)
         if any(task_id not in expected_set for task_id in result_task_ids): return VerificationResult(False, "cross_check", "result_task_mismatch")
         if tuple(result_task_ids) != tuple(expected_step_ids): return VerificationResult(False, "cross_check", "result_task_order_mismatch")

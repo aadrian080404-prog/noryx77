@@ -8,6 +8,7 @@ from .identity import AgentIdentityAuthority, IdentityRegistry
 from .limits import RuntimeLimits
 from .policy import PolicyEngine
 from .security import SecurityBoundary
+from .recovery import RecoveryState
 from .verification import VerificationEngine
 
 
@@ -117,7 +118,7 @@ class SecurityContractTests(unittest.TestCase):
         grant = authority.issue(action, "exec-id", principal=old_identity)
         registry.revoke(old_identity.agent_id)
         new_identity, _ = AgentIdentityAuthority.generate(old_identity.agent_id)
-        registry.register(new_identity)
+        registry.rotate(new_identity, authorize_rotation=lambda _identity: True)
         self.assertFalse(gate.authorize(action, execution_id="exec-id", grant=grant, principal=new_identity).allowed)
 
     def test_tampered_principal_fingerprint_breaks_signature(self):
@@ -168,14 +169,17 @@ class SecurityContractTests(unittest.TestCase):
         self.assertIsNone(result)
         self.assertEqual(called, [])
 
-    def test_authorize_and_execute_linearizes_dispatch_against_revoke(self):
+    def test_authorize_and_execute_admission_is_ordered_before_later_revoke(self):
         gate, authority, registry, identity = self.setUp_identity_authorized_gate()
         action = ActionSpec("a", "compute", target="local", requires_authorization=True, execution_id="exec-id")
         grant = authority.issue(action, "exec-id", principal=identity)
+        next_action = ActionSpec("a-next", "compute", target="local", requires_authorization=True, execution_id="exec-next")
+        next_grant = authority.issue(next_action, "exec-next", principal=identity)
         entered = threading.Event()
         release = threading.Event()
         revoked = threading.Event()
         called = []
+        dispatch_result = []
 
         def executor():
             called.append("executed")
@@ -187,17 +191,32 @@ class SecurityContractTests(unittest.TestCase):
             registry.revoke(identity.agent_id)
             revoked.set()
 
-        dispatch = threading.Thread(target=lambda: gate.authorize_and_execute(action, executor, execution_id="exec-id", grant=grant, principal=identity))
+        dispatch = threading.Thread(target=lambda: dispatch_result.append(
+            gate.authorize_and_execute(action, executor, execution_id="exec-id", grant=grant, principal=identity)
+        ))
         dispatch.start()
         self.assertTrue(entered.wait(timeout=2))
         revoker = threading.Thread(target=revoke)
         revoker.start()
-        self.assertFalse(revoked.wait(timeout=0.1), "revoke must not interleave with an in-flight identity-bound dispatch")
+        self.assertTrue(revoked.wait(timeout=0.2), "revocation must not wait for an already admitted executor")
+        blocked_calls = []
+        next_decision, next_result = gate.authorize_and_execute(
+            next_action, lambda: blocked_calls.append(True),
+            execution_id="exec-next", grant=next_grant, principal=identity,
+        )
+        self.assertFalse(next_decision.allowed)
+        self.assertIsNone(next_result)
+        self.assertEqual(blocked_calls, [])
         release.set()
         dispatch.join(timeout=2)
         revoker.join(timeout=2)
+        self.assertFalse(dispatch.is_alive())
+        self.assertFalse(revoker.is_alive())
         self.assertEqual(called, ["executed"])
-        self.assertTrue(revoked.is_set())
+        self.assertEqual(len(dispatch_result), 1)
+        admitted_decision, admitted_result = dispatch_result[0]
+        self.assertTrue(admitted_decision.allowed)
+        self.assertEqual(admitted_result, "ok")
         self.assertFalse(registry.is_trusted(identity))
 
     def test_budget_boundary(self):
@@ -245,6 +264,20 @@ class SecurityContractTests(unittest.TestCase):
         decision = gate.authorize(ActionSpec("a", "compute"))
         self.assertFalse(decision.allowed)
         self.assertEqual(decision.verification.reason, "security_evaluation_failure")
+
+
+    def test_security_boundary_rejects_recovery_controller_subclasses(self):
+        from .recovery import RecoveryController
+
+        class ForgedRecovery(RecoveryController):
+            def require_normal(self, expected_epoch=None):
+                return None
+
+            def snapshot(self):
+                return (RecoveryState.NORMAL, 0)
+
+        with self.assertRaisesRegex(TypeError, "invalid_recovery_controller"):
+            SecurityBoundary(PolicyEngine(), VerificationEngine(), ForgedRecovery())
 
 
 class TaskContractTests(unittest.TestCase):

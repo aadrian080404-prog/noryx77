@@ -100,75 +100,32 @@ class SubtaskUIFRouter:
         routes: SubtaskRouteSet,
         results: tuple[Any, ...],
     ) -> VerificationResult:
-        """Fail closed unless every routed subtask has one verified result."""
-        from .contracts import AgentResult
-
-        if not isinstance(task, TaskSpec) or not task.is_well_formed():
+        """Use the canonical subtask evidence gate before binding execution identity."""
+        if type(task) is not TaskSpec or not task.is_well_formed():
             return VerificationResult(False, "subtask_aggregate", "invalid_task")
-
-        if (
-            not isinstance(routes, SubtaskRouteSet)
-            or routes.task_id != task.task_id
-            or not routes.verification.valid
-        ):
+        if type(routes) is not SubtaskRouteSet or routes.task_id != task.task_id:
             return VerificationResult(
-                False,
-                "subtask_aggregate",
-                "subtask_routes_not_verified",
+                False, "subtask_aggregate", "subtask_routes_not_verified",
             )
 
-        if not isinstance(results, tuple) or len(results) != len(routes.routes):
-            return VerificationResult(
-                False,
-                "subtask_aggregate",
-                "subtask_result_count_mismatch",
-            )
+        # Keep one structural/evidence gate for both the standalone verifier
+        # and the aggregate commit decision; do not maintain a weaker parallel
+        # implementation that accepts derived contracts or coerces output.
+        from .subtask_verification import verify_subtasks
 
-        expected = tuple(item.subtask_id for item in routes.routes)
-        actual = tuple(getattr(item, "task_id", "") for item in results)
-
-        if actual != expected:
+        gate = verify_subtasks(routes, results)
+        if not gate.commit_eligible:
             return VerificationResult(
-                False,
-                "subtask_aggregate",
-                "subtask_result_order_mismatch",
+                False, "subtask_aggregate", gate.verification.reason,
             )
 
         for result in results:
-            if not isinstance(result, AgentResult):
-                return VerificationResult(
-                    False,
-                    "subtask_aggregate",
-                    "subtask_result_invalid",
-                )
-
             if result.execution_id != task.execution_id:
                 return VerificationResult(
-                    False,
-                    "subtask_aggregate",
+                    False, "subtask_aggregate",
                     "subtask_execution_identity_mismatch",
                 )
 
-            if result.status != "completed":
-                return VerificationResult(
-                    False,
-                    "subtask_aggregate",
-                    "subtask_not_completed",
-                )
-
-            if (
-                not isinstance(result.verification, VerificationResult)
-                or not result.verification.is_well_formed()
-                or not result.verification.valid
-            ):
-                return VerificationResult(
-                    False,
-                    "subtask_aggregate",
-                    "subtask_verification_failed",
-                )
-
         return VerificationResult(
-            True,
-            "subtask_aggregate",
-            "subtask_aggregate_verified",
+            True, "subtask_aggregate", "subtask_aggregate_verified",
         )

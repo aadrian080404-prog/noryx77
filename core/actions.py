@@ -6,7 +6,6 @@ import math
 import secrets
 import threading
 import time
-from collections.abc import Mapping
 
 from .contracts import ActionSpec, VerificationResult
 from .identity import AgentIdentity, IdentityRegistry
@@ -56,36 +55,76 @@ class AuthorizationAuthority:
         self._used: set[str] = set()
         self._lock = threading.Lock()
 
+    @property
+    def has_trusted_identity_registry(self) -> bool:
+        """Whether grants are checked against a configured trust-anchor registry."""
+        return self._identity_registry is not None
+
+    def is_bound_to_identity_registry(self, registry: IdentityRegistry) -> bool:
+        """Return whether this issuer uses this exact registry as its trust anchor."""
+        return registry is not None and self._identity_registry is registry
+
     @staticmethod
     def _fingerprint(identity: AgentIdentity) -> str:
-        if not isinstance(identity, AgentIdentity) or not identity.is_well_formed():
+        if type(identity) is not AgentIdentity or not identity.is_well_formed():
             raise ValueError("invalid_agent_identity")
         return hashlib.sha256(identity.public_key).hexdigest()
 
     @staticmethod
     def _canonicalize(value):
-        """Return a deterministic JSON-safe representation or fail closed."""
-        if value is None or isinstance(value, (str, bool, int)):
-            return value
-        if isinstance(value, float):
-            if not math.isfinite(value):
-                raise ValueError("non_finite_action_parameter")
-            return value
-        if isinstance(value, Mapping):
-            items = []
-            for key, item in value.items():
-                if not isinstance(key, str):
-                    raise ValueError("non_string_action_parameter_key")
-                items.append((key, AuthorizationAuthority._canonicalize(item)))
-            items.sort(key=lambda pair: pair[0])
-            return {key: item for key, item in items}
-        if isinstance(value, (list, tuple)):
-            return [AuthorizationAuthority._canonicalize(item) for item in value]
-        raise ValueError("unsupported_action_parameter_type")
+        """Canonicalize bounded built-in values without executing subclass hooks."""
+        budget = [0]
+
+        def visit(item, depth):
+            budget[0] += 1
+            if budget[0] > 8192:
+                raise ValueError("action_parameter_node_limit_exceeded")
+            if depth > 32:
+                raise ValueError("action_parameter_depth_limit_exceeded")
+
+            item_type = type(item)
+            if item is None or item_type in (bool, int):
+                return item
+            if item_type is str:
+                try:
+                    if len(item.encode("utf-8")) > 16384:
+                        raise ValueError("action_parameter_string_too_large")
+                except UnicodeEncodeError:
+                    raise ValueError("action_parameter_invalid_unicode") from None
+                return item
+            if item_type is float:
+                if not math.isfinite(item):
+                    raise ValueError("non_finite_action_parameter")
+                return item
+            if item_type is dict:
+                items = []
+                for key, child in item.items():
+                    if type(key) is not str:
+                        raise ValueError("non_string_action_parameter_key")
+                    try:
+                        if len(key.encode("utf-8")) > 256:
+                            raise ValueError("action_parameter_key_too_large")
+                    except UnicodeEncodeError:
+                        raise ValueError("action_parameter_invalid_unicode") from None
+                    items.append((key, visit(child, depth + 1)))
+                items.sort(key=lambda pair: pair[0])
+                return {key: child for key, child in items}
+            if item_type in (list, tuple):
+                return [visit(child, depth + 1) for child in item]
+            raise ValueError("unsupported_action_parameter_type")
+
+        canonical = visit(value, 0)
+        encoded = json.dumps(
+            canonical, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+            allow_nan=False,
+        ).encode("utf-8")
+        if len(encoded) > 65536:
+            raise ValueError("action_parameter_payload_too_large")
+        return canonical
 
     @classmethod
     def _action_fingerprint(cls, action: ActionSpec) -> str:
-        if not isinstance(action, ActionSpec) or not action.is_well_formed():
+        if type(action) is not ActionSpec or not action.is_well_formed():
             raise ValueError("invalid action")
         canonical = {
             "action_id": action.action_id,
@@ -115,7 +154,7 @@ class AuthorizationAuthority:
         return hmac.new(self._secret, self._payload(action, execution_id, principal_id, principal_key_fingerprint, nonce, expires_at), hashlib.sha256).hexdigest()
 
     def issue(self, action: ActionSpec, execution_id: str, *, principal: AgentIdentity | None = None, ttl: float = 60.0) -> AuthorizationGrant:
-        if not isinstance(action, ActionSpec) or not action.is_well_formed():
+        if type(action) is not ActionSpec or not action.is_well_formed():
             raise ValueError("invalid action")
         if not isinstance(execution_id, str) or not execution_id.strip() or len(execution_id.encode("utf-8")) > 256:
             raise ValueError("invalid execution identity")
@@ -126,9 +165,9 @@ class AuthorizationAuthority:
         # Compute before issuing so unsupported/non-canonical parameters cannot receive a capability.
         self._action_fingerprint(action)
         if self._identity_registry is not None:
-            if not isinstance(principal, AgentIdentity) or not self._identity_registry.is_trusted(principal):
+            if type(principal) is not AgentIdentity or not self._identity_registry.is_trusted(principal):
                 raise ValueError("untrusted_authorization_principal")
-        elif principal is not None and not isinstance(principal, AgentIdentity):
+        elif principal is not None and type(principal) is not AgentIdentity:
             raise ValueError("invalid_authorization_principal")
         principal_id = principal.agent_id if principal is not None else ""
         fingerprint = self._fingerprint(principal) if principal is not None else ""
@@ -138,21 +177,46 @@ class AuthorizationAuthority:
         return AuthorizationGrant(action.action_id, action.action_type, action.target, execution_id, principal_id, fingerprint, nonce, expires_at, signature)
 
     def _verify_unconsumed(self, action: ActionSpec, execution_id: str, grant: AuthorizationGrant, principal: AgentIdentity | None = None) -> bool:
-        if not isinstance(grant, AuthorizationGrant) or not isinstance(execution_id, str) or not execution_id.strip():
+        if (
+            type(grant) is not AuthorizationGrant
+            or type(execution_id) is not str
+            or not execution_id.strip()
+            or type(grant.action_id) is not str
+            or type(grant.action_type) is not str
+            or type(grant.target) is not str
+            or type(grant.execution_id) is not str
+            or type(grant.principal_id) is not str
+            or type(grant.principal_key_fingerprint) is not str
+            or type(grant.nonce) is not str
+            or type(grant.signature) is not str
+            or type(grant.expires_at) is not float
+            or not math.isfinite(grant.expires_at)
+        ):
+            return False
+        if (
+            len(grant.nonce) != 43
+            or any(ch not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_" for ch in grant.nonce)
+            or len(grant.signature) != 64
+            or any(ch not in "0123456789abcdef" for ch in grant.signature)
+        ):
             return False
         try:
             action_fingerprint = self._action_fingerprint(action)
         except (TypeError, ValueError, OverflowError):
             return False
-        if grant.execution_id != execution_id or action.execution_id != execution_id:
-            return False
-        if not grant.nonce or not isinstance(grant.signature, str):
+        if (
+            grant.action_id != action.action_id
+            or grant.action_type != action.action_type
+            or grant.target != action.target
+            or grant.execution_id != execution_id
+            or action.execution_id != execution_id
+        ):
             return False
         if self._identity_registry is not None:
-            if not isinstance(principal, AgentIdentity) or not self._identity_registry.is_trusted(principal):
+            if type(principal) is not AgentIdentity or not self._identity_registry.is_trusted(principal):
                 return False
         if principal is not None:
-            if not isinstance(principal, AgentIdentity) or not principal.is_well_formed():
+            if type(principal) is not AgentIdentity or not principal.is_well_formed():
                 return False
             if grant.principal_id != principal.agent_id:
                 return False
@@ -186,27 +250,44 @@ class AuthorizationAuthority:
         return True
 
     def verify(self, action: ActionSpec, execution_id: str, grant: AuthorizationGrant, *, principal: AgentIdentity | None = None) -> bool:
-        """Check authenticity, current trust and binding without consuming the grant."""
+        """Check authenticity, current trust and durable replay state without consuming."""
         if not self._verify_unconsumed(action, execution_id, grant, principal):
             return False
+        if self._identity_registry is not None:
+            try:
+                if self._identity_registry.authorization_nonce_consumed(grant.nonce):
+                    return False
+            except (TypeError, ValueError, RuntimeError):
+                return False
         with self._lock:
             return grant.nonce not in self._used
 
     def consume(self, action: ActionSpec, execution_id: str, grant: AuthorizationGrant, *, principal: AgentIdentity | None = None) -> bool:
-        """Atomically consume a still-valid, currently trusted grant."""
+        """Atomically consume a still-valid grant and persist replay state with trust."""
         if not self._verify_unconsumed(action, execution_id, grant, principal):
             return False
         with self._lock:
             if grant.nonce in self._used:
                 return False
             if self._identity_registry is not None:
-                if not isinstance(principal, AgentIdentity) or not self._identity_registry.is_trusted(principal):
+                if type(principal) is not AgentIdentity:
+                    return False
+                try:
+                    self._identity_registry.consume_authorization_nonce(principal, grant.nonce)
+                except (PermissionError, TypeError, ValueError, RuntimeError):
                     return False
             self._used.add(grant.nonce)
             return True
 
     def consume_and_execute(self, action: ActionSpec, execution_id: str, grant: AuthorizationGrant, principal: AgentIdentity, executor) -> tuple[bool, object | None]:
-        """Linearize grant consumption and dispatch against identity revocation."""
+        """Atomically admit a grant against persistent revocation, then dispatch.
+
+        The identity registry transaction covers only trust revalidation and
+        grant admission. Arbitrary executor code runs after that transaction
+        closes, so a slow provider/agent cannot hold SQLite's write lock.
+        Revocation ordered after admission does not retroactively cancel an
+        already admitted in-flight operation.
+        """
         if not callable(executor) or self._identity_registry is None:
             return False, None
         if not self._verify_unconsumed(action, execution_id, grant, principal):
@@ -214,13 +295,23 @@ class AuthorizationAuthority:
         with self._lock:
             if grant.nonce in self._used:
                 return False, None
-            with self._identity_registry._lock:
-                if not self._identity_registry.is_trusted(principal):
-                    return False, None
-                self._used.add(grant.nonce)
-                # The capability is consumed before dispatch; executor failure is an execution
-                # failure, never an authorization success and never a reason to restore the grant.
-                return True, executor()
+
+            try:
+                # The registry persists nonce consumption in the same SQLite
+                # transaction as its trusted-key read. This closes the crash
+                # window between identity admission and process-local replay
+                # bookkeeping, and serializes concurrent registry instances.
+                self._identity_registry.consume_authorization_nonce(
+                    principal, grant.nonce,
+                )
+            except (PermissionError, TypeError, ValueError, RuntimeError):
+                return False, None
+
+            self._used.add(grant.nonce)
+
+        # Never execute provider/agent code while holding registry/SQLite locks.
+        # A dispatch admitted before a later revocation is an in-flight action.
+        return True, executor()
 
 
 class ActionGate:
@@ -232,7 +323,7 @@ class ActionGate:
         self.authorization = authorization
 
     def authorize(self, action: ActionSpec, calls_used: int = 0, *, execution_id: str | None = None, grant: AuthorizationGrant | None = None, principal: AgentIdentity | None = None) -> ActionDecision:
-        if not isinstance(action, ActionSpec) or not action.is_well_formed():
+        if type(action) is not ActionSpec or not action.is_well_formed():
             return ActionDecision(False, "invalid action contract", VerificationResult(False, "action_gate", "invalid_action_contract"))
         if isinstance(calls_used, bool) or not isinstance(calls_used, int) or calls_used < 0:
             return ActionDecision(False, "invalid call count", VerificationResult(False, "action_gate", "invalid_call_count"))
@@ -278,7 +369,7 @@ class ActionGate:
 
     def authorize_and_execute(self, action: ActionSpec, executor, calls_used: int = 0, *, execution_id: str | None = None, grant: AuthorizationGrant | None = None, principal: AgentIdentity | None = None) -> tuple[ActionDecision, object | None]:
         """Gate and dispatch an action, atomically for identity-bound authorized actions."""
-        if not isinstance(action, ActionSpec) or not action.is_well_formed():
+        if type(action) is not ActionSpec or not action.is_well_formed():
             return self.authorize(action, calls_used, execution_id=execution_id, grant=grant, principal=principal), None
         if not callable(executor):
             return ActionDecision(False, "invalid executor", VerificationResult(False, "action_gate", "invalid_executor")), None

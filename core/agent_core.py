@@ -51,6 +51,11 @@ class AgentCore:
         if not isinstance(max_steps,int) or isinstance(max_steps,bool) or max_steps<1: raise ValueError("max_steps must be positive")
         self.agent_id,self.brain,self.authorize,self.transport,self.max_steps=agent_id,brain,authorize,transport,max_steps
         self._mission:AgentMission=mission_for_agent(agent_id); self._phase=AgentPhase.IDLE; self._last_failure=None; self._lock=RLock()
+        self._protected_dispatch = False
+    def _bind_protected_dispatch(self) -> None:
+        """Permanently disable generic act() execution after protected-fabric admission."""
+        with self._lock:
+            self._protected_dispatch = True
     @property
     def phase(self)->AgentPhase:
         with self._lock:return self._phase
@@ -66,6 +71,8 @@ class AgentCore:
             self._phase=AgentPhase.IDLE; self._last_failure=None
     def run(self,request:AgentInput)->AgentResponse:
         with self._lock:
+            if self._protected_dispatch:
+                raise PermissionError("agent_core_requires_canonical_worker_dispatch")
             if self._phase is AgentPhase.FAILED: raise RuntimeError("agent_failed_requires_reset")
             if self._phase is not AgentPhase.IDLE: raise RuntimeError("agent_busy")
             try:
@@ -75,7 +82,7 @@ class AgentCore:
                 results=[]
                 for step in plan.steps:
                     self._set_phase(AgentPhase.AUTHORIZING)
-                    if self.authorize is not None and not self.authorize(step,context): raise PermissionError("agent_action_denied")
+                    if self.authorize is not None and self.authorize(step,context) is not True: raise PermissionError("agent_action_denied")
                     self._set_phase(AgentPhase.ACTING); result=self.brain.act(step,context)
                     self._set_phase(AgentPhase.OBSERVING); self._set_phase(AgentPhase.VERIFYING)
                     if not self.brain.verify(step,result,context): raise PermissionError("agent_result_unverified")

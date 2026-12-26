@@ -130,7 +130,7 @@ class SecureChannelTests(unittest.TestCase):
         frame = sender.send(b"identity-bound")
         replacement, _ = AgentIdentityAuthority.generate("agent-b")
         registry.revoke("agent-b")
-        registry.register(replacement)
+        registry.rotate(replacement, authorize_rotation=lambda _identity: True)
         receiver = SecureChannel(self.provider, key_id="channel", local_id="agent-b", peer_id="agent-a", session_id="session-1", direction="send", identity_registry=registry, local_identity=replacement, peer_identity=local)
         with self.assertRaisesRegex(ValueError, "frame_authentication_failed"):
             receiver.receive(frame)
