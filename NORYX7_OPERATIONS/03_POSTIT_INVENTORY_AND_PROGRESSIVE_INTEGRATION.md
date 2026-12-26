@@ -2873,3 +2873,8 @@ This pass records source-grounded gaps and a test correction. It does not mark W
 - PR #213 HEAD `c422d7559669a0b2263e90fcad1abcc7aab10899`: NORYX7 tests, Core Verification, JARVIS Polyglot, Source Secrecy and Runner Smoke succeeded. Foundation Verification remains pending with no job reported; this is not a six-of-six green result.
 - `main` remains `7d900bc75843ea968aa5886d251dbfac83a5d93c`; frozen branch remains `0eb4994d951327625e1fe0590f44b54d90f7dd22`. PR remains draft and unmerged.
 - No hosted deployment, production protected profile, Android proof pairing, or end-to-end provider fencing is claimed.
+#### W01 regression guard — bootstrap health disclosure
+
+- Added `test_gateway_health_never_labels_bootstrap_identity_as_authenticated`: a gateway without a durable PrincipalProofAuthority must report `identity_mode=untrusted_client_label`, `protected_profile_enabled=false`, and `security_status=unprotected`, even though the legacy bootstrap session mechanism is enabled.
+- This is a health-contract regression test only. It does not configure proof-bound authentication or change the hosted deployment posture.
+- Test commit: `cd6c6fd11063c4cd9a9a28d5a47a8efae8951ecb7`.
