@@ -1,0 +1,166 @@
+import threading
+
+import pytest
+
+from core.recovery import RecoveryController
+from core.recovery_leases import DurableExecutionLeaseStore
+
+
+DIGEST = "a" * 64
+PROOF = "b" * 64
+
+
+def setup_store(tmp_path):
+    path = str(tmp_path / "recovery-leases.sqlite")
+    recovery = RecoveryController(sqlite_path=path)
+    store = DurableExecutionLeaseStore(path)
+    return path, recovery, store
+
+
+def acquire(store, *, execution="exec-1", resource="provider:account-1", owner="node-1", now=100):
+    return store.acquire(
+        execution_id=execution,
+        resource_id=resource,
+        action_digest=DIGEST,
+        provider_operation_id=f"provider-op-{execution}",
+        recovery_epoch=0,
+        owner_id=owner,
+        ttl_seconds=20,
+        now=now,
+    )
+
+
+def test_durable_lease_binds_identity_epoch_and_action(tmp_path):
+    _, recovery, store = setup_store(tmp_path)
+    try:
+        lease = acquire(store)
+        assert lease.fencing_token == 1
+        assert lease.status == "active"
+        store.assert_current(lease, now=101)
+        with pytest.raises(PermissionError, match="recovery_execution_already_claimed"):
+            acquire(store)
+        settled = store.settle(lease, outcome="committed", proof_digest=PROOF, now=102)
+        assert settled.status == "committed"
+        with pytest.raises(PermissionError, match="recovery_lease_not_active"):
+            store.assert_current(lease, now=103)
+    finally:
+        store.close()
+        recovery.close()
+
+
+def test_new_lease_increments_resource_fence_and_rejects_stale_lease(tmp_path):
+    _, recovery, store = setup_store(tmp_path)
+    try:
+        first = acquire(store, execution="exec-1")
+        store.settle(first, outcome="not_applied", proof_digest=PROOF, now=101)
+        second = acquire(store, execution="exec-2", now=102)
+        assert second.fencing_token == first.fencing_token + 1
+        with pytest.raises(PermissionError, match="recovery_lease_not_active"):
+            store.assert_current(first, now=103)
+        store.assert_current(second, now=103)
+    finally:
+        store.close()
+        recovery.close()
+
+
+def test_expired_lease_blocks_reacquisition_until_reconciliation(tmp_path):
+    _, recovery, store = setup_store(tmp_path)
+    try:
+        lease = acquire(store, now=100)
+        with pytest.raises(PermissionError, match="recovery_lease_expired_requires_reconciliation"):
+            store.assert_current(lease, now=120)
+        with pytest.raises(PermissionError, match="recovery_resource_lease_held"):
+            acquire(store, execution="exec-2", now=121)
+        # Expiry does not silently release an operation that may have had an effect.
+        with pytest.raises(PermissionError, match="recovery_lease_expired_requires_reconciliation"):
+            store.settle(lease, outcome="committed", proof_digest=PROOF, now=121)
+    finally:
+        store.close()
+        recovery.close()
+
+
+def test_indeterminate_lease_remains_a_resource_fence(tmp_path):
+    _, recovery, store = setup_store(tmp_path)
+    try:
+        lease = acquire(store)
+        indeterminate = store.mark_indeterminate(lease)
+        assert indeterminate.status == "indeterminate"
+        with pytest.raises(PermissionError, match="recovery_resource_lease_held"):
+            acquire(store, execution="exec-2", now=101)
+        with pytest.raises(PermissionError, match="recovery_lease_not_active"):
+            store.assert_current(lease, now=101)
+    finally:
+        store.close()
+        recovery.close()
+
+
+def test_recovery_transition_invalidates_existing_lease_and_denies_new_admission(tmp_path):
+    _, recovery, store = setup_store(tmp_path)
+    try:
+        lease = acquire(store)
+        recovery.incident()
+        with pytest.raises(PermissionError, match="recovery_epoch_changed"):
+            store.assert_current(lease, now=101)
+        with pytest.raises(PermissionError, match="recovery_state_denies_lease"):
+            store.acquire(
+                execution_id="exec-2", resource_id="provider:account-2",
+                action_digest=DIGEST, provider_operation_id="provider-op-exec-2",
+                recovery_epoch=1, owner_id="node-2", now=102,
+            )
+    finally:
+        store.close()
+        recovery.close()
+
+
+def test_two_sqlite_instances_cannot_claim_same_resource_concurrently(tmp_path):
+    path, recovery, first_store = setup_store(tmp_path)
+    second_store = DurableExecutionLeaseStore(path)
+    barrier = threading.Barrier(2)
+    outcomes = []
+    lock = threading.Lock()
+
+    def claim(store, execution, owner):
+        barrier.wait(timeout=5)
+        try:
+            result = store.acquire(
+                execution_id=execution, resource_id="provider:shared",
+                action_digest=DIGEST, provider_operation_id=f"op-{execution}",
+                recovery_epoch=0, owner_id=owner, now=100,
+            )
+            value = ("acquired", result.fencing_token)
+        except PermissionError as error:
+            value = ("denied", str(error))
+        with lock:
+            outcomes.append(value)
+
+    threads = [
+        threading.Thread(target=claim, args=(first_store, "exec-a", "node-a")),
+        threading.Thread(target=claim, args=(second_store, "exec-b", "node-b")),
+    ]
+    try:
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=10)
+        assert all(not thread.is_alive() for thread in threads)
+        assert sum(item[0] == "acquired" for item in outcomes) == 1
+        assert sum(item[0] == "denied" for item in outcomes) == 1
+    finally:
+        second_store.close()
+        first_store.close()
+        recovery.close()
+
+
+@pytest.mark.parametrize("bad_digest", ["", "A" * 64, "g" * 64, "a" * 63])
+def test_lease_rejects_noncanonical_action_digest(tmp_path, bad_digest):
+    _, recovery, store = setup_store(tmp_path)
+    try:
+        with pytest.raises(ValueError, match="action_digest_invalid_digest"):
+            store.acquire(
+                execution_id="exec-bad", resource_id="resource",
+                action_digest=bad_digest, provider_operation_id="provider-op",
+                recovery_epoch=0, owner_id="node",
+            )
+    finally:
+        store.close()
+        recovery.close()
