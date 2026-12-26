@@ -1028,3 +1028,51 @@ def test_challenge_rate_limiter_fails_closed_on_wall_clock_rollback(monkeypatch)
     monkeypatch.setattr("gateway.principal_proof.time.time", lambda: 2999)
     with pytest.raises(PermissionError, match="principal_challenge_rate_clock_rollback"):
         issue(authority)
+
+def test_pinned_enrollment_authority_blocks_unsigned_direct_registration():
+    issuer = Ed25519PrivateKey.generate()
+    issuer_public = issuer.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    device = Ed25519PrivateKey.generate()
+    device_public = device.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    registry = PrincipalKeyRegistry(enrollment_authority_public_key=issuer_public)
+    record = PrincipalKeyRecord(
+        "principal:unsigned", "device-key-unsigned", 1, device_public, "enrollment-unsigned",
+    )
+    with pytest.raises(PermissionError, match="principal_enrollment_signature_required"):
+        registry.register(record)
+    with pytest.raises(PermissionError, match="principal_key_not_active"):
+        registry.get_active(record.key_id, record.key_version)
+
+
+def test_pinned_enrollment_authority_blocks_unsigned_direct_revocation():
+    issuer = Ed25519PrivateKey.generate()
+    issuer_public = issuer.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    device = Ed25519PrivateKey.generate()
+    device_public = device.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    record = PrincipalKeyRecord(
+        "principal:alice", "device-key-signed-revoke", 1, device_public, "enrollment-signed",
+    )
+    registry = PrincipalKeyRegistry(enrollment_authority_public_key=issuer_public)
+    registry.register_from_authority(
+        record, signature=issuer.sign(PrincipalKeyRegistry.enrollment_statement(record)),
+    )
+    with pytest.raises(PermissionError, match="principal_revocation_signature_required"):
+        registry.revoke(record.key_id, record.key_version)
+    assert registry.get_active(record.key_id, record.key_version) == record
+    statement = PrincipalKeyRegistry.revocation_statement(
+        record.key_id, record.key_version, record.authority_ref,
+    )
+    registry.revoke_from_authority(
+        record.key_id, record.key_version, authority_ref=record.authority_ref,
+        signature=issuer.sign(statement),
+    )
+    with pytest.raises(PermissionError, match="principal_key_not_active"):
+        registry.get_active(record.key_id, record.key_version)
