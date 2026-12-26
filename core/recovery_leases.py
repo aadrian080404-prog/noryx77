@@ -299,9 +299,28 @@ class DurableExecutionLeaseStore:
         verifier = self._reconciliation_verifier
         if verifier is None:
             raise PermissionError("independent_reconciliation_verifier_required")
+        # Validate the persisted claim before asking an independent verifier
+        # to spend work on it; repeat the comparison in the final write txn.
+        self._ensure_open()
+        self._db.execute("BEGIN IMMEDIATE")
+        try:
+            row = self._db.execute(
+                "SELECT execution_id,resource_id,action_digest,provider_operation_id,"
+                "recovery_epoch,fencing_token,owner_id,expires_at,status "
+                "FROM recovery_execution_leases WHERE execution_id=?",
+                (lease.execution_id,),
+            ).fetchone()
+            if row is None or self._lease(row) != lease:
+                raise PermissionError("recovery_lease_settlement_conflict")
+            if row[8] not in {"active", "indeterminate"}:
+                raise PermissionError("recovery_lease_not_reconcilable")
+            self._db.execute("COMMIT")
+        except BaseException:
+            if self._db.in_transaction:
+                self._db.execute("ROLLBACK")
+            raise
         if verifier(lease, outcome, proof_digest) is not True:
             raise PermissionError("independent_reconciliation_proof_rejected")
-        self._ensure_open()
         self._db.execute("BEGIN IMMEDIATE")
         try:
             row = self._db.execute(
