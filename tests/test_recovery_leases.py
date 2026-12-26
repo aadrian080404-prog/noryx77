@@ -13,7 +13,13 @@ PROOF = "b" * 64
 def setup_store(tmp_path):
     path = str(tmp_path / "recovery-leases.sqlite")
     recovery = RecoveryController(sqlite_path=path)
-    store = DurableExecutionLeaseStore(path)
+    store = DurableExecutionLeaseStore(
+        path,
+        reconciliation_verifier=lambda lease, outcome, digest:
+            type(lease).__name__ == "DurableExecutionLease"
+            and outcome in {"committed", "not_applied"}
+            and digest == PROOF,
+    )
     return path, recovery, store
 
 
