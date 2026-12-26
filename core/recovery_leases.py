@@ -260,6 +260,11 @@ class DurableExecutionLeaseStore:
                 raise PermissionError("recovery_lease_fence_mismatch")
             if lease.status != "active":
                 raise PermissionError("recovery_lease_not_active")
+            settlement_time = int(time.time()) if now is None else now
+            if type(settlement_time) is not int or settlement_time < 1:
+                raise ValueError("invalid_lease_time")
+            if settlement_time >= lease.expires_at:
+                raise PermissionError("recovery_lease_expired_requires_reconciliation")
             if state != "normal" or epoch != lease.recovery_epoch:
                 raise PermissionError("recovery_epoch_changed")
             changed = self._db.execute(
