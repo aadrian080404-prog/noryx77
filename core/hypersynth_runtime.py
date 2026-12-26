@@ -28,6 +28,8 @@ class HypersynthRuntime:
     """Fail-closed facade owning HYPERSYNTH safety dependencies and context."""
     def __init__(self, verifier=None, router=None, planner=None, audit=None, limits=None, memory=None, clock=None, recovery=None, qualification_registry=None, require_worker_envelope=False, principal_registry=None, provider_executor=None, independent_verifier=None, independent_attestation_provider=None, verifier_trust_store=None, authorization_authority=None, wall_clock=None):
         self.audit = audit if audit is not None else AuditLog()
+        self.authorization_grant_resolver = None
+        self.require_authorization_grant_resolver = False
         self.verifier = verifier if verifier is not None else VerificationEngine()
         self.router = router if router is not None else ResourceRouter()
         self.limits = limits if limits is not None else RuntimeLimits()
@@ -143,6 +145,17 @@ class HypersynthRuntime:
         authorization_grant_resolver=None,
     ):
         task_id = getattr(task, "task_id", None)
+        configured_resolver = self.authorization_grant_resolver
+        if configured_resolver is not None:
+            if authorization_grant_resolver is not None and authorization_grant_resolver is not configured_resolver:
+                check = VerificationResult(False, "authorization", "external_authorization_resolver_override_denied")
+                self.audit.record("hypersynth_rejected", task_id=task_id, phase="authorization", reason=check.reason)
+                return {"status": "rejected", "phase": "authorization", "reason": check.reason, "verification": check, "audit": self.audit.snapshot()}
+            authorization_grant_resolver = configured_resolver
+        elif self.require_authorization_grant_resolver is True:
+            check = VerificationResult(False, "authorization", "user_action_approval_resolver_unavailable")
+            self.audit.record("hypersynth_rejected", task_id=task_id, phase="authorization", reason=check.reason)
+            return {"status": "rejected", "phase": "authorization", "reason": check.reason, "verification": check, "audit": self.audit.snapshot()}
         constraints = getattr(task, "constraints", {})
         browser_origin = (
             isinstance(constraints, dict)
