@@ -249,6 +249,17 @@ class OperationalNORYXRuntime(NORYXRuntime):
                 callable(self.hypersynth.kernel.universal_intelligence.independent_attestation_provider)
                 and self.hypersynth.kernel.universal_intelligence.verifier_trust_store is not None
             ),
+            # Explicitly disclose unresolved cross-boundary controls. These
+            # flags are not inferred from the presence of adjacent primitives.
+            "durable_execution_lease_dispatch_bound": False,
+            "provider_fencing_enforced_at_effect_recipient": False,
+            "state_memory_atomic_commit": False,
+            "provider_recovery_atomic_commit": False,
+            "egress_resolver_provenance_authenticated": False,
+            "finch_dataset_provenance_attested": False,
+            "financial_settlement_finality_attested": False,
+            "federated_accreditation_authority_configured": False,
+            "membership_reconfiguration_consensus_attested": False,
             "external_kms_attested": False,
             "os_egress_enforcement_attested": False,
             "federated_consensus_attested": False,
