@@ -64,7 +64,7 @@ class NoryxGateway:
             "auth": "enabled",
             "identity_mode": (
                 "proof_bound_principal"
-                if self.principal_proof_authority is not None
+                if proof_authority_durable
                 else "untrusted_client_label"
             ),
             "principal_proof_authority_configured": self.principal_proof_authority is not None,
