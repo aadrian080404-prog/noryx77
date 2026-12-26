@@ -669,6 +669,18 @@ def test_operational_runtime_pins_signed_user_approval_resolver_at_composition_r
         )
         assert result["status"] == "rejected"
         assert result["reason"] == "external_authorization_resolver_override_denied"
+
+        facade_result = runtime.hypersynth.run(
+            task, authorization_grant_resolver=lambda *args: object(),
+        )
+        assert facade_result["status"] == "rejected"
+        assert facade_result["reason"] == "external_authorization_resolver_override_denied"
+
+        kernel_result = runtime.hypersynth.kernel.run(
+            task, authorization_grant_resolver=lambda *args: object(),
+        )
+        assert kernel_result["status"] == "rejected"
+        assert kernel_result["verification"].reason == "external_authorization_resolver_override_denied"
     finally:
         if runtime is not None:
             runtime.close()
