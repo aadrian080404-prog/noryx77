@@ -63,12 +63,14 @@ def test_bootstrap_or_untrusted_gateway_is_never_release_ready():
     assert "protected_profile_enabled" in report["missing_requirements"]
 
 
-def test_structural_output_check_without_signed_independent_verifier_is_not_ready():
+def test_structural_output_check_without_independent_verifier_is_not_ready():
     health = _ready_health()
+    health["security_posture"]["independent_verifier_configured"] = False
     health["security_posture"]["protected_commit_verification_configured"] = False
 
     report = evaluate_protected_local_readiness(health)
     assert report["ready"] is False
+    assert "independent_verifier_configured" in report["missing_requirements"]
     assert "protected_commit_verification_configured" in report["missing_requirements"]
 
 
