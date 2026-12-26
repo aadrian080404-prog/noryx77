@@ -283,7 +283,7 @@ class DurableExecutionLeaseStore:
 
     def reconcile(
         self, lease: DurableExecutionLease, *, outcome: str,
-        proof_digest: str,
+        proof_digest: str, now: int | None = None,
     ) -> DurableExecutionLease:
         """Release an expired/indeterminate resource only after external proof review.
 
@@ -295,6 +295,11 @@ class DurableExecutionLeaseStore:
             raise ValueError("recovery_lease_terminal_outcome_invalid")
         if type(lease) is not DurableExecutionLease or lease.status not in {"active", "indeterminate"}:
             raise ValueError("durable_reconcilable_lease_required")
+        current_time = int(time.time()) if now is None else now
+        if type(current_time) is not int or current_time < 1:
+            raise ValueError("invalid_lease_time")
+        if current_time < lease.expires_at:
+            raise PermissionError("recovery_lease_not_expired")
         proof_digest = _digest(proof_digest, "proof_digest")
         verifier = self._reconciliation_verifier
         if verifier is None:
