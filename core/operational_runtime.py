@@ -9,6 +9,7 @@ from .secure_memory import EncryptedMemoryStore
 from .verifier_attestation import VerifierTrustStore
 from .provider_operation_ledger import ProviderOperationLedger
 from .worker_execution import CanonicalWorkerAdapter
+from .user_approval import UserActionApprovalVerifier, UserApprovalGrantResolver
 
 
 class OperationalNORYXRuntime(NORYXRuntime):
@@ -28,7 +29,29 @@ class OperationalNORYXRuntime(NORYXRuntime):
         independent_attestation_provider=None, verifier_trust_store: VerifierTrustStore | None = None,
         require_worker_envelope: bool = False, recovery_controller=None,
         authorization_secret: bytes | None = None,
+        user_approval_verifier: UserActionApprovalVerifier | None = None,
+        user_approval_resolver=None,
+        user_approval_policy_revision: str | None = None,
+        require_user_action_approval: bool = False,
     ):
+        if type(require_user_action_approval) is not bool:
+            raise ValueError("invalid_user_action_approval_policy")
+        approval_configured = any(value is not None for value in (
+            user_approval_verifier, user_approval_resolver, user_approval_policy_revision,
+        ))
+        if require_user_action_approval and not approval_configured:
+            raise ValueError("user_action_approval_configuration_required")
+        if approval_configured and (
+            type(user_approval_verifier) is not UserActionApprovalVerifier
+            or not callable(user_approval_resolver)
+            or type(user_approval_policy_revision) is not str
+            or not user_approval_policy_revision.strip()
+        ):
+            raise ValueError("user_action_approval_configuration_invalid")
+        if require_user_action_approval and not require_worker_envelope:
+            raise ValueError("user_action_approval_requires_protected_worker_profile")
+        if require_user_action_approval and authorization_secret is None:
+            raise ValueError("user_action_approval_authority_required")
         if type(require_worker_envelope) is not bool:
             raise ValueError("invalid_worker_envelope_policy")
         if require_worker_envelope and qualification_registry is None:
@@ -73,6 +96,18 @@ class OperationalNORYXRuntime(NORYXRuntime):
             recovery_controller=recovery_controller,
             authorization_secret=authorization_secret,
         )
+        self.require_user_action_approval = require_user_action_approval
+        self.user_approval_grant_resolver = None
+        if approval_configured:
+            if self.authorization_authority is None:
+                raise ValueError("user_action_approval_authority_required")
+            self.user_approval_grant_resolver = UserApprovalGrantResolver(
+                user_approval_verifier,
+                self.authorization_authority,
+                user_approval_resolver,
+                policy_revision=user_approval_policy_revision,
+                recovery_epoch_resolver=lambda: self.recovery.snapshot()[1],
+            )
         self.agent_runtime = AgentRuntime(self.router, self.identity_registry)
         self.agent_fabric = OperationalAgentFabric(
             self.router, self.verifier, audit=self.audit,
@@ -110,6 +145,32 @@ class OperationalNORYXRuntime(NORYXRuntime):
         )
 
 
+    def run_hypersynth(
+        self, task, interaction_context=None, *, session_client_id=None,
+        authenticated_user_principal=None, authorization_grant_resolver=None,
+    ):
+        configured = self.user_approval_grant_resolver
+        if configured is not None:
+            if authorization_grant_resolver is not None and authorization_grant_resolver is not configured:
+                return self._rejection(
+                    None, getattr(task, "task_id", None),
+                    "external_authorization_resolver_override_denied", self.audit,
+                    execution_id=getattr(task, "execution_id", None),
+                )
+            authorization_grant_resolver = configured
+        elif self.require_user_action_approval:
+            return self._rejection(
+                None, getattr(task, "task_id", None),
+                "user_action_approval_resolver_unavailable", self.audit,
+                execution_id=getattr(task, "execution_id", None),
+            )
+        return super().run_hypersynth(
+            task, interaction_context,
+            session_client_id=session_client_id,
+            authenticated_user_principal=authenticated_user_principal,
+            authorization_grant_resolver=authorization_grant_resolver,
+        )
+
     def security_posture(self) -> dict[str, object]:
         """Report configured controls without inferring protection from module presence."""
         journal = self.state_journal
@@ -142,6 +203,8 @@ class OperationalNORYXRuntime(NORYXRuntime):
         return {
             "worker_envelope_required": self.hypersynth.require_worker_envelope is True,
             "authorization_authority_configured": self.authorization_authority is not None,
+            "user_action_approval_required": self.require_user_action_approval is True,
+            "user_action_approval_resolver_configured": self.user_approval_grant_resolver is not None,
             "authorization_authority_registry_bound": (
                 self.authorization_authority is not None
                 and self.authorization_authority.is_bound_to_identity_registry(
