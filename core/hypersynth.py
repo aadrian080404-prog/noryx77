@@ -53,6 +53,8 @@ class Hypersynth:
         if not isinstance(action_gate, ActionGate): raise ValueError("invalid_action_gate")
         self.action_gate = action_gate
         self.audit = audit if audit is not None else AuditLog()
+        self.authorization_grant_resolver = None
+        self.require_authorization_grant_resolver = False
         self.supervisor = supervisor if supervisor is not None else AgentSupervisor(router, verifier, audit=self.audit)
         if operational_fabric is not None and not isinstance(operational_fabric, OperationalAgentFabric): raise TypeError("invalid_operational_agent_fabric")
         self.operational_fabric = operational_fabric
@@ -129,6 +131,19 @@ class Hypersynth:
         authenticated_user_principal: AuthenticatedUserPrincipal | None = None,
         authorization_grant_resolver=None,
     ):
+        configured_resolver = self.authorization_grant_resolver
+        if configured_resolver is not None:
+            if authorization_grant_resolver is not None and authorization_grant_resolver is not configured_resolver:
+                return self._reject(
+                    "authorization", task,
+                    VerificationResult(False, "authorization", "external_authorization_resolver_override_denied"),
+                )
+            authorization_grant_resolver = configured_resolver
+        elif self.require_authorization_grant_resolver is True:
+            return self._reject(
+                "authorization", task,
+                VerificationResult(False, "authorization", "user_action_approval_resolver_unavailable"),
+            )
         if authorization_grant_resolver is not None and not callable(authorization_grant_resolver):
             return self._reject(
                 "authorization", task,
