@@ -58,7 +58,7 @@ class NoryxGatewayClientTest {
                     .put("statement_b64", java.util.Base64.getEncoder().encodeToString("statement".toByteArray()))
                     .put("expires_at", System.currentTimeMillis() / 1000L + 60)
                     .put("body_sha256", "0".repeat(64))
-                return NoryXGatewayClient.Response(200, challenge.toString())
+                return NoryxGatewayClient.Response(200, challenge.toString())
             }
         }
         val client = NoryxGatewayClient(
