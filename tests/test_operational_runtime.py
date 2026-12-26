@@ -428,6 +428,15 @@ def test_operational_runtime_security_posture_reports_configured_controls_withou
     assert posture["state_journal_key_lifecycle_configured"] is False
     assert posture["memory_key_lifecycle_configured"] is False
     assert posture["independent_verifier_configured"] is True
+    assert posture["durable_execution_lease_dispatch_bound"] is False
+    assert posture["provider_fencing_enforced_at_effect_recipient"] is False
+    assert posture["state_memory_atomic_commit"] is False
+    assert posture["provider_recovery_atomic_commit"] is False
+    assert posture["egress_resolver_provenance_authenticated"] is False
+    assert posture["finch_dataset_provenance_attested"] is False
+    assert posture["financial_settlement_finality_attested"] is False
+    assert posture["federated_accreditation_authority_configured"] is False
+    assert posture["membership_reconfiguration_consensus_attested"] is False
     assert posture["external_kms_attested"] is False
     assert posture["os_egress_enforcement_attested"] is False
     assert posture["federated_consensus_attested"] is False
