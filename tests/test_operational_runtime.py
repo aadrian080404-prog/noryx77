@@ -595,3 +595,84 @@ def test_operational_runtime_protects_agent_fabric_from_direct_run_bypass():
         assert direct_calls == []
     finally:
         runtime.close()
+
+
+def test_operational_runtime_requires_signed_user_approval_configuration_for_protected_profile():
+    import pytest
+
+    with pytest.raises(ValueError, match="user_action_approval_configuration_required"):
+        OperationalNORYXRuntime(
+            model_fabric=ModelFabric([FakeOperationalModel()], runtime_id="approval-required-missing"),
+            require_user_action_approval=True,
+        )
+
+
+def test_operational_runtime_pins_signed_user_approval_resolver_at_composition_root(tmp_path):
+    import pytest
+    from core.crypto import AuthenticatedCipher, InMemoryKeyProvider
+    from core.recovery import RecoveryController
+    from core.skill_qualification import SkillQualificationRegistry
+    from core.user_approval import UserActionApprovalVerifier, UserApprovalGrantResolver
+    from gateway.principal_proof import PrincipalKeyRegistry
+
+    qualifications = SkillQualificationRegistry(
+        sqlite_path=str(tmp_path / "approval-qualification.sqlite3"),
+        authorize_approver=lambda actor, agent, skill, digest: actor == "independent-reviewer",
+    )
+    recovery = RecoveryController(sqlite_path=str(tmp_path / "approval-recovery.sqlite3"))
+    key_registry = PrincipalKeyRegistry(sqlite_path=str(tmp_path / "approval-keys.sqlite3"))
+    approval_verifier = UserActionApprovalVerifier(
+        key_registry, str(tmp_path / "approval-nonces.sqlite3"),
+    )
+    cipher = AuthenticatedCipher(InMemoryKeyProvider({
+        "approval-state-key": b"s" * 32,
+        "approval-memory-key": b"m" * 32,
+    }))
+    runtime = None
+    try:
+        runtime = OperationalNORYXRuntime(
+            recovery_controller=recovery,
+            model_fabric=ModelFabric([FakeOperationalModel()], runtime_id="approval-protected-runtime"),
+            qualification_registry=qualifications,
+            state_journal_path=str(tmp_path / "approval-state.sqlite3"),
+            state_journal_cipher=cipher,
+            state_journal_key_id="approval-state-key",
+            memory_store_path=str(tmp_path / "approval-memory.sqlite3"),
+            memory_store_cipher=cipher,
+            memory_store_key_id="approval-memory-key",
+            require_persistent_memory=True,
+            independent_verifier=lambda task, assessments: None,
+            require_worker_envelope=True,
+            authorization_secret=b"a" * 32,
+            user_approval_verifier=approval_verifier,
+            user_approval_resolver=lambda action, principal: None,
+            user_approval_policy_revision="policy-test-1",
+            require_user_action_approval=True,
+        )
+        assert type(runtime.user_approval_grant_resolver) is UserApprovalGrantResolver
+        posture = runtime.security_posture()
+        assert posture["user_action_approval_required"] is True
+        assert posture["user_action_approval_resolver_configured"] is True
+
+        task = TaskSpec(
+            task_id="approval-resolver-override-task",
+            task_type="conversation",
+            objective="Ensure callers cannot replace the configured approval authority.",
+            input="test",
+            constraints={},
+            verification_requirements=("agent_result",),
+            risk_class="normal",
+            execution_id="approval-resolver-override-execution",
+        )
+        result = runtime.run_hypersynth(
+            task, authorization_grant_resolver=lambda *args: object(),
+        )
+        assert result["status"] == "rejected"
+        assert result["reason"] == "external_authorization_resolver_override_denied"
+    finally:
+        if runtime is not None:
+            runtime.close()
+        approval_verifier.close()
+        key_registry.close()
+        recovery.close()
+        qualifications.close()
