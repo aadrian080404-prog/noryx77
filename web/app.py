@@ -191,8 +191,8 @@ async def gateway_session_challenge(http_request: Request):
 
 @app.post("/v1/session")
 async def gateway_session(http_request: Request):
-    raw = await _read_bounded_body(http_request, limit=8192)
     try:
+        raw = await _read_bounded_body(http_request, limit=8192)
         body = _decode_json_object(raw)
         client_id = body.get("client_id")
         if type(client_id) is not str or not client_id.strip():
