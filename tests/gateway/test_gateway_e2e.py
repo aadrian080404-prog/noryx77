@@ -589,3 +589,23 @@ def test_gateway_preserves_explicit_falsey_runtime_adapter():
         signing_secret="signing-test",
     )
     assert gateway.runtime is adapter
+
+
+
+def test_gateway_health_distinguishes_service_liveness_from_protected_security_posture():
+    gateway = NoryxGateway(
+        runtime_adapter=RuntimeAdapter(FakeRuntime()),
+        bootstrap_token="bootstrap-test",
+        signing_secret="signing-test",
+    )
+
+    health = gateway.health()
+
+    assert health["status"] == "ok"
+    assert health["runtime"] == "connected"
+    assert health["auth"] == "enabled"
+    assert health["identity_mode"] == "untrusted_client_label"
+    assert health["principal_proof_authority_configured"] is False
+    assert health["protected_profile_enabled"] is False
+    assert health["security_status"] == "unprotected"
+
