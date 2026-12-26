@@ -2986,3 +2986,49 @@ This pass records source-grounded gaps and a test correction. It does not mark W
 - W10: qualification state and reviewer separation do not yet provide a federated signed accreditation authority.
 - W11: fixed-epoch vote journaling is not membership-reconfigurable distributed consensus or replicated payload durability.
 - No cosmetic integration was made where the required authority, transaction, or recipient-side enforcement contract is absent. The next code wave should prioritize end-to-end acceptance tests at those boundaries rather than widening interfaces without an enforcing recipient.
+
+
+### Fifteenth concurrent implementation pass — March/April 2027 minimum-operational target (2026-12-26)
+
+#### Delivery objective
+The target is not completion of every NORYX7 subsystem. The target is a small, continuously operable and recoverable vertical slice by March–April 2027, with non-essential capabilities explicitly disabled until their acceptance gates pass. Reliability is measured by bounded, observable behavior and safe failure, not by a claim of zero errors.
+
+#### Essential capability boundary
+1. Accept one well-formed task through one supported entrypoint and bind it to a verified principal or explicitly classify it as untrusted/read-only.
+2. Produce a bounded plan with explicit step IDs, dependencies, deadlines, resource limits and a canonical digest.
+3. Authorize every action through the same ActionGate/ToolExecutor path; require explicit user approval for externally meaningful actions in the protected profile.
+4. Execute one canonical worker path with stable execution and provider-operation IDs. Do not retry an uncertain external effect. Retry only after a provider proves the previous attempt was not applied or after independently verified reconciliation.
+5. Verify the result against a task-specific acceptance predicate that is independent of the worker output. Until a verifier is configured, the runtime must report structural-only verification and must not label the result semantically verified.
+6. Commit the state journal durably before publishing memory or a success response. If publication fails after commit, report committed state plus pending publication/recovery; never report a false rollback or silently claim full completion.
+7. Recover after process restart from durable execution, journal and provider-operation records. Unknown outcomes remain indeterminate and block duplicate side effects.
+8. Expose a truthful health/readiness contract that distinguishes untrusted bootstrap, protected identity, persistent encrypted memory, durable journal, provider reconciliation, verifier availability and network enforcement.
+9. Operate in a safe degraded mode when optional network, model, memory or specialist services are unavailable; never bypass identity, authorization, idempotency or recovery gates to preserve apparent uptime.
+
+#### Quantifiable acceptance gates
+- Zero false-success responses in injected crash, timeout, malformed-proof, stale-epoch, replay, revocation and partial-commit scenarios.
+- Every externally meaningful action has one stable logical operation ID; duplicate submissions resolve to the same operation record and cannot create a second effect unless a verified no-effect outcome permits a new attempt.
+- Every accepted task has bounded steps, bounded wall-clock time, bounded worker concurrency and bounded resource consumption.
+- Every task ends in one explicit state: committed, rejected, not applied, indeterminate/reconciliation required, or failed before effect. No ambiguous success state.
+- Restart tests prove that committed state is recoverable, uncommitted state is not exposed as committed, and indeterminate external effects are not blindly replayed.
+- The protected profile cannot start with missing identity authority, encryption/key configuration, required durable stores, approval authority or verifier dependencies. Bootstrap/read-only mode remains visibly untrusted.
+- CI gates run on the exact candidate commit; the Android/browser build, Python tests, polyglot checks, secret scan and runtime smoke test must all pass before a release candidate is called operational.
+- Reliability reporting includes successful operations, safe rejections, indeterminate outcomes, recovery time, duplicate-effect prevention and unresolved incidents. A green test suite is necessary, not sufficient, for a continuous-operation claim.
+
+#### Critical-path sequencing, all workstreams retained
+- W01/W09/W10/W11: establish one provisioned identity/enrollment and key lifecycle for a single-node protected deployment first; keep federation and delegated accreditation disabled until separately proven.
+- W02/W04: keep canonical execution sequential and bounded for the first release. Enable concurrency only after worker admission, cancellation, recovery epoch and recipient-side fencing are tested together.
+- W03/W05/W06/W12: close the single-operation lifecycle first: durable intent → provider idempotency → verified effect evidence → state commit → memory publication. Use a recoverable outbox/reconciliation protocol where databases cannot share one transaction.
+- W07: keep FINCH advisory/non-authoritative until independent real-world validation and drift monitoring exist.
+- W08: make the supported connector pin its actual TCP destination to a validated resolver snapshot, preserve hostname/TLS verification, and revalidate every redirect/retry. Apply explicit destination classes so authorized mesh/private ranges are possible without allowing arbitrary private-network reachability.
+- Android/browser: do not mark principal-bound gateway actions available until a concrete signer/enrollment provider is injected and the hosted gateway has a durable authority. Until then, browser navigation can work, but protected agent actions remain unavailable or explicitly untrusted.
+- Operations: add crash/restart drills, backup/restore verification, clock-skew handling, disk-full handling, key-loss recovery, bounded queue behavior and a human-operated incident/reconciliation runbook.
+
+#### Release posture
+- Candidate A: single-device/local protected execution, one configured principal authority, one durable encrypted state path, one verified provider adapter and explicit approval.
+- Candidate B: multi-device/federated execution only after signed enrollment, key revocation propagation, membership change, transport pinning, durable replication and distributed recovery are proven.
+- Global/national critical-infrastructure deployment, autonomous financial settlement, broad public-device participation and high-scale claims are outside the first operational target.
+
+#### Evidence snapshot for this pass
+- Current PR head before this documentation-only addition: `95987003b119e41eeab2097d63b828939d7a37ad`.
+- On that exact head, NORYX7 Tests and Core Verification have completed successfully; JARVIS Polyglot, Source Secrecy and Runner Smoke have completed successfully. Foundation Verification passed compile and the complete pytest suite and was still executing the Android/NORYX Browser verification step at the latest poll. No six-of-six result is claimed for this head until that final job completes.
+- This section defines the acceptance target and does not claim that the listed end-to-end gates are already implemented.
