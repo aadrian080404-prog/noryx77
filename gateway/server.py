@@ -49,9 +49,13 @@ class NoryxGateway:
         statuses = runtime.heartbeat_agents()
         posture_reader = getattr(runtime, "security_posture", None)
         posture = posture_reader() if callable(posture_reader) else {}
+        proof_authority_durable = (
+            self.principal_proof_authority is not None
+            and getattr(self.principal_proof_authority, "durable", False) is True
+        )
         protected_profile_enabled = (
             getattr(self.runtime, "protected_profile_enabled", False) is True
-            and self.principal_proof_authority is not None
+            and proof_authority_durable
         )
         return {
             "status": "ok",
@@ -64,6 +68,7 @@ class NoryxGateway:
                 else "untrusted_client_label"
             ),
             "principal_proof_authority_configured": self.principal_proof_authority is not None,
+            "principal_proof_authority_durable": proof_authority_durable,
             "protected_profile_enabled": protected_profile_enabled,
             "security_status": "protected" if protected_profile_enabled else "unprotected",
             "security_posture": posture,
