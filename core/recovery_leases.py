@@ -198,9 +198,21 @@ class DurableExecutionLeaseStore:
                 "FROM recovery_execution_leases WHERE execution_id=?",
                 (lease.execution_id,),
             ).fetchone()
-            if row is None or self._lease(row) != lease:
+            if row is None:
                 raise PermissionError("recovery_lease_fence_mismatch")
-            if row[8] != "active":
+            persisted = self._lease(row)
+            if (
+                persisted.execution_id != lease.execution_id
+                or persisted.resource_id != lease.resource_id
+                or persisted.action_digest != lease.action_digest
+                or persisted.provider_operation_id != lease.provider_operation_id
+                or persisted.recovery_epoch != lease.recovery_epoch
+                or persisted.fencing_token != lease.fencing_token
+                or persisted.owner_id != lease.owner_id
+                or persisted.expires_at != lease.expires_at
+            ):
+                raise PermissionError("recovery_lease_fence_mismatch")
+            if persisted.status != "active":
                 raise PermissionError("recovery_lease_not_active")
             if current_time >= lease.expires_at:
                 raise PermissionError("recovery_lease_expired_requires_reconciliation")
