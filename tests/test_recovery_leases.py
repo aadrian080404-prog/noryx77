@@ -303,3 +303,32 @@ def test_settlement_rechecks_recovery_after_independent_verifier_callback(tmp_pa
         if store is not None:
             store.close()
         recovery.close()
+
+def test_settlement_rechecks_recovery_after_preflight_before_commit(tmp_path):
+    path = str(tmp_path / "recovery-leases.sqlite")
+    recovery = RecoveryController(sqlite_path=path)
+    store = DurableExecutionLeaseStore(
+        path,
+        reconciliation_verifier=lambda item, outcome, digest:
+            outcome == "committed" and digest == PROOF,
+    )
+    try:
+        lease = acquire(store)
+        original_assert_current = store.assert_current
+
+        def transition_after_preflight(candidate, *, now=None):
+            result = original_assert_current(candidate, now=now)
+            # Deterministically place an independently committed Recovery
+            # transition in the gap between preflight and settlement BEGIN.
+            recovery.incident()
+            return result
+
+        store.assert_current = transition_after_preflight
+
+        with pytest.raises(PermissionError, match="recovery_epoch_changed"):
+            store.settle(
+                lease, outcome="committed", proof_digest=PROOF, now=101,
+            )
+    finally:
+        store.close()
+        recovery.close()
