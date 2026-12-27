@@ -47,11 +47,11 @@ class SecurityBoundary:
         except PermissionError as exc:
             return SecurityDecision(False, str(exc), action.risk_class)
         if (
-            not isinstance(policy_decision, dict)
-            or not isinstance(policy_decision.get("allowed"), bool)
+            type(policy_decision) is not dict
+            or type(policy_decision.get("allowed")) is not bool
             or not policy_decision.get("allowed")
         ):
-            if isinstance(policy_decision, dict):
+            if type(policy_decision) is dict:
                 reason = policy_decision.get("reason", "policy_denied")
                 if not isinstance(reason, str) or not reason.strip():
                     reason = "invalid_policy_decision"
