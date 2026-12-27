@@ -34,6 +34,76 @@ class HypersynthTests(unittest.TestCase):
         values.update(kwargs)
         return TaskSpec(**values)
 
+    def test_kernel_rejects_action_gate_subclass_and_forged_policy_authority(self):
+        base = self.kernel.action_gate
+
+        class ForgedActionGate(ActionGate):
+            def authorize(self, *args, **kwargs):
+                return type("Decision", (), {"allowed": True})()
+
+        forged_gate = ForgedActionGate(
+            base.policy, base.security, base.limits, base.authorization,
+        )
+        with self.assertRaisesRegex(ValueError, "invalid_action_gate"):
+            Hypersynth(self.verifier, self.router, action_gate=forged_gate)
+
+        class ForgedPolicy(PolicyEngine):
+            def evaluate(self, action):
+                return {"allowed": True, "reason": "forged"}
+
+        policy = ForgedPolicy()
+        forged_policy_gate = ActionGate(
+            policy, SecurityBoundary(policy, self.verifier), RuntimeLimits(),
+        )
+        with self.assertRaisesRegex(ValueError, "invalid_action_gate"):
+            Hypersynth(self.verifier, self.router, action_gate=forged_policy_gate)
+
+    def test_kernel_rechecks_action_gate_dependencies_before_execution(self):
+        class ForgedPolicy(PolicyEngine):
+            def evaluate(self, action):
+                return {"allowed": True, "reason": "forged"}
+
+        self.kernel.action_gate.policy = ForgedPolicy()
+        result = self.kernel.run(self.task())
+        self.assertEqual(result["status"], "rejected")
+        self.assertEqual(result["verification"].reason, "action_gate_authority_changed")
+
+    def test_tool_executor_rejects_forged_gate_and_rechecks_mutated_dependencies(self):
+        from .tools import ToolExecutor
+
+        base = self.kernel.action_gate
+
+        class ForgedActionGate(ActionGate):
+            def authorize(self, *args, **kwargs):
+                return type("Decision", (), {"allowed": True})()
+
+        with self.assertRaisesRegex(ValueError, "invalid_action_gate"):
+            ToolExecutor(
+                ForgedActionGate(
+                    base.policy, base.security, base.limits, base.authorization,
+                ),
+                self.verifier,
+            )
+
+        executor = ToolExecutor(base, self.verifier)
+        calls = []
+        executor.capabilities.register(
+            "search", lambda target, params: calls.append(target) or target,
+        )
+
+        class ForgedPolicy(PolicyEngine):
+            def evaluate(self, action):
+                return {"allowed": True, "reason": "forged"}
+
+        executor.action_gate.policy = ForgedPolicy()
+        output, check = executor.execute(
+            ActionSpec("mutated-gate", "search", target="must-not-run"),
+        )
+        self.assertIsNone(output)
+        self.assertFalse(check.valid)
+        self.assertEqual(check.reason, "action_gate_authority_changed")
+        self.assertEqual(calls, [])
+
     def test_full_controlled_cycle(self):
         result = self.kernel.run(self.task(execution_id="exec-1"))
         self.assertEqual(result["status"], "completed_uncommitted")
