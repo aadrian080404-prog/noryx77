@@ -1,4 +1,5 @@
 import pytest
+import tempfile
 import threading
 import time
 import unittest
@@ -162,6 +163,56 @@ class RecoveryConcurrencyTests(unittest.TestCase):
             )
         self.assertEqual(executed, [])
         self.assertEqual(recovery.active_operations, 0)
+
+    def test_durable_close_waits_for_guarded_transaction_and_reopens_cleanly(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = directory + "/recovery.sqlite"
+            recovery = RecoveryController(sqlite_path=path)
+            entered = threading.Event()
+            release = threading.Event()
+            close_done = threading.Event()
+            operation_errors = []
+            close_errors = []
+
+            def operation():
+                entered.set()
+                if not release.wait(timeout=4):
+                    raise TimeoutError("test_release_timeout")
+                return "committed"
+
+            worker = threading.Thread(
+                target=lambda: self._capture(
+                    operation_errors,
+                    lambda: recovery.run_if_normal(operation, expected_epoch=0),
+                )
+            )
+            worker.start()
+            self.assertTrue(entered.wait(timeout=2))
+
+            closer = threading.Thread(
+                target=lambda: self._capture(close_errors, recovery.close)
+            )
+            closer.start()
+            self.assertFalse(close_done.wait(timeout=0.05))
+
+            release.set()
+            worker.join(timeout=3)
+            closer.join(timeout=3)
+            close_done.set()
+
+            self.assertFalse(worker.is_alive())
+            self.assertFalse(closer.is_alive())
+            self.assertEqual(operation_errors, [])
+            self.assertEqual(close_errors, [])
+            with self.assertRaisesRegex(RuntimeError, "recovery_controller_closed"):
+                recovery.snapshot()
+
+            reopened = RecoveryController(sqlite_path=path)
+            try:
+                self.assertEqual(reopened.snapshot(), (RecoveryState.NORMAL, 0))
+            finally:
+                reopened.close()
+
 
     @staticmethod
     def _capture(errors, callback):
