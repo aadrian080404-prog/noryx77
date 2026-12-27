@@ -266,6 +266,43 @@ class SecurityContractTests(unittest.TestCase):
         self.assertEqual(decision.verification.reason, "security_evaluation_failure")
 
 
+    def test_security_boundary_rejects_forged_action_and_verification_subclasses(self):
+        class ForgedAction(ActionSpec):
+            def is_well_formed(self):
+                return True
+
+        policy_calls = []
+        class TrackingPolicy(PolicyEngine):
+            def evaluate(self, action):
+                policy_calls.append(action)
+                return {"allowed": True, "reason": "forged"}
+
+        boundary = SecurityBoundary(TrackingPolicy(), VerificationEngine())
+        forged_action = ForgedAction("forged-action", "compute")
+        decision = boundary.inspect(forged_action)
+        self.assertFalse(decision.allowed)
+        self.assertEqual(decision.reason, "invalid_action")
+        self.assertEqual(policy_calls, [])
+
+        from .contracts import VerificationResult
+
+        class ForgedVerificationResult(VerificationResult):
+            def is_well_formed(self):
+                return True
+
+        class ForgedVerifier:
+            def verify_output(self, output, *, stage):
+                return ForgedVerificationResult(True, stage, "forged")
+
+        boundary_with_forged_verifier = SecurityBoundary(
+            PolicyEngine(), ForgedVerifier(),
+        )
+        result = boundary_with_forged_verifier.verify(
+            ActionSpec("canonical-action", "compute"), "output",
+        )
+        self.assertFalse(result.valid)
+        self.assertEqual(result.reason, "invalid_security_verification")
+
     def test_security_boundary_rejects_recovery_controller_subclasses(self):
         from .recovery import RecoveryController
 
