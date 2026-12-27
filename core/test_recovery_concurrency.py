@@ -437,6 +437,27 @@ class RecoveryShutdownFenceTests(unittest.TestCase):
             recovery.snapshot()
         recovery.close()
 
+    def test_concurrent_close_calls_serialize_and_remain_idempotent(self):
+        recovery = RecoveryController()
+        close_errors = []
+        start = threading.Barrier(3, timeout=3)
+
+        def close_worker():
+            start.wait()
+            RecoveryConcurrencyTests._capture(close_errors, recovery.close)
+
+        closers = [threading.Thread(target=close_worker) for _ in range(2)]
+        for closer in closers:
+            closer.start()
+        start.wait()
+        for closer in closers:
+            closer.join(timeout=3)
+
+        self.assertFalse(any(closer.is_alive() for closer in closers))
+        self.assertEqual(close_errors, [])
+        with self.assertRaisesRegex(RuntimeError, "recovery_controller_closed"):
+            recovery.snapshot()
+
 
 if __name__ == "__main__":
     unittest.main()
