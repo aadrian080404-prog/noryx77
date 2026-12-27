@@ -254,6 +254,10 @@ class RecoveryController:
     def close(self) -> None:
         """Fence new admissions and drain in-flight local work before shutdown."""
         with self._condition:
+            # Serialize shutdown with recovery transitions and other closers.
+            # Re-check _closed after waiting: another closer may have finished.
+            while self._transitioning:
+                self._condition.wait()
             if self._closed:
                 return
             # A shutdown must not mark the controller closed while an admitted
