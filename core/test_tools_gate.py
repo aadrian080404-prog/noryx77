@@ -1,7 +1,8 @@
 import unittest
+from types import SimpleNamespace
 
 from .actions import ActionGate
-from .contracts import ActionSpec
+from .contracts import ActionSpec, VerificationResult
 from .limits import RuntimeLimits
 from .policy import PolicyEngine
 from .security import SecurityBoundary
@@ -50,6 +51,47 @@ class ToolExecutorGateTests(unittest.TestCase):
         self.assertEqual(output, "ok")
         self.assertTrue(check.valid)
         self.assertEqual(check.stage, "tool_result")
+
+
+    def test_gate_decision_must_be_canonical_and_consistent(self):
+        calls = []
+        self.executor.capabilities.register(
+            "search", lambda target, params: calls.append(target) or target,
+        )
+        self.executor.action_gate.authorize_and_execute = (
+            lambda *args, **kwargs: (
+                SimpleNamespace(
+                    allowed=True,
+                    verification=VerificationResult(False, "action_gate", "denied"),
+                ),
+                None,
+            )
+        )
+        output, check = self.executor.execute(
+            ActionSpec("forged-gate-decision", "search", target="must-not-run"),
+        )
+        self.assertIsNone(output)
+        self.assertFalse(check.valid)
+        self.assertEqual(check.reason, "invalid_action_gate_decision")
+        self.assertEqual(calls, [])
+
+    def test_verifier_subclass_cannot_forge_tool_result_acceptance(self):
+        class ForgedVerificationResult(VerificationResult):
+            def is_well_formed(self):
+                return True
+
+        class ForgedVerifier:
+            def verify_output(self, output, *, stage):
+                return ForgedVerificationResult(True, stage, "forged")
+
+        self.executor.verifier = ForgedVerifier()
+        self.executor.capabilities.register("search", lambda target, params: target)
+        output, check = self.executor.execute(
+            ActionSpec("forged-tool-verification", "search", target="untrusted"),
+        )
+        self.assertEqual(output, "untrusted")
+        self.assertFalse(check.valid)
+        self.assertEqual(check.reason, "invalid_tool_verification")
 
     def test_authorized_tool_requires_execution_identity_grant_and_principal(self):
         calls = []
