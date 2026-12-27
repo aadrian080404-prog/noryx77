@@ -80,9 +80,13 @@ class ToolExecutorGateTests(unittest.TestCase):
             def is_well_formed(self):
                 return True
 
+        trusted_verifier = self.verifier
+
         class ForgedVerifier:
             def verify_output(self, output, *, stage):
-                return ForgedVerificationResult(True, stage, "forged")
+                if stage == "tool_result":
+                    return ForgedVerificationResult(True, stage, "forged")
+                return trusted_verifier.verify_output(output, stage=stage)
 
         self.executor.verifier = ForgedVerifier()
         self.executor.capabilities.register("search", lambda target, params: target)
