@@ -33,6 +33,10 @@ _LOCAL_REQUIREMENTS = (
 )
 
 _EXTERNAL_EFFECT_REQUIREMENTS = (
+    "durable_execution_lease_dispatch_bound",
+    "provider_fencing_enforced_at_effect_recipient",
+    "provider_recovery_atomic_commit",
+    "financial_settlement_finality_attested",
     "provider_executor_configured",
     "provider_operation_ledger_configured",
     "provider_receipts_required",
