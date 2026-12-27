@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 import hashlib
 
-from .actions import ActionGate, AuthorizationAuthority
+from .actions import ActionDecision, ActionGate, AuthorizationAuthority
 from .contracts import ActionSpec, VerificationResult
 from .limits import RuntimeLimits
 from .policy import PolicyEngine
@@ -316,6 +316,16 @@ class ToolExecutor:
                 "action_gate_failure",
             )
 
+        if (
+            type(decision) is not ActionDecision
+            or type(decision.allowed) is not bool
+            or type(decision.verification) is not VerificationResult
+            or not decision.verification.is_well_formed()
+            or decision.verification.valid is not decision.allowed
+        ):
+            return None, VerificationResult(
+                False, "tool_policy", "invalid_action_gate_decision",
+            )
         if not decision.allowed:
             return None, VerificationResult(
                 False,
@@ -336,7 +346,7 @@ class ToolExecutor:
             )
 
         if (
-            not isinstance(check, VerificationResult)
+            type(check) is not VerificationResult
             or not check.is_well_formed()
             or not check.valid
             or check.stage != "tool_result"
