@@ -3149,3 +3149,36 @@ The target is not completion of every NORYX7 subsystem. The target is a small, c
 - Tutti i sei workflow associati a questo HEAD risultano `completed/success`.
 - PR #213 resta aperta, draft e non merged. `main` resta `7d900bc75843ea968aa5886d251dbfac83a5d93c`; baseline congelata resta `0eb4994d951327625e1fe0590f44b54d90f7dd22`.
 - Questo risultato certifica il candidato testato su GitHub Actions, non un deployment, non il completamento dei gap elencati e non la readiness di produzione. Il successivo aggiornamento documentale richiederà una nuova verifica sul suo nuovo HEAD.
+
+
+### Diciannovesimo ciclo integrato — correzione fixture e verifica exact-head (2026-12-28)
+
+#### W08 — fixture TCP coerenti con il peer effettivo
+- I test loopback in `core/test_egress.py` costruivano socket su porte effimere, ma configuravano la policy per la porta 443. Il controllo confronta correttamente la porta autorizzata con quella effettiva restituita da `getpeername()`; i test fallivano per incoerenza del fixture, non per una regressione della policy.
+- I fixture ora autorizzano la porta effettivamente assegnata al listener e includono un controllo negativo esplicito per una porta differente.
+- Il test dell'adapter di piattaforma costruisce il peer loopback sulla porta richiesta dall'azione, così il controllo connector-level verifica il contratto reale.
+- Nessuna modifica alla policy di produzione in `core/egress.py`; nessun allentamento del controllo host/porta/peer.
+- Commit: `9b27a0c`, `17d2acb`, `11325c6`.
+
+#### Verifica CI esatta
+- HEAD: `11325c6ceba1b4cb44c679de1727fde18a6629e8`.
+- NORYX7 Tests: completed/success.
+- NORYX7 Core Verification: completed/success.
+- Foundation Verification: completed/success.
+- JARVIS Polyglot Verification: Python, Rust e Go completed/success.
+- Source Secrecy: completed/success.
+- Runner Smoke: completed/success.
+- Tutti i sei workflow associati a questo esatto HEAD risultano completati con successo. Questo conferma il candidato CI, non un deployment o una readiness di produzione.
+
+#### Stato cross-fabric e blocchi mantenuti
+- W01: hosted gateway ancora senza composizione effettiva di PrincipalProofAuthority e enrollment durevole; il challenge continua a fallire chiuso quando l'autorità manca.
+- W02/W04: lease/recovery non sono ancora enforcement atomico presso il destinatario degli effetti; non si abilita parallelismo canonico sulla sola base di primitive locali.
+- W03/W05/W12: journal, memoria, Recovery e provider ledger restano archivi distinti; nessuna atomicità distribuita o settlement finale viene dichiarata.
+- W06/W07/W10/W11: verifier semantico indipendente, provenienza FINCH e autorità indipendente di qualificazione/federazione restano aperti.
+- W08/W09: il controllo peer rimane connector-level; resolver autenticato, enforcement OS/radio e KMS/HSM esterno non sono dimostrati.
+- Android: `MainActivity.createGatewayClient()` non fornisce ancora un `PrincipalProofSigner` concreto/enrolled; pairing resta fail-closed.
+
+#### Protezione repository
+- PR #213 resta aperta, draft e non merged.
+- `main` resta `7d900bc75843ea968aa5886d251dbfac83a5d93c`; baseline congelata resta `0eb4994d951327625e1fe0590f44b54d90f7dd22`.
+- Nessun deployment o claim di produzione.
