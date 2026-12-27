@@ -3182,3 +3182,31 @@ The target is not completion of every NORYX7 subsystem. The target is a small, c
 - PR #213 resta aperta, draft e non merged.
 - `main` resta `7d900bc75843ea968aa5886d251dbfac83a5d93c`; baseline congelata resta `0eb4994d951327625e1fe0590f44b54d90f7dd22`.
 - Nessun deployment o claim di produzione.
+
+
+### Ciclo trasversale completo — audit W01–W12 e stato esatto (2026-12-28)
+
+#### Head e CI osservati
+- PR #213 HEAD al momento dell'audit: `1291121db727bbc4a5ceb44982cd8f837553e8e9`; PR aperta, draft, non merged.
+- Sul medesimo HEAD: NORYX7 tests completed/success; Core Verification completed/success; JARVIS Python/Rust/Go completed/success; Source Secrecy completed/success; Runner Smoke completed/success.
+- Foundation Verification: compile e suite pytest completate; job ancora in corso sulla fase `Verify NORYX Browser` all'ultima osservazione. Il gate a sei workflow non viene dichiarato interamente verde fino alla conclusione di tale job.
+- Il precedente HEAD `11325c6ceba1b4cb44c679de1727fde18a6629e8` ha invece tutti e sei i workflow conclusi con successo; non trasferire quel risultato al nuovo HEAD.
+- `main` resta `7d900bc75843ea968aa5886d251dbfac83a5d93c`; baseline congelata resta `0eb4994d951327625e1fe0590f44b54d90f7dd22`.
+
+#### Verifica dei collegamenti e limiti residui
+- **W01 Identity / gateway / Android:** `web/app.py:get_gateway()` costruisce `NoryxGateway` senza `PrincipalProofAuthority`; l'endpoint challenge rifiuta correttamente se l'autorità non è disponibile. `gateway/server.py` accetta solo autorità esatta e durevole e la richiede per il protected profile. Android `MainActivity.createGatewayClient()` non fornisce un `PrincipalProofSigner` concreto/enrolled. Stato: primitive e fail-closed presenti; composizione hosted e pairing reale non attivi.
+- **W02 Execution / W04 Recovery:** il runtime espone worker envelope, canonical adapter e recovery; la posture dichiara però `durable_execution_lease_dispatch_bound=false` e `provider_fencing_enforced_at_effect_recipient=false`. L'ammissione concorrente locale non equivale a fencing distribuito. Stato: esecuzione sequenziale canonica protetta da gate esistenti; non abilitare parallelismo cross-process.
+- **W03 State / memory:** journal SQLite WAL/FULL, cifratura configurabile e memoria persistente cifrata disponibili; il profilo protetto richiede esplicitamente journal cifrato e memoria persistente. La postura mantiene `state_memory_atomic_commit=false`. Stato: commit durevole per singolo archivio, non transazione atomica tra journal, recovery e memoria.
+- **W05 Provider / W12 Financial integrity:** ledger SQLite e operation IDs disponibili; il reconciliation path strict rifiuta un semplice digest fornito dal chiamante e resta indeterminato senza prova verificata. La postura mantiene `provider_recovery_atomic_commit=false` e `financial_settlement_finality_attested=false`. Stato: replay fencing e prove strutturate parziali; non settlement finale né copertura universale degli adapter.
+- **W06 Verification:** il runtime distingue verifier, attestazioni firmate e trust store; la postura separa `independent_verifier_configured` da `signed_independent_verifier_configured`. La sola presenza del verifier non è prova indipendente semantica. Stato: richiedere trust store e attestazione verificabile nel profilo protetto.
+- **W07 FINCH:** calibratore/holdout implementati, ma `finch_dataset_provenance_attested=false`. Stato: non dichiarare probabilità calibrate su dati reali senza provenienza, rappresentatività e monitoraggio drift.
+- **W08 Egress:** policy e lease applicativi, incluso controllo peer da socket reale nei connector che lo invocano; `egress_resolver_provenance_authenticated=false` e `os_egress_enforcement_attested=false`. Stato: non equivale a firewall OS, enforcement radio, DNS pinning o controllo universale dei trasporti.
+- **W09 Keys:** journal/memoria possono usare cifratura autenticata e lifecycle locale; `external_kms_attested=false`. Stato: nessuna attestazione KMS/HSM, recovery esterno o rotazione federata dimostrata.
+- **W10 Qualification:** registry e gate skill/versione disponibili; `federated_accreditation_authority_configured=false`. Stato: qualifica locale non equivale a credenziale firmata da autorità indipendente.
+- **W11 Federation:** voto e quorum per epoch/membership fissata disponibili; `membership_reconfiguration_consensus_attested=false` e `federated_consensus_attested=false`. Stato: journal di voti non equivale a consenso distribuito né replica consistente.
+- **W12 Accounting:** ledger e ricevute/reconciliation parziali; `financial_settlement_finality_attested=false`. Stato: manca conferma settlement da fonte esterna e riconciliazione contabile completa.
+
+#### Catena end-to-end e criterio di completamento
+- La catena canonica non può essere dichiarata chiusa finché non sono dimostrati nello stesso percorso: principal proof effettivamente composto; grant/approvazione utente; worker envelope e fencing verificato dal destinatario dell'effetto; provider idempotente con status reconciliation indipendente; commit durevole; pubblicazione memoria post-commit; audit e recovery su crash/replay/revoca.
+- Non è sicuro colmare i gap con wiring nominale, callback fidate per convenzione, chiavi ephemeral o booleani di readiness. I flag espliciti `false` nella security posture restano fail-closed fino a prove e test d'integrazione.
+- Nessuna modifica a `main` o alla baseline congelata; nessun deployment o claim di produzione.
