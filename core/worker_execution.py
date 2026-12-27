@@ -560,8 +560,8 @@ class CanonicalWorkerAdapter:
                     operation, expected_epoch=expected_recovery_epoch,
                     require_serialized=execution_envelope is not None,
                 )
-                if not isinstance(capability_check, VerificationResult) or not capability_check.is_well_formed() or not capability_check.valid:
-                    check = capability_check if isinstance(capability_check, VerificationResult) and capability_check.is_well_formed() else VerificationResult(False, "execution", "invalid_capability_verification")
+                if type(capability_check) is not VerificationResult or not capability_check.is_well_formed() or not capability_check.valid:
+                    check = capability_check if type(capability_check) is VerificationResult and capability_check.is_well_formed() else VerificationResult(False, "execution", "invalid_capability_verification")
                     return WorkerStepExecution(None, check)
                 result = AgentResult(
                     agent_id, task.task_id, "completed", capability_output,
