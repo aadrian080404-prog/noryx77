@@ -387,5 +387,56 @@ class RecoveryTransactionOwnershipTests(unittest.TestCase):
                 reopened.close()
 
 
+
+
+class RecoveryShutdownFenceTests(unittest.TestCase):
+    def test_close_fences_new_work_and_waits_for_inflight_operation(self):
+        recovery = RecoveryController(max_concurrent_operations=2)
+        entered = threading.Event()
+        release = threading.Event()
+        operation_errors = []
+        close_errors = []
+
+        def operation():
+            entered.set()
+            if not release.wait(timeout=4):
+                raise TimeoutError("test_release_timeout")
+            return "finished"
+
+        worker = threading.Thread(
+            target=lambda: RecoveryConcurrencyTests._capture(
+                operation_errors,
+                lambda: recovery.run_concurrent_if_normal(operation, expected_epoch=0),
+            )
+        )
+        worker.start()
+        self.assertTrue(entered.wait(timeout=2))
+
+        closer = threading.Thread(
+            target=lambda: RecoveryConcurrencyTests._capture(close_errors, recovery.close)
+        )
+        closer.start()
+        deadline = time.monotonic() + 2
+        while not recovery.transitioning and time.monotonic() < deadline:
+            time.sleep(0.005)
+        self.assertTrue(recovery.transitioning)
+        self.assertEqual(recovery.active_operations, 1)
+        with self.assertRaisesRegex(PermissionError, "recovery_transition_in_progress"):
+            recovery.run_concurrent_if_normal(lambda: "must-not-run", expected_epoch=0)
+        self.assertTrue(closer.is_alive())
+
+        release.set()
+        worker.join(timeout=3)
+        closer.join(timeout=3)
+        self.assertFalse(worker.is_alive())
+        self.assertFalse(closer.is_alive())
+        self.assertEqual(operation_errors, [])
+        self.assertEqual(close_errors, [])
+        self.assertEqual(recovery.active_operations, 0)
+        with self.assertRaisesRegex(RuntimeError, "recovery_controller_closed"):
+            recovery.snapshot()
+        recovery.close()
+
+
 if __name__ == "__main__":
     unittest.main()
