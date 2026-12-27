@@ -91,7 +91,7 @@ class HypersynthTests(unittest.TestCase):
 
         forged_security_gate = ActionGate(
             self.policy,
-            ForgedSecurityBoundary(self.policy, self.verifier),
+            ForgedSecurityBoundary(base.policy, self.verifier),
             base.limits,
         )
         with self.assertRaisesRegex(ValueError, "invalid_action_gate"):
