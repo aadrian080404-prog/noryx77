@@ -402,8 +402,9 @@ def test_connected_peer_is_derived_from_actual_socket_and_matches_dns_snapshot()
             request, connected_socket=client,
             resolved_addresses=("127.0.0.1",),
         )
+        mismatched_port = peer_port % 65535 + 1
         assert not policy.authorize_connected_peer(
-            EgressRequest("browser", "example.com", 443),
+            EgressRequest("browser", "example.com", mismatched_port),
             connected_socket=client, resolved_addresses=("127.0.0.1",),
         )
         assert not policy.authorize_connected_peer(
@@ -438,11 +439,12 @@ def test_connected_peer_is_derived_from_actual_socket_and_matches_dns_snapshot()
     ],
 )
 def test_connected_peer_binding_rejects_malformed_or_ambiguous_dns_evidence(resolved):
-    policy = EgressPolicy(clock=lambda: 10)
-    policy.allow("browser", "example.com", 443)
-    policy.open_network_lease("dns-bound", expires_at=20)
-    request = EgressRequest("browser", "example.com", 443)
     listener, client, accepted = _connected_loopback_pair()
+    peer_port = listener.getsockname()[1]
+    policy = EgressPolicy(clock=lambda: 10)
+    policy.allow("browser", "example.com", peer_port)
+    policy.open_network_lease("dns-bound", expires_at=20)
+    request = EgressRequest("browser", "example.com", peer_port)
     try:
         assert not policy.authorize_connected_peer(
             request, connected_socket=client, resolved_addresses=resolved,
