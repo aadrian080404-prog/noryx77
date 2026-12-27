@@ -104,6 +104,31 @@ def test_canonical_worker_does_not_accept_forged_denial_verification():
     assert result.verification.valid is False
 
 
+
+def test_worker_rejects_non_boolean_action_gate_allow_value():
+    class TruthyGate:
+        def authorize_and_execute(self, action, callback, *, calls_used, execution_id, principal=None):
+            return SimpleNamespace(
+                allowed=1,
+                verification=VerificationResult(True, "action_gate", "authorized"),
+            ), None
+
+    identity, _ = AgentIdentityAuthority.generate("agent-1")
+    registry = IdentityRegistry()
+    registry.register(identity)
+    task, action = _pair()
+
+    result = CanonicalWorkerAdapter(
+        TruthyGate(), identity_registry=registry,
+    ).execute(
+        _Agent(identity), task, action,
+        calls_used=0, execution_id="exec-1",
+    )
+
+    assert result.result is None
+    assert result.verification.reason == "invalid_action_gate_decision"
+
+
 def test_canonical_worker_rechecks_ed25519_identity_after_agent_execution():
     identity, _ = AgentIdentityAuthority.generate("agent-1")
     registry = IdentityRegistry()
