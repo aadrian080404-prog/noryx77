@@ -26,6 +26,10 @@ def _ready_health():
         "protected_commit_verification_configured": True,
     }
     external = {
+        "durable_execution_lease_dispatch_bound": True,
+        "provider_fencing_enforced_at_effect_recipient": True,
+        "provider_recovery_atomic_commit": True,
+        "financial_settlement_finality_attested": True,
         "provider_executor_configured": True,
         "provider_operation_ledger_configured": True,
         "provider_receipts_required": True,
@@ -85,6 +89,19 @@ def test_local_readiness_does_not_claim_external_effect_readiness():
     assert report["ready"] is True
     assert report["external_effects_ready"] is False
     assert "provider_receipts_required" in report["external_effects_missing_requirements"]
+
+
+
+def test_external_effect_readiness_requires_recipient_fencing_and_finality():
+    health = _ready_health()
+    health["security_posture"]["provider_fencing_enforced_at_effect_recipient"] = False
+    health["security_posture"]["financial_settlement_finality_attested"] = False
+
+    report = evaluate_protected_local_readiness(health)
+    assert report["ready"] is True
+    assert report["external_effects_ready"] is False
+    assert "provider_fencing_enforced_at_effect_recipient" in report["external_effects_missing_requirements"]
+    assert "financial_settlement_finality_attested" in report["external_effects_missing_requirements"]
 
 
 def test_missing_or_malformed_posture_fails_closed():
