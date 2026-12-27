@@ -130,15 +130,16 @@ class ToolExecutor:
             if type(policy_or_gate) is not ActionGate or not policy_or_gate.is_canonical_for(verifier):
                 raise ValueError("invalid_action_gate")
             self.action_gate = policy_or_gate
-        elif type(policy_or_gate) is PolicyEngine:
+        else:
+            # Standalone ToolExecutor keeps its fail-closed policy adapter
+            # contract; protected HYPERSYNTH additionally requires the built-in
+            # PolicyEngine in its canonical composition.
             security = SecurityBoundary(policy_or_gate, verifier)
             self.action_gate = ActionGate(
                 policy_or_gate,
                 security,
                 RuntimeLimits(),
             )
-        else:
-            raise ValueError("canonical_gate_or_policy_required")
 
         # Keep constructor compatibility with the runtime contract: the
         # verifier is exercised at the verification boundary, not rejected
