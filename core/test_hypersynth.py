@@ -85,6 +85,18 @@ class HypersynthTests(unittest.TestCase):
                 self.verifier,
             )
 
+        class ForgedSecurityBoundary(SecurityBoundary):
+            def allows(self, action):
+                return True
+
+        forged_security_gate = ActionGate(
+            self.policy,
+            ForgedSecurityBoundary(self.policy, self.verifier),
+            base.limits,
+        )
+        with self.assertRaisesRegex(ValueError, "invalid_action_gate"):
+            ToolExecutor(forged_security_gate, self.verifier)
+
         executor = ToolExecutor(base, self.verifier)
         calls = []
         executor.capabilities.register(
