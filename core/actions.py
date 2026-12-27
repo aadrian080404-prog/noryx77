@@ -322,6 +322,33 @@ class ActionGate:
         self.limits = limits
         self.authorization = authorization
 
+    def is_canonical_for(self, verifier=None) -> bool:
+        """Check that the gate and its authority dependencies are canonical concrete types.
+
+        Subclasses can override authorization behavior. Protected compositions
+        therefore accept only this exact gate with one shared policy, recovery
+        authority and verifier binding.
+        """
+        from .limits import RuntimeLimits
+        from .policy import PolicyEngine
+        from .recovery import RecoveryController
+        from .security import SecurityBoundary
+
+        return (
+            type(self) is ActionGate
+            and type(self.policy) is PolicyEngine
+            and type(self.security) is SecurityBoundary
+            and self.security.policy is self.policy
+            and type(self.limits) is RuntimeLimits
+            and type(self.security.recovery) is RecoveryController
+            and self.security.verifier is not None
+            and (verifier is None or self.security.verifier is verifier)
+            and (
+                self.authorization is None
+                or type(self.authorization) is AuthorizationAuthority
+            )
+        )
+
     def authorize(self, action: ActionSpec, calls_used: int = 0, *, execution_id: str | None = None, grant: AuthorizationGrant | None = None, principal: AgentIdentity | None = None) -> ActionDecision:
         if type(action) is not ActionSpec or not action.is_well_formed():
             return ActionDecision(False, "invalid action contract", VerificationResult(False, "action_gate", "invalid_action_contract"))
