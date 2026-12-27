@@ -100,7 +100,7 @@ def test_canonical_worker_does_not_accept_forged_denial_verification():
     )
 
     assert result.result is None
-    assert result.verification.reason == "action_denied"
+    assert result.verification.reason == "invalid_action_gate_decision"
     assert result.verification.valid is False
 
 
