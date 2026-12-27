@@ -189,16 +189,21 @@ class RecoveryConcurrencyTests(unittest.TestCase):
             worker.start()
             self.assertTrue(entered.wait(timeout=2))
 
-            closer = threading.Thread(
-                target=lambda: self._capture(close_errors, recovery.close)
-            )
+            def close_controller():
+                try:
+                    recovery.close()
+                except Exception as exc:
+                    close_errors.append(exc)
+                finally:
+                    close_done.set()
+
+            closer = threading.Thread(target=close_controller)
             closer.start()
             self.assertFalse(close_done.wait(timeout=0.05))
 
             release.set()
             worker.join(timeout=3)
             closer.join(timeout=3)
-            close_done.set()
 
             self.assertFalse(worker.is_alive())
             self.assertFalse(closer.is_alive())
