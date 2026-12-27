@@ -338,3 +338,58 @@ This implementation batch closes that specific gap:
 - The earlier exact HEAD `3c88a1d27c6509fc01bd0dfb5f293aa618167877` completed all six workflows successfully. That evidence does not transfer to the new code.
 - CI for the new code HEAD was initiated, but this register update is a new documentation commit and requires verification on its own resulting HEAD. No test count is claimed here.
 - PR #213 remains draft and unmerged. `main` and `architecture-freeze-2026-09-06` remain read-only.
+
+
+
+## 13. Concurrent security-chain continuation — exact code HEAD `666f13e4b45d047860f0049bd552acf52346e403` (2026-12-27)
+
+### Exact-head CI closure
+
+All six GitHub Actions workflows associated with this code HEAD completed successfully:
+- NORYX7 Tests: **1,980 passed, 37 subtests passed**.
+- NORYX7 Core Verification: success.
+- NORYX7 Foundation Verification: success, including Python compilation, the complete pytest suite and Verify NORYX Browser.
+- NORYX7 JARVIS Polyglot Verification: success (Python, Rust and Go).
+- NORYX7 Source Secrecy: success.
+- NORYX7 Runner Smoke: success.
+
+Run IDs: Tests `52027674107`; Core `52027674015`; Foundation `52027674019`; JARVIS `52027674018`; Runner Smoke `52027674003`; Source Secrecy `52027674020`.
+The Foundation job completed all steps successfully. The pytest log reports the exact count above. This evidence is scoped to code HEAD `666f13e`; a later documentation or code commit requires a new exact-HEAD CI run.
+
+### New W03 concurrency regression
+
+- `core/test_runtime_memory.py` now simulates the state-committed / memory-projection-missing crash window by deleting both derived records after startup replay and confirming that a second SQLite connection observes each deletion.
+- Two runtime connections then race through `reconcile_committed_memory()` behind a barrier. The test requires exactly one reconciler to insert both missing records and the other to report zero repairs; both connections must observe the complete projection, and a subsequent reconciliation must be an idempotent no-op.
+- This verifies concurrent repair of the memory projection under the tested shared SQLite setup. It does **not** create an atomic transaction spanning StateJournal and encrypted memory, nor prove crash consistency across independent database commits.
+
+### Cross-workstream source audit at this HEAD
+
+- **W01 — principal identity:** Ed25519 proof primitives, durable challenge/key state and authority-pinned registry mode exist. Enrollment remains authority-controlled. The hosted `web/app.py` composition constructs `NoryxGateway` without injecting `PrincipalProofAuthority`; therefore the protected proof-bound deployment profile is not active by default. Do not equate the proof endpoints or isolated gateway tests with deployed proof-bound authentication.
+- **W01 / Android — device pairing:** `NoryxGatewayClient` requires a `PrincipalProofSigner` and fails closed if absent. `MainActivity.createGatewayClient()` currently supplies only the gateway URL and client ID, not a signer. The Android tests prove refusal without pairing and correct challenge-signing behavior with a test signer; they do not prove a production Android Keystore signer, enrollment, key recovery or revocation workflow.
+- **W02 / W04 — execution admission and Recovery:** durable Recovery and lease primitives exist, but durable lease dispatch binding and provider-recipient fencing remain explicitly false in `security_posture()`. SQLite serialization is not a distributed worker lease. Do not relax the current fail-closed concurrent-admission boundary or replay an indeterminate provider effect after lease expiry.
+- **W03 — state and memory:** append-only StateJournal replay, encrypted persistent memory and idempotent projection reconciliation are present. Cross-store atomic commit remains false; the new race test narrows one recovery gap without changing that boundary.
+- **W05 / W12 — provider effects:** stable operation IDs, idempotency-aware adapters, a durable operation ledger and strict receipt/reconciliation primitives exist in selected paths. The ledger is not universally wired to every adapter. Provider finality and financial settlement attestation remain unproven; separate SQLite stores do not provide atomic Recovery/provider settlement.
+- **W06 — verification:** signed verifier-attestation and trust-store paths exist, but the independent verifier and its trust root must be configured by a trusted composition. Structural output checks and caller-supplied callbacks are not substitutes for independently governed semantic verification.
+- **W07 — FINCH:** calibration and holdout mechanics are tested, but dataset provenance, representativeness, independent attestation and production drift monitoring remain open.
+- **W08 — egress:** canonical peer validation and a connected-socket test exist. The policy still depends on a trusted resolver snapshot supplied by the connector; it does not provide universal socket interception, OS firewall enforcement, redirect/reconnect coverage across all transports or physical radio control.
+- **W09 — key custody:** local encrypted persistence and key-lifecycle interfaces exist. External KMS/HSM custody, hardware-backed enrollment, attested key recovery and revocation propagation remain unconfigured.
+- **W10 — qualification:** skill qualification and dispatch revalidation exist when configured. A local reviewer callback or evidence digest is not an independently accredited federated reviewer authority.
+- **W11 — federation:** durable vote evidence and fixed-epoch quorum checks exist. Membership reconfiguration, replicated state-machine safety and independently attested distributed consensus remain open.
+- **W12 — financial integrity:** operation identity and receipt evidence are useful foundations, not proof of external settlement finality, double-entry reconciliation or an independently attested financial close.
+
+### Next implementation gates — kept as one dependency graph
+
+1. Compose a production proof authority only after a durable, authority-pinned enrollment trust anchor and deployment configuration are available; wire the Android signer only with a tested supported keystore/provider and explicit enrollment/revocation lifecycle.
+2. Define and test a durable operation lease plus provider-recipient fencing contract before connecting lease state to canonical worker dispatch. Preserve fail-closed behavior until stale workers are rejected at the effect boundary.
+3. Design crash-injection coverage for the full provider → receipt → independent verification → Recovery → StateJournal → memory publication sequence. Use explicit idempotent reconciliation/outbox transitions across separate stores rather than claiming cross-database atomicity.
+4. Bind egress authorization to authenticated resolver provenance and enforce it at the supported platform socket boundary; retain truthful unsupported status for redirects, other transports and radio controls.
+5. Establish independent provenance/trust roots for verifier, FINCH datasets, skill reviewers and federation membership; extend W12 with provider settlement finality and accounting reconciliation evidence.
+
+### Repository integrity
+
+- PR #213 remains open, draft and unmerged.
+- Exact code HEAD verified: `666f13e4b45d047860f0049bd552acf52346e403`.
+- `main`: `7d900bc75843ea968aa5886d251dbfac83a5d93c`.
+- `architecture-freeze-2026-09-06`: `0eb4994d951327625e1fe0590f44b54d90f7dd22`.
+- The integration branch compared identical to the exact code HEAD at this audit. Neither protected reference was modified.
+- This register update is documentation-only. Its resulting commit must receive a fresh exact-HEAD CI run. No merge or deployment is implied.
