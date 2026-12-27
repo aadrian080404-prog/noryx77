@@ -29,7 +29,7 @@ class SecurityBoundary:
         self.recovery = recovery if recovery is not None else RecoveryController()
 
     def inspect(self, action: ActionSpec) -> SecurityDecision:
-        if not isinstance(action, ActionSpec) or not action.is_well_formed():
+        if type(action) is not ActionSpec or not action.is_well_formed():
             return SecurityDecision(False, "invalid_action", "unknown")
         try:
             self.recovery.require_normal()
@@ -72,7 +72,7 @@ class SecurityBoundary:
         except Exception:
             return VerificationResult(False, "security", "verification_failure")
         if (
-            not isinstance(check, VerificationResult)
+            type(check) is not VerificationResult
             or not check.is_well_formed()
             or not check.valid
             or check.stage != "security_result"
