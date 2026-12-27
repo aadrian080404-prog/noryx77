@@ -252,10 +252,23 @@ class RecoveryController:
         self._transition(RecoveryState.VERIFIED, RecoveryState.NORMAL, "resume_requires_verification")
 
     def close(self) -> None:
-        with self._lock:
-            if self._db is not None and not self._closed:
-                self._db.close()
-            self._closed = True
+        """Fence new admissions and drain in-flight local work before shutdown."""
+        with self._condition:
+            if self._closed:
+                return
+            # A shutdown must not mark the controller closed while an admitted
+            # operation is still executing. Reuse the transition fence so new
+            # callers fail closed while existing work drains.
+            self._transitioning = True
+            try:
+                while self._active_operations:
+                    self._condition.wait()
+                if self._db is not None:
+                    self._db.close()
+                self._closed = True
+            finally:
+                self._transitioning = False
+                self._condition.notify_all()
 
     def __enter__(self) -> "RecoveryController":
         with self._lock:
