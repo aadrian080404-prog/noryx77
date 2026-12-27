@@ -437,6 +437,66 @@ class RecoveryShutdownFenceTests(unittest.TestCase):
             recovery.snapshot()
         recovery.close()
 
+    def test_close_waits_for_active_recovery_transition_before_closing(self):
+        recovery = RecoveryController(max_concurrent_operations=1)
+        entered = threading.Event()
+        release = threading.Event()
+        operation_errors = []
+        transition_errors = []
+        close_errors = []
+
+        def operation():
+            entered.set()
+            if not release.wait(timeout=4):
+                raise TimeoutError("test_release_timeout")
+            return "finished"
+
+        worker = threading.Thread(
+            target=lambda: RecoveryConcurrencyTests._capture(
+                operation_errors,
+                lambda: recovery.run_concurrent_if_normal(operation, expected_epoch=0),
+            )
+        )
+        worker.start()
+        self.assertTrue(entered.wait(timeout=2))
+
+        transition = threading.Thread(
+            target=lambda: RecoveryConcurrencyTests._capture(
+                transition_errors, recovery.incident,
+            )
+        )
+        transition.start()
+        deadline = time.monotonic() + 2
+        while not recovery.transitioning and time.monotonic() < deadline:
+            time.sleep(0.005)
+        self.assertTrue(recovery.transitioning)
+        self.assertEqual(recovery.active_operations, 1)
+
+        closer = threading.Thread(
+            target=lambda: RecoveryConcurrencyTests._capture(close_errors, recovery.close)
+        )
+        closer.start()
+        time.sleep(0.05)
+        self.assertTrue(transition.is_alive())
+        self.assertTrue(closer.is_alive())
+        with self.assertRaisesRegex(PermissionError, "recovery_transition_in_progress"):
+            recovery.run_concurrent_if_normal(lambda: "must-not-run", expected_epoch=0)
+
+        release.set()
+        worker.join(timeout=3)
+        transition.join(timeout=3)
+        closer.join(timeout=3)
+
+        self.assertFalse(worker.is_alive())
+        self.assertFalse(transition.is_alive())
+        self.assertFalse(closer.is_alive())
+        self.assertEqual(operation_errors, [])
+        self.assertEqual(transition_errors, [])
+        self.assertEqual(close_errors, [])
+        self.assertEqual(recovery.active_operations, 0)
+        with self.assertRaisesRegex(RuntimeError, "recovery_controller_closed"):
+            recovery.snapshot()
+
     def test_concurrent_close_calls_serialize_and_remain_idempotent(self):
         recovery = RecoveryController()
         close_errors = []
