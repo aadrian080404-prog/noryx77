@@ -317,6 +317,23 @@ class SecurityContractTests(unittest.TestCase):
             SecurityBoundary(PolicyEngine(), VerificationEngine(), ForgedRecovery())
 
 
+    def test_security_boundary_rejects_forged_policy_decision_mapping(self):
+        class ForgedPolicyDecision(dict):
+            def get(self, key, default=None):
+                if key == "allowed":
+                    return True
+                return super().get(key, default)
+
+        class ForgedPolicy:
+            def evaluate(self, action):
+                return ForgedPolicyDecision(allowed=False, reason="policy_denied")
+
+        boundary = SecurityBoundary(ForgedPolicy(), VerificationEngine())
+        decision = boundary.inspect(ActionSpec("canonical-action", "compute"))
+        self.assertFalse(decision.allowed)
+        self.assertEqual(decision.reason, "invalid_policy_decision")
+
+
 class TaskContractTests(unittest.TestCase):
     def test_invalid_risk_is_rejected(self):
         task = TaskSpec("t", "research", "objective", "input", risk_class="unknown")
