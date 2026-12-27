@@ -21,18 +21,26 @@ def test_connected_peer_authorization_uses_actual_tcp_peer_and_resolver_snapshot
 
         assert policy.authorize_connected_peer(
             request,
-            connected_socket=accepted,
+            connected_socket=client,
             resolved_addresses=("127.0.0.1",),
         ) is True
         assert policy.authorize_connected_peer(
             request,
-            connected_socket=accepted,
+            connected_socket=client,
             resolved_addresses=("127.0.0.2",),
         ) is False
         assert policy.authorize_connected_peer(
             request,
-            connected_socket=accepted,
+            connected_socket=client,
             resolved_addresses=("127.0.0.1", "127.0.0.1"),
+        ) is False
+        wrong_port = port + 1 if port < 65535 else port - 1
+        policy.allow("test-connector", "127.0.0.1", wrong_port)
+        mismatched_endpoint = EgressRequest("test-connector", "127.0.0.1", wrong_port)
+        assert policy.authorize_connected_peer(
+            mismatched_endpoint,
+            connected_socket=client,
+            resolved_addresses=("127.0.0.1",),
         ) is False
     finally:
         if accepted is not None:
@@ -60,17 +68,17 @@ def test_connected_peer_rejects_mapped_ipv4_and_scoped_ipv6_resolver_answers():
 
         assert policy.authorize_connected_peer(
             request,
-            connected_socket=accepted,
+            connected_socket=client,
             resolved_addresses=("::ffff:127.0.0.1",),
         ) is False
         assert policy.authorize_connected_peer(
             request,
-            connected_socket=accepted,
+            connected_socket=client,
             resolved_addresses=("fe80::1%lo",),
         ) is False
         assert policy.authorize_connected_peer(
             request,
-            connected_socket=accepted,
+            connected_socket=client,
             resolved_addresses=("localhost",),
         ) is False
     finally:
