@@ -50,7 +50,7 @@ class Hypersynth:
             policy = PolicyEngine()
             security = SecurityBoundary(policy, verifier)
             action_gate = ActionGate(policy, security, RuntimeLimits(max_actions_per_task=bounded_steps))
-        if not isinstance(action_gate, ActionGate): raise ValueError("invalid_action_gate")
+        if type(action_gate) is not ActionGate or not action_gate.is_canonical_for(verifier): raise ValueError("invalid_action_gate")
         self.action_gate = action_gate
         self.audit = audit if audit is not None else AuditLog()
         self.authorization_grant_resolver = None
@@ -131,6 +131,11 @@ class Hypersynth:
         authenticated_user_principal: AuthenticatedUserPrincipal | None = None,
         authorization_grant_resolver=None,
     ):
+        if type(self.action_gate) is not ActionGate or not self.action_gate.is_canonical_for(self.verifier):
+            return self._reject(
+                "authorization", task,
+                VerificationResult(False, "action_gate", "action_gate_authority_changed"),
+            )
         configured_resolver = self.authorization_grant_resolver
         if configured_resolver is not None:
             if authorization_grant_resolver is not None and authorization_grant_resolver is not configured_resolver:
