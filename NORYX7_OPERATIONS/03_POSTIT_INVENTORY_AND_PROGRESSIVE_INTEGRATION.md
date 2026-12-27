@@ -3109,3 +3109,43 @@ The target is not completion of every NORYX7 subsystem. The target is a small, c
 - At the latest poll on 2026-12-27, Source Secrecy and Runner Smoke had passed; Python, Go and Rust jobs had passed; Foundation, NORYX7 Tests and Core Verification were still running. No six-of-six conclusion is claimed for this head until every workflow has completed successfully.
 - Prior exact head `ea01dbe64ac31194a7da7e946d565b0cbf7d035b` had all six workflows green, including Android/NORYX Browser.
 - `main` remains `7d900bc75843ea968aa5886d251dbfac83a5d93c`; frozen baseline remains `0eb4994d951327625e1fe0590f44b54d90f7dd22`. PR #213 remains draft and unmerged. No deployment or production-readiness claim is made.
+
+
+
+### Diciottesimo ciclo integrato — hardening del boundary e chiusura CI exact-head (2026-12-27)
+
+#### W01 — rifiuto di oggetti di sicurezza contraffatti
+- `SecurityBoundary.inspect()` richiede ora l'oggetto canonico `ActionSpec` (`type(action) is ActionSpec`) prima di invocare la policy. Una sottoclasse non può rendere valido un oggetto contraffatto sovrascrivendo `is_well_formed()`.
+- `SecurityBoundary.verify()` richiede l'oggetto canonico `VerificationResult` prima di accettare l'esito del verifier. Il controllo impedisce che una sottoclasse falsifichi la validità ridefinendo il metodo di forma.
+- Anche il controller Recovery iniettato nel boundary è vincolato al tipo concreto `RecoveryController`.
+- Test avversariali: `test_security_boundary_rejects_forged_action_and_verification_subclasses` e `test_security_boundary_rejects_recovery_controller_subclasses`.
+- Commit codice: `e07ba91`; commit test: `f271399ee076401669b4e38b37547681e13781f5`.
+- Portata: hardening dei contratti Python in-process. Non sostituisce firme crittografiche, isolamento del processo, attestazione hardware o un verifier indipendente.
+
+#### W03 — riconciliazione concorrente della proiezione memoria
+- Il test cross-runtime è stato corretto per simulare la perdita dei record derivati dopo l'avvio di due runtime che condividono il journal; i due reconciler tentano quindi il ripristino concorrente.
+- Il test verifica la riparazione della proiezione memoria e la visibilità tra istanze. Non rende atomici journal e memoria, che restano database distinti; non risolve la transazione comune con Recovery o ProviderOperationLedger.
+- Commit del test di riconciliazione: `666f13e4b45d047860f0049bd552acf52346e403`.
+
+#### W08 — verifica del peer TCP collegato
+- Il test live loopback controlla che il peer effettivo della socket corrisponda allo snapshot numerico canonico e rifiuta input IPv4-mapped IPv6, IPv6 scoped e hostname dove è richiesto un indirizzo numerico.
+- Rimangono non dimostrati provenienza autenticata del resolver, redirect/reconnect completi, intercettazione universale delle socket, enforcement OS e controllo radio.
+
+#### Collegamenti e blocchi ancora aperti tra i segmenti
+- W01 ↔ Android ↔ hosted gateway: il client Android non inietta ancora un `PrincipalProofSigner` concreto; `web/app.py:get_gateway()` non compone una `PrincipalProofAuthority` durevole né un runtime protetto. Il percorso protetto è dimostrato nei test d'integrazione con dipendenze esplicite, non nella composizione hosted corrente. Il bootstrap non va descritto come identità autenticata.
+- W02 ↔ W04 ↔ W05: lease e recovery non sono ancora applicati atomicamente al destinatario dell'effetto. Nessun dispatch concorrente o worker obsoleto viene ammesso sulla base del solo lease locale.
+- W03 ↔ W05 ↔ W12: StateJournal, memoria, Recovery e ledger provider non condividono una transazione. Serve protocollo durevole di intent/outbox, riconciliazione e pubblicazione idempotente prima di dichiarare chiuso il ciclo effetto→commit.
+- W06 ↔ W07 ↔ W10/W11: la verifica semantica indipendente, provenienza/representatività dei dataset FINCH e autorità indipendente di qualificazione/federazione restano requisiti distinti; un digest o un voto locale non li sostituisce.
+- W08 ↔ W09: l'allow-list connector-level non equivale a enforcement OS; il lifecycle locale delle chiavi non equivale a KMS/HSM, recovery esterno o attestazione hardware.
+- W12: ricevute e riconciliazione non provano finalità del settlement esterno né contabilità double-entry.
+
+#### Verifica esatta del candidato e integrità del repository
+- HEAD verificato: `f271399ee076401669b4e38b37547681e13781f5`.
+- NORYX7 Tests: **1984 passed, 37 subtests passed**.
+- NORYX7 Core Verification: **1984 passed, 37 subtests passed**.
+- Foundation Verification: successo, inclusi compilazione Python, suite completa e verifica NORYX Browser/Android.
+- JARVIS Polyglot Verification: Python, Rust e Go completati con successo.
+- Source Secrecy e Runner Smoke: successo.
+- Tutti i sei workflow associati a questo HEAD risultano `completed/success`.
+- PR #213 resta aperta, draft e non merged. `main` resta `7d900bc75843ea968aa5886d251dbfac83a5d93c`; baseline congelata resta `0eb4994d951327625e1fe0590f44b54d90f7dd22`.
+- Questo risultato certifica il candidato testato su GitHub Actions, non un deployment, non il completamento dei gap elencati e non la readiness di produzione. Il successivo aggiornamento documentale richiederà una nuova verifica sul suo nuovo HEAD.
