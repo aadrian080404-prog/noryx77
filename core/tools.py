@@ -351,7 +351,9 @@ class ToolExecutor:
             or not check.valid
             or check.stage != "tool_result"
         ):
-            return output, VerificationResult(
+            # A result whose independent verification failed must not escape
+            # the tool boundary as usable output.
+            return None, VerificationResult(
                 False,
                 "tool_verification",
                 "invalid_tool_verification",
