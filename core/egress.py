@@ -339,7 +339,17 @@ class EgressPolicy:
             return False
         try:
             peer_info = connected_socket.getpeername()
-            if type(peer_info) not in (tuple, list) or not peer_info:
+            if (
+                type(peer_info) not in (tuple, list)
+                or len(peer_info) < 2
+                or type(peer_info[1]) is not int
+                or peer_info[1] != request.port
+            ):
+                return False
+            expected_socket_type = (
+                socket.SOCK_STREAM if request.protocol == "tcp" else socket.SOCK_DGRAM
+            )
+            if connected_socket.getsockopt(socket.SOL_SOCKET, socket.SO_TYPE) != expected_socket_type:
                 return False
             peer = self._canonical_peer_address(peer_info[0])
             resolved = tuple(
