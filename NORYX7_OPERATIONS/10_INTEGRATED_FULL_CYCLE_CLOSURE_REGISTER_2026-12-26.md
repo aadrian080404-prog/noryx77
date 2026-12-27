@@ -393,3 +393,47 @@ The Foundation job completed all steps successfully. The pytest log reports the 
 - `architecture-freeze-2026-09-06`: `0eb4994d951327625e1fe0590f44b54d90f7dd22`.
 - The integration branch compared identical to the exact code HEAD at this audit. Neither protected reference was modified.
 - This register update is documentation-only. Its resulting commit must receive a fresh exact-HEAD CI run. No merge or deployment is implied.
+
+
+### Exact-head verification and cross-fabric re-audit — 2026-12-28
+
+#### CI evidence — code HEAD `3c0a89f8209d18575acfd102ba490329acee8999`
+
+All six GitHub Actions workflow runs for this exact HEAD completed with conclusion **success**:
+
+- NORYX7 Tests: **1,991 passed, 37 subtests passed** (run `52185171825`).
+- NORYX7 Core Verification: success (run `52185171795`).
+- NORYX7 Foundation Verification: success, including Verify NORYX Browser (run `52185171868`).
+- NORYX7 JARVIS Polyglot Verification: Python, Rust and Go jobs succeeded (run `52185171812`).
+- NORYX7 Runner Smoke: success (run `52185171918`).
+- NORYX7 Source Secrecy: success (run `52185171927`).
+
+The test count is read from the completed NORYX7 Tests job log. This is CI evidence for the exact code HEAD above, not a deployment or production-readiness claim.
+
+#### Cross-fabric audit — identity, device, execution and verification
+
+- **W01 / hosted composition:** `web/app.py:get_gateway()` constructs `NoryxGateway` without a `PrincipalProofAuthority`. The challenge endpoint therefore cannot issue a proof challenge in this composition. The session endpoint still has a bootstrap-token fallback when proof headers are absent. Gateway proof-bound authentication remains unavailable in this hosted composition; isolated authority/gateway proof tests do not change that fact.
+- **W01 / Android:** `NoryxGatewayClient` requires a `PrincipalProofSigner` for authenticated session creation and fails closed if absent. `MainActivity.createGatewayClient()` currently supplies only gateway URL and client ID. No production signer or enrollment flow is wired. Do not claim Android proof pairing is complete or hardware-backed.
+- **W02 / W04:** `CanonicalWorkerAdapter` binds the canonical ActionGate, ToolExecutor, RecoveryController and identity registry in the operational runtime. Recovery concurrent admission and durable lease primitives exist, but `durable_execution_lease_dispatch_bound` and `provider_fencing_enforced_at_effect_recipient` remain explicitly false. A preflight lease check is not recipient-side stale-worker fencing.
+- **W03:** durable StateJournal and encrypted persistent-memory paths exist behind configuration gates. `state_memory_atomic_commit` remains false; no cross-database atomicity is claimed.
+- **W05 / W12:** the durable provider ledger and strict receipt/reconciliation paths exist in selected configurations. They are not universal across all provider entrypoints; `provider_recovery_atomic_commit` and `financial_settlement_finality_attested` remain false.
+- **W06:** independent verifier and signed-attestation hooks are configurable. The runtime's protected profile requires an independent verifier, but trust-root provisioning and independent semantic verification remain deployment responsibilities; structural output presence is not semantic correctness.
+- **W07:** FINCH calibration/holdout controls remain distinct from trusted dataset provenance and attested drift monitoring; `finch_dataset_provenance_attested` remains false.
+- **W08:** egress policy and application-level connected-peer checks do not constitute authenticated resolver provenance, universal socket interception, OS firewall enforcement or physical radio control. `egress_resolver_provenance_authenticated` and `os_egress_enforcement_attested` remain false.
+- **W09:** encrypted storage and key lifecycle interfaces do not establish external KMS/HSM custody, hardware attestation or recovery; `external_kms_attested` remains false.
+- **W10 / W11:** qualification and fixed-epoch vote journaling are local foundations, not independent federated accreditation or membership-reconfigurable distributed consensus. Both corresponding attestation flags remain false.
+
+#### Current code correction in this cycle
+
+- `core/tools.py` now returns no tool output when independent tool-result verification is malformed, invalid or at the wrong stage.
+- `core/test_tools_gate.py` constructs a coherent forged-verifier boundary so the test reaches the intended invalid-result path rather than failing earlier on authority mismatch.
+- Commit: `3c0a89f8209d18575acfd102ba490329acee8999`.
+
+#### Repository integrity and next gate
+
+- PR #213 remains open, draft and unmerged.
+- `main` remains `7d900bc75843ea968aa5886d251dbfac83a5d93c`.
+- `architecture-freeze-2026-09-06` remains `0eb4994d951327625e1fe0590f44b54d90f7dd22`.
+- Neither protected reference was modified.
+- Next implementation gate: provide a governed durable enrollment/trust-anchor configuration before composing the hosted proof authority; separately provide a supported Android signer and enrollment lifecycle. In parallel, specify and test provider-recipient fencing plus crash-safe reconciliation before enabling durable concurrent external execution.
+- This section is documentation-only. Its resulting commit requires a fresh exact-HEAD CI run. No merge or deployment is implied.
