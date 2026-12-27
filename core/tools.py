@@ -126,6 +126,8 @@ class ToolExecutor:
     """Tool boundary: capability lookup -> canonical ActionGate -> execution -> verification."""
 
     def __init__(self, policy_or_gate, verifier, *, provider_executor=None, require_explicit_effect_class=False):
+        if type(policy_or_gate) is object:
+            raise ValueError("canonical_gate_or_policy_required")
         if isinstance(policy_or_gate, ActionGate):
             if type(policy_or_gate) is not ActionGate or not policy_or_gate.is_canonical_for(verifier):
                 raise ValueError("invalid_action_gate")
