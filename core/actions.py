@@ -322,7 +322,7 @@ class ActionGate:
         self.limits = limits
         self.authorization = authorization
 
-    def is_canonical_for(self, verifier=None) -> bool:
+    def is_canonical_for(self, verifier=None, *, require_builtin_policy=False) -> bool:
         """Check that the gate and its authority dependencies are canonical concrete types.
 
         Subclasses can override authorization behavior. Protected compositions
@@ -336,7 +336,7 @@ class ActionGate:
 
         return (
             type(self) is ActionGate
-            and type(self.policy) is PolicyEngine
+            and (not require_builtin_policy or type(self.policy) is PolicyEngine)
             and type(self.security) is SecurityBoundary
             and self.security.policy is self.policy
             and type(self.limits) is RuntimeLimits
