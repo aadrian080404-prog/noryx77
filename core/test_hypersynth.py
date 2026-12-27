@@ -90,7 +90,7 @@ class HypersynthTests(unittest.TestCase):
                 return True
 
         forged_security_gate = ActionGate(
-            self.policy,
+            base.policy,
             ForgedSecurityBoundary(base.policy, self.verifier),
             base.limits,
         )
