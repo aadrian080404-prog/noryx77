@@ -606,13 +606,21 @@ class CanonicalWorkerAdapter:
                 operation, expected_epoch=expected_recovery_epoch,
                 require_serialized=execution_envelope is not None,
             )
-            if not getattr(decision, "allowed", False):
-                check = getattr(decision, "verification", None)
-                if type(check) is VerificationResult and check.is_well_formed():
-                    if check.reason == "execution_failure":
-                        check = VerificationResult(False, "execution", "execution_failure")
-                    return WorkerStepExecution(None, check)
-                return WorkerStepExecution(None, VerificationResult(False, "execution", "action_denied"))
+            decision_allowed = getattr(decision, "allowed", None)
+            check = getattr(decision, "verification", None)
+            if (
+                type(decision_allowed) is not bool
+                or type(check) is not VerificationResult
+                or not check.is_well_formed()
+                or check.valid is not decision_allowed
+            ):
+                return WorkerStepExecution(
+                    None, VerificationResult(False, "execution", "invalid_action_gate_decision"),
+                )
+            if not decision_allowed:
+                if check.reason == "execution_failure":
+                    check = VerificationResult(False, "execution", "execution_failure")
+                return WorkerStepExecution(None, check)
 
             # Authorization is not result admission. Reject malformed or
             # misattributed worker output before the caller can aggregate it.
