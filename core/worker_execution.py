@@ -608,7 +608,7 @@ class CanonicalWorkerAdapter:
             )
             if not getattr(decision, "allowed", False):
                 check = getattr(decision, "verification", None)
-                if isinstance(check, VerificationResult) and check.is_well_formed():
+                if type(check) is VerificationResult and check.is_well_formed():
                     if check.reason == "execution_failure":
                         check = VerificationResult(False, "execution", "execution_failure")
                     return WorkerStepExecution(None, check)
