@@ -126,17 +126,19 @@ class ToolExecutor:
     """Tool boundary: capability lookup -> canonical ActionGate -> execution -> verification."""
 
     def __init__(self, policy_or_gate, verifier, *, provider_executor=None, require_explicit_effect_class=False):
-        if type(policy_or_gate) is object:
-            raise ValueError("canonical_gate_or_policy_required")
         if isinstance(policy_or_gate, ActionGate):
+            if type(policy_or_gate) is not ActionGate or not policy_or_gate.is_canonical_for(verifier):
+                raise ValueError("invalid_action_gate")
             self.action_gate = policy_or_gate
-        else:
+        elif type(policy_or_gate) is PolicyEngine:
             security = SecurityBoundary(policy_or_gate, verifier)
             self.action_gate = ActionGate(
                 policy_or_gate,
                 security,
                 RuntimeLimits(),
             )
+        else:
+            raise ValueError("canonical_gate_or_policy_required")
 
         # Keep constructor compatibility with the runtime contract: the
         # verifier is exercised at the verification boundary, not rejected
@@ -169,6 +171,8 @@ class ToolExecutor:
         grant=None,
         principal=None,
     ):
+        if type(self.action_gate) is not ActionGate or not self.action_gate.is_canonical_for(self.verifier):
+            return None, VerificationResult(False, "tool_policy", "action_gate_authority_changed")
         if type(action) is not ActionSpec or not action.is_well_formed():
             return None, VerificationResult(False, "tool_contract", "invalid_action")
 
