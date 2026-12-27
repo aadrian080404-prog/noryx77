@@ -207,3 +207,21 @@ def test_web_gateway_rejects_oversized_proof_session_bodies_before_gateway_acces
     )
     assert session_response.status_code == 400
     assert session_response.json()["detail"] == "request_body_too_large"
+
+
+def test_web_gateway_proof_challenge_fails_closed_when_authority_is_not_composed(monkeypatch):
+    from types import SimpleNamespace
+
+    gateway = SimpleNamespace(principal_proof_authority=None)
+    monkeypatch.setattr(web_app, "get_gateway", lambda: gateway)
+    response = TestClient(web_app.app).post(
+        "/v1/session/challenge",
+        json={
+            "key_id": "android-key-1",
+            "key_version": 1,
+            "session_body_b64": "eyJjbGllbnRfaWQiOiJhbmRyb2lkLWluc3RhbGwtMSJ9",
+        },
+    )
+
+    assert response.status_code == 401
+    assert response.json()["detail"] == "principal_proof_authority_unavailable"
