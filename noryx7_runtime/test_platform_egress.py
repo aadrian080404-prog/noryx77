@@ -22,7 +22,7 @@ class FakePlatform:
 
     def execute_network(self, action, request, resolved_addresses, authorize_peer):
         # Model the trusted transport order using an actual connected socket.
-        listener, client, accepted = _connected_loopback_pair()
+        listener, client, accepted = _connected_loopback_pair(port=request.port)
         try:
             if authorize_peer(client) is not True:
                 return False
@@ -34,9 +34,9 @@ class FakePlatform:
             listener.close()
 
 
-def _connected_loopback_pair(host="127.0.0.1"):
+def _connected_loopback_pair(host="127.0.0.1", port=0):
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    listener.bind((host, 0))
+    listener.bind((host, port))
     listener.listen(1)
     client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     client.connect(listener.getsockname())
@@ -73,11 +73,16 @@ def test_network_action_requires_egress_policy():
 
 
 def test_allowed_egress_is_checked_before_platform_execution():
+    probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    probe.bind(("127.0.0.1", 0))
+    peer_port = probe.getsockname()[1]
+    probe.close()
     policy = EgressPolicy(clock=lambda: 10)
-    policy.allow("agent-1", "api.example.com", 443, "tcp")
+    policy.allow("agent-1", "api.example.com", peer_port, "tcp")
     policy.open_network_lease("platform-test-lease", expires_at=100)
     adapter, platform = make_adapter(egress_policy=policy)
-    assert adapter.execute(envelope()) is True
+    action = envelope(parameters={"host": "api.example.com", "port": peer_port, "protocol": "tcp"})
+    assert adapter.execute(action) is True
     assert len(platform.executed) == 1
 
 
