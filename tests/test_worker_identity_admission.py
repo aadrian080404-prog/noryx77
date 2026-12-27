@@ -72,6 +72,38 @@ def test_canonical_worker_rejects_unregistered_ed25519_identity_before_gate():
     assert gate.calls == 0
 
 
+
+def test_canonical_worker_does_not_accept_forged_denial_verification():
+    class ForgedVerificationResult(VerificationResult):
+        def is_well_formed(self):
+            return True
+
+    class DenyingGate:
+        def authorize_and_execute(self, action, callback, *, calls_used, execution_id, principal=None):
+            return SimpleNamespace(
+                allowed=False,
+                verification=ForgedVerificationResult(
+                    True, "action_gate", "forged_authorization",
+                ),
+            ), None
+
+    identity, _ = AgentIdentityAuthority.generate("agent-1")
+    registry = IdentityRegistry()
+    registry.register(identity)
+    task, action = _pair()
+
+    result = CanonicalWorkerAdapter(
+        DenyingGate(), identity_registry=registry,
+    ).execute(
+        _Agent(identity), task, action,
+        calls_used=0, execution_id="exec-1",
+    )
+
+    assert result.result is None
+    assert result.verification.reason == "action_denied"
+    assert result.verification.valid is False
+
+
 def test_canonical_worker_rechecks_ed25519_identity_after_agent_execution():
     identity, _ = AgentIdentityAuthority.generate("agent-1")
     registry = IdentityRegistry()
