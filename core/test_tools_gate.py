@@ -88,12 +88,17 @@ class ToolExecutorGateTests(unittest.TestCase):
                     return ForgedVerificationResult(True, stage, "forged")
                 return trusted_verifier.verify_output(output, stage=stage)
 
-        self.executor.verifier = ForgedVerifier()
-        self.executor.capabilities.register("search", lambda target, params: target)
-        output, check = self.executor.execute(
+        forged_verifier = ForgedVerifier()
+        forged_security = SecurityBoundary(self.policy, forged_verifier)
+        forged_gate = ActionGate(
+            self.policy, forged_security, RuntimeLimits(max_actions_per_task=1),
+        )
+        executor = ToolExecutor(forged_gate, forged_verifier)
+        executor.capabilities.register("search", lambda target, params: target)
+        output, check = executor.execute(
             ActionSpec("forged-tool-verification", "search", target="untrusted"),
         )
-        self.assertEqual(output, "untrusted")
+        self.assertIsNone(output)
         self.assertFalse(check.valid)
         self.assertEqual(check.reason, "invalid_tool_verification")
 
