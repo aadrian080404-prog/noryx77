@@ -359,3 +359,21 @@ operational runtime reports all four as false until real adapters are
 composed. This prevents a future implementation from treating a single
 `network_continuity_admission_enforced` boolean as sufficient proof that the
 underlying identity, freshness and anti-replay dependencies are trustworthy.
+
+
+### Authenticated egress resolver provenance
+
+- Added `EgressResolverEvidence`, a canonical, host-bound snapshot containing
+  the resolver's address set and a bounded validity interval. Its
+  authenticator covers the hostname, all addresses and both timestamps.
+- `EgressPolicy.authorize_connected_peer_with_evidence` requires a verifier,
+  a trusted clock, a matching canonical request hostname and the actual
+  connected socket peer. It rejects expired evidence, signature failures,
+  hostname substitution, duplicate/noncanonical addresses and clock errors.
+- Tests exercise a real loopback TCP connection, hostname substitution,
+  expiry, invalid signatures, clock failure and malformed snapshots.
+- The verifier must still use a deployment-governed resolver trust root and
+  authenticated DNS provenance. This API is not yet wired into every
+  connector, does not intercept raw sockets, and does not install an OS
+  firewall. Therefore `egress_resolver_provenance_authenticated` and
+  `os_egress_enforcement_attested` remain false in runtime posture.
