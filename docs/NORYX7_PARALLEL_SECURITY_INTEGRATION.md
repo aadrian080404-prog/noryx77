@@ -292,3 +292,19 @@ network tests pass end-to-end.
 - Release readiness remains false until these dependencies are supplied by
   the owning runtime and the admission decision is enforced at each relevant
   action boundary.
+
+
+### Runtime-sourced NSCL admission controller
+
+- `NetworkContinuityController` now accepts an internal evidence provider and
+  an evidence verifier. Its public admission method accepts only a
+  `NetworkAction`; callers cannot pass a fabricated evidence object or a set
+  of booleans to the controller.
+- Provider exceptions, malformed evidence and failed authentication deny
+  admission. The controller does not manufacture evidence or infer a healthy
+  state when a subsystem is unavailable.
+- The evidence provider still has to be composed from the live runtime,
+  Recovery, local-state/offline snapshot and federation authorities. No
+  production provider is currently registered in OperationalNORYXRuntime,
+  Gateway or Android, so this is a tested composition boundary rather than
+  an assertion that the production dispatch path is already protected.
