@@ -7,6 +7,7 @@ import pytest
 from core.network_continuity import (
     AuthenticatedNetworkEvidenceVerifier,
     NetworkEvidenceContext,
+    NetworkContinuityController,
     NetworkAction,
     NetworkContinuityEvidence,
     NetworkDecision,
@@ -325,4 +326,71 @@ def test_authenticated_verifier_requires_trusted_dependencies():
             authenticator_verifier=lambda _tag, _payload: True,
             clock=lambda: 150,
             max_lifetime_seconds=0,
+        )
+
+
+
+def test_controller_obtains_evidence_from_internal_provider_not_request():
+    calls = []
+    controller = NetworkContinuityController(
+        evidence_provider=lambda: calls.append("read") or evidence(),
+        evidence_verifier=_authenticated_verifier(),
+    )
+    result = controller.admit(NetworkAction.LOCAL_READ)
+    assert result.decision is NetworkDecision.ALLOW_LOCAL
+    assert calls == ["read"]
+
+
+def test_controller_denies_when_evidence_provider_is_unavailable():
+    controller = NetworkContinuityController(
+        evidence_provider=lambda: (_ for _ in ()).throw(RuntimeError("state unavailable")),
+        evidence_verifier=_authenticated_verifier(),
+    )
+    result = controller.admit(NetworkAction.LOCAL_READ)
+    assert result.decision is NetworkDecision.DENY
+    assert result.reason == "network_evidence_unavailable"
+
+
+@pytest.mark.parametrize("provided", [None, {"local_state_verified": True}, object()])
+def test_controller_denies_malformed_evidence_from_provider(provided):
+    controller = NetworkContinuityController(
+        evidence_provider=lambda: provided,
+        evidence_verifier=_authenticated_verifier(),
+    )
+    result = controller.admit(NetworkAction.LOCAL_READ)
+    assert result.decision is NetworkDecision.DENY
+    assert result.reason == "network_evidence_malformed"
+
+
+def test_controller_denies_when_runtime_evidence_is_not_authenticated():
+    controller = NetworkContinuityController(
+        evidence_provider=lambda: evidence(authenticator=b"forged"),
+        evidence_verifier=_authenticated_verifier(),
+    )
+    result = controller.admit(NetworkAction.EXTERNAL_EFFECT)
+    assert result.decision is NetworkDecision.DENY
+    assert result.reason == "network_evidence_unverified"
+
+
+def test_controller_rejects_non_enum_action_before_reading_runtime_state():
+    calls = []
+    controller = NetworkContinuityController(
+        evidence_provider=lambda: calls.append("read") or evidence(),
+        evidence_verifier=_authenticated_verifier(),
+    )
+    with pytest.raises(TypeError, match="network_action_required"):
+        controller.admit("external_effect")
+    assert calls == []
+
+
+def test_controller_requires_internal_evidence_provider_and_verifier():
+    with pytest.raises(TypeError, match="network_evidence_provider_required"):
+        NetworkContinuityController(
+            evidence_provider=None,
+            evidence_verifier=_authenticated_verifier(),
+        )
+    with pytest.raises(TypeError, match="network_evidence_verifier_required"):
+        NetworkContinuityController(
+            evidence_provider=lambda: evidence(),
+            evidence_verifier=None,
         )
