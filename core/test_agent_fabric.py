@@ -232,3 +232,61 @@ def test_identity_revoked_during_principal_authorization_is_not_dispatched(monke
         fabric.dispatch("owner", AgentInput("must not dispatch"), "general")
     assert invoked == []
     assert not fabric._identities.is_trusted(agents[0][1])
+
+
+def test_skill_revoked_during_principal_authorization_is_not_dispatched(monkeypatch):
+    from core.skill_qualification import SkillQualificationRegistry
+
+    skills = AgentSkillRegistry()
+    skills.register(AgentSkill("general", "general capability"))
+    identities = IdentityRegistry()
+    identity, _ = AgentIdentityAuthority.generate("agent-skill-revocation-race")
+    identities.register(identity)
+    agent = AgentCore("agent-skill-revocation-race", Brain())
+    qualification = SkillQualificationRegistry(
+        authorize_approver=lambda *args: True,
+    )
+    qualification.propose(
+        "agent-skill-revocation-race", "general", "1", proposer_id="owner",
+    )
+    qualification.transition(
+        "agent-skill-revocation-race", "general", "1",
+        expected_status="proposed", new_status="sandboxed",
+        actor_id="sandbox", evidence_digest="a" * 64,
+    )
+    qualification.transition(
+        "agent-skill-revocation-race", "general", "1",
+        expected_status="sandboxed", new_status="tested",
+        actor_id="runner", evidence_digest="b" * 64, tests_passed=True,
+    )
+    qualification.transition(
+        "agent-skill-revocation-race", "general", "1",
+        expected_status="tested", new_status="approved",
+        actor_id="reviewer", evidence_digest="c" * 64,
+    )
+    fabric = AgentFabric(
+        skills, identities, lambda *args: True,
+        qualification_registry=qualification,
+    )
+    fabric.register(AgentBinding(agent, identity, ("general",)))
+    invoked = []
+    monkeypatch.setattr(
+        agent, "run",
+        lambda request: invoked.append(request) or AgentResponse(
+            "unexpected", request.mode, verified=True,
+        ),
+    )
+
+    def revoke_skill_during_authorization(principal, binding, request):
+        qualification.transition(
+            binding.agent.agent_id, "general", "1",
+            expected_status="approved", new_status="revoked",
+            actor_id="security", evidence_digest="d" * 64,
+        )
+        return True
+
+    fabric._authorize_principal = revoke_skill_during_authorization
+    with pytest.raises(PermissionError, match="no_authorized_agent"):
+        fabric.dispatch("owner", AgentInput("must not dispatch"), "general")
+    assert invoked == []
+    assert not qualification.is_eligible(agent.agent_id, "general")
