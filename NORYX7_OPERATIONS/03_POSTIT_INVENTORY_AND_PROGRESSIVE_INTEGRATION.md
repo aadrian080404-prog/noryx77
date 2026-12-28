@@ -3286,3 +3286,13 @@ The target is not completion of every NORYX7 subsystem. The target is a small, c
 - Regression test advances the clock from 150 to the exact expiry boundary 200 during verification and asserts the replay guard is never called.
 - Source/test commits: `0fc5139` / `7031501`.
 - This closes a local freshness race; it does not create the missing production trust root, federated replay authority, or runtime evidence provider.
+
+
+### Recipient boundary hardening — identifiers and trusted clock (2026-12-29)
+
+#### W02 / W05 / W12 — SQLite recipient input containment
+- The SQLite reference recipient now bounds operation and resource identifiers to non-empty strict UTF-8 strings of at most 256 bytes. Invalid Unicode and oversized identifiers are rejected before the lease verifier or SQL statement is invoked. Opaque lease proofs are bounded to 4096 bytes; recipient identity is validated at construction.
+- The recipient clock is now an explicit callable dependency when supplied. For new effects, clock exceptions, booleans, negative values and non-integer timestamps fail closed; numeric coercion is not used. Existing committed receipt lookup remains before the expiry gate, preserving exact idempotent recovery.
+- Added regression tests for malformed/oversized identifiers, lone-surrogate values, non-callable clock configuration and invalid/unavailable clock outputs. Source/test commits: `32504f6`, `02d6873`, `2276f0c`.
+- This remains a SQLite reference recipient with a callback-based lease verifier. These checks do not make the lease authority and recipient transaction atomic across databases, and do not establish remote provider fencing, signed receipts or settlement finality.
+- The preceding exact HEAD `787d9b667b20443b16c749276ea2a5b0e57c6e07` has now completed all six workflows successfully. The new recipient-boundary commits are newer and require their own exact-HEAD CI; no test pass is transferred to them.
