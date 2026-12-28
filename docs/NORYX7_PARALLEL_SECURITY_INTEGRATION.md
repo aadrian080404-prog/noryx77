@@ -268,3 +268,27 @@ network tests pass end-to-end.
 - Existing production callers are still not composed with NSCL. The release
   gate remains false until the owning subsystems supply and verify the
   authenticator end-to-end.
+
+
+### NSCL verifier composition boundary
+
+- `AuthenticatedNetworkEvidenceVerifier` now provides a reusable fail-closed
+  verifier that compares signed claims with a freshly-read
+  `NetworkEvidenceContext` and a trusted clock.
+- The active context includes node, principal, runtime, Recovery epoch,
+  local-state version and membership epoch. Any mismatch denies admission.
+- Evidence is rejected before issuance, at expiry, or when its validity window
+  exceeds the configured maximum. The authenticator callback receives the
+  exact canonical claims bytes and must return the literal boolean `True`.
+- The context provider must read authoritative live subsystem state; it must
+  not accept a context supplied by the request or by the evidence itself.
+  The authenticator verifier must use an externally governed trust root and
+  must implement key status/revocation. The clock must be trusted by the
+  deployment.
+- Tests use an isolated HMAC test key only. This class is a composition
+  primitive, not a production signer, authority registry, key lifecycle,
+  runtime integration, transport, or proof that the current Gateway/Android
+  paths are already enforcing NSCL.
+- Release readiness remains false until these dependencies are supplied by
+  the owning runtime and the admission decision is enforced at each relevant
+  action boundary.
