@@ -210,3 +210,25 @@ def test_protected_agent_fabric_denies_dispatch_and_direct_agent_core_execution(
     ):
         agent.run(AgentInput("direct-call"))
     assert calls == []
+
+
+def test_identity_revoked_during_principal_authorization_is_not_dispatched(monkeypatch):
+    fabric, agents = make_fabric()
+    agent = agents[0][0]
+    invoked = []
+    monkeypatch.setattr(
+        agent, "run",
+        lambda request: invoked.append(request) or AgentResponse(
+            "unexpected", request.mode, verified=True,
+        ),
+    )
+
+    def revoke_during_authorization(principal, binding, request):
+        fabric._identities.revoke(binding.identity.agent_id)
+        return True
+
+    fabric._authorize_principal = revoke_during_authorization
+    with pytest.raises(PermissionError, match="no_authorized_agent"):
+        fabric.dispatch("owner", AgentInput("must not dispatch"), "general")
+    assert invoked == []
+    assert not fabric._identities.is_trusted(agents[0][1])
