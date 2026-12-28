@@ -791,3 +791,50 @@ def test_in_memory_offline_queue_cipher_callbacks_run_without_queue_lock():
     envelope = queue.enqueue(execution, payload)
     assert envelope.sequence == 1
     assert queue.decrypt("lock-free-exec") == payload
+
+def test_in_memory_offline_queue_snapshot_preserves_reserved_sequence_order():
+    import threading
+
+    entered = threading.Event()
+    release = threading.Event()
+    delegate = Cipher()
+
+    class ReorderingCipher:
+        def encrypt(self, plaintext, *, aad):
+            if aad.endswith(b"first-exec"):
+                entered.set()
+                assert release.wait(2)
+            return delegate.encrypt(plaintext, aad=aad)
+
+        def decrypt(self, ciphertext, *, aad):
+            return delegate.decrypt(ciphertext, aad=aad)
+
+    queue = OfflineSyncQueue(ReorderingCipher())
+    first_payload, second_payload = b"first", b"second"
+    first = OfflineExecution(
+        "first-exec", "principal-1", "local-op", "local.execute",
+        sha256(first_payload).hexdigest(), "state-1",
+    )
+    second = OfflineExecution(
+        "second-exec", "principal-1", "local-op", "local.execute",
+        sha256(second_payload).hexdigest(), "state-1",
+    )
+    outcome = {}
+    worker = threading.Thread(
+        target=lambda: outcome.setdefault("first", queue.enqueue(first, first_payload)),
+        daemon=True,
+    )
+    worker.start()
+    assert entered.wait(2)
+    second_envelope = queue.enqueue(second, second_payload)
+    release.set()
+    worker.join(timeout=2)
+    assert not worker.is_alive()
+    first_envelope = outcome["first"]
+    assert first_envelope.sequence < second_envelope.sequence
+    # Mark as committed only to exercise the externally visible sync ordering.
+    queue._statuses["first-exec"] = "committed"
+    queue._statuses["second-exec"] = "committed"
+    assert [item.execution.execution_id for item in queue.snapshot()] == [
+        "first-exec", "second-exec",
+    ]
