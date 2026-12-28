@@ -247,9 +247,12 @@ def test_recipient_returns_existing_receipt_after_lease_expiry_or_settlement(tmp
             resource_id="account-1", canonical_payload=payload,
         )
         assert replay == first
+        leases[b"new-proof"] = replace(
+            lease, execution_id="exec-op-2", provider_operation_id="op-2",
+        )
         with pytest.raises(RecipientFenceRejected, match="lease_expired_or_inactive_before_effect_commit"):
             recipient.apply_fenced(
-                lease_proof=b"proof", operation_id="op-2",
+                lease_proof=b"new-proof", operation_id="op-2",
                 resource_id="account-1", canonical_payload=payload,
             )
         assert recipient.read_resource("account-1") == (payload, 1)
