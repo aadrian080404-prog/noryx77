@@ -176,3 +176,50 @@ def test_two_recipient_instances_serialize_conflicting_same_fence_race(tmp_path)
         assert reader.highest_fence("shared") == 7
     finally:
         reader.close()
+
+def test_recipient_rechecks_lease_expiry_after_waiting_for_resource_transaction(tmp_path):
+    import sqlite3
+    import threading
+
+    path = tmp_path / "expiry-race.db"
+    now = [100]
+    verified = threading.Event()
+    lease = _lease(expiry=101)
+    recipient = SQLiteFencedTestRecipient(
+        str(path), recipient_id="test-resource",
+        lease_verifier=lambda proof: (verified.set() or lease),
+        clock=lambda: now[0],
+    )
+    blocker = sqlite3.connect(str(path), timeout=2, isolation_level=None)
+    blocker.execute("BEGIN IMMEDIATE")
+    outcome = {}
+
+    def apply():
+        try:
+            recipient.apply_fenced(
+                lease_proof=b"proof", operation_id="op-1",
+                resource_id="account-1", canonical_payload=b"first",
+            )
+            outcome["result"] = "committed"
+        except RecipientFenceRejected as error:
+            outcome["result"] = str(error)
+
+    worker = threading.Thread(target=apply, daemon=True)
+    try:
+        worker.start()
+        assert verified.wait(2)
+        # The preflight check has passed at t=100. Let the queued writer acquire
+        # SQLite only after the lease has expired at t=101.
+        now[0] = 101
+        blocker.execute("ROLLBACK")
+        worker.join(timeout=5)
+        assert not worker.is_alive()
+        assert outcome["result"] == "lease_expired_before_effect_commit"
+        assert recipient.read_resource("account-1") is None
+        assert recipient.highest_fence("account-1") is None
+    finally:
+        if worker.is_alive():
+            blocker.execute("ROLLBACK")
+            worker.join(timeout=5)
+        blocker.close()
+        recipient.close()
