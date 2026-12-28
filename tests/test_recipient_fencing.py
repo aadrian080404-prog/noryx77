@@ -209,8 +209,7 @@ def test_recipient_rechecks_lease_expiry_after_waiting_for_resource_transaction(
         worker.start()
         assert verified.wait(2)
         # The proof has been verified while the SQLite writer lock is held.
-        # Let the queued writer acquire
-        # SQLite only after the lease has expired at t=101.
+        # Release the queued writer only after the lease has expired at t=101.
         now[0] = 101
         blocker.execute("ROLLBACK")
         worker.join(timeout=5)
