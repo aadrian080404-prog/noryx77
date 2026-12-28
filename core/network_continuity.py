@@ -204,6 +204,41 @@ class NetworkAdmission:
     reason: str
 
 
+class NetworkContinuityController:
+    """Admission facade that obtains evidence only from a trusted runtime source.
+
+    Request handlers pass an action class, never an evidence object or a set of
+    caller-controlled booleans. The evidence provider is an internal adapter
+    that must read authoritative subsystem state.
+    """
+
+    def __init__(
+        self,
+        *,
+        evidence_provider: Callable[[], NetworkContinuityEvidence],
+        evidence_verifier: Callable[[NetworkContinuityEvidence], bool],
+    ) -> None:
+        if not callable(evidence_provider):
+            raise TypeError("network_evidence_provider_required")
+        if not callable(evidence_verifier):
+            raise TypeError("network_evidence_verifier_required")
+        self._evidence_provider = evidence_provider
+        self._evidence_verifier = evidence_verifier
+
+    def admit(self, action: NetworkAction) -> NetworkAdmission:
+        if type(action) is not NetworkAction:
+            raise TypeError("network_action_required")
+        try:
+            evidence = self._evidence_provider()
+        except Exception:
+            return NetworkAdmission(NetworkDecision.DENY, "network_evidence_unavailable")
+        if type(evidence) is not NetworkContinuityEvidence:
+            return NetworkAdmission(NetworkDecision.DENY, "network_evidence_malformed")
+        return evaluate_network_admission(
+            action, evidence, evidence_verifier=self._evidence_verifier,
+        )
+
+
 def _federation_ready(evidence: NetworkContinuityEvidence) -> bool:
     return (
         evidence.link_available
