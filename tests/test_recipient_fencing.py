@@ -220,7 +220,7 @@ def test_recipient_rechecks_lease_expiry_after_waiting_for_resource_transaction(
         blocker.execute("ROLLBACK")
         worker.join(timeout=5)
         assert not worker.is_alive()
-        assert outcome["result"] == "lease_expired_before_effect_commit"
+        assert outcome["result"] == "lease_expired_or_inactive_before_effect_commit"
         assert recipient.read_resource("account-1") is None
         assert recipient.highest_fence("account-1") is None
     finally:
