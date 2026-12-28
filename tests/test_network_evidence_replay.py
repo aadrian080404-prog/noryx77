@@ -107,17 +107,22 @@ def test_replay_guard_rechecks_expiry_after_waiting_for_database_transaction(tmp
 
     path = str(tmp_path / "expiry-during-lock-wait.sqlite3")
     now = [100]
-    first_clock_check = threading.Event()
-    clock_calls = [0]
+    begin_attempted = threading.Event()
 
-    def clock():
-        clock_calls[0] += 1
-        value = now[0]
-        if clock_calls[0] == 1:
-            first_clock_check.set()
-        return value
+    guard = SQLiteNetworkEvidenceReplayGuard(path, clock=lambda: now[0])
+    underlying = guard._db
 
-    guard = SQLiteNetworkEvidenceReplayGuard(path, clock=clock)
+    class BeginObservedConnection:
+        def execute(self, sql, *args):
+            if sql == "BEGIN IMMEDIATE":
+                begin_attempted.set()
+            return underlying.execute(sql, *args)
+
+        def __getattr__(self, name):
+            return getattr(underlying, name)
+
+    # Observe the actual BEGIN call, not merely the worker's first clock read.
+    guard._db = BeginObservedConnection()
     blocker = sqlite3.connect(path, timeout=2, isolation_level=None)
     blocker.execute("BEGIN IMMEDIATE")
     result = {}
@@ -128,13 +133,15 @@ def test_replay_guard_rechecks_expiry_after_waiting_for_database_transaction(tmp
     worker = threading.Thread(target=consume, daemon=True)
     try:
         worker.start()
-        assert first_clock_check.wait(2)
+        assert begin_attempted.wait(2)
+        # The worker has entered BEGIN IMMEDIATE and is blocked behind the
+        # independent writer. Expire the evidence before allowing acquisition.
         now[0] = 150
         blocker.execute("ROLLBACK")
         worker.join(timeout=5)
         assert not worker.is_alive()
         assert result["accepted"] is False
-        assert guard._db.execute(
+        assert underlying.execute(
             "SELECT COUNT(*) FROM network_evidence_replay "
             "WHERE evidence_id='expires-while-queued'"
         ).fetchone() == (0,)
@@ -143,4 +150,5 @@ def test_replay_guard_rechecks_expiry_after_waiting_for_database_transaction(tmp
             blocker.execute("ROLLBACK")
             worker.join(timeout=5)
         blocker.close()
+        guard._db = underlying
         guard.close()
