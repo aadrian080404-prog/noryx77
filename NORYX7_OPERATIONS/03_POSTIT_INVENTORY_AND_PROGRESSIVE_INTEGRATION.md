@@ -3333,3 +3333,10 @@ The target is not completion of every NORYX7 subsystem. The target is a small, c
 - Regression test commits a recipient effect, corrupts the persisted receipt checksum through a separate SQLite connection, reopens the recipient and confirms replay is rejected while the already committed resource state remains unchanged.
 - Source/test commits: `93373fa` / `94cf97b`.
 - Scope: this is a deterministic corruption/tamper-evidence checksum, **not** a cryptographic signature, authenticated receipt, defense against an attacker able to rewrite both row and digest, remote provider proof, settlement finality or cross-database atomicity. Production use still requires independently authenticated receipt keys and recipient-side fencing at the actual provider boundary.
+
+
+### Recovery lease admission — independent SQLite instances (2026-12-29)
+- W02 / W05: extended the concurrency proof beyond two threads sharing one Python store object. Two independently opened `DurableExecutionLeaseStore` instances now race to acquire the same resource from the same SQLite file.
+- The regression asserts exactly one acquisition, one `recovery_resource_lease_held` denial, and exactly one durable active/indeterminate lease row. This exercises the database transaction and unique partial index across independent connections, not merely the in-process RLock.
+- Test commit: `4ac9baf`. It remains a single SQLite authority/database, not a distributed lease consensus protocol or remote recipient fence.
+- New exact HEAD `4ac9baf1f5ff7377f736cc42cf437bb6a521f4da` has a fresh six-workflow CI matrix queued/in progress; no result is carried forward from earlier commits.
