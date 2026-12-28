@@ -1394,3 +1394,50 @@ def test_provider_receipt_compare_and_commit_rejects_concurrent_operation_change
     assert ledger.get_provider_receipt_envelope("concurrent-receipt") is None
     ledger.close()
     second.close()
+
+
+def test_strict_receipt_policy_allows_only_locally_proven_pre_call_cancellations(tmp_path):
+    path = tmp_path / "strict-pre-call-cancellation.sqlite"
+    bootstrap = ProviderOperationLedger(str(path))
+    bootstrap.prepare(
+        "strict-prepared", principal_id="principal", capability="payment",
+        logical_target="merchant:prepared", payload={"amount": 1},
+    )
+    bootstrap.prepare(
+        "strict-dispatch", principal_id="principal", capability="payment",
+        logical_target="merchant:dispatch", payload={"amount": 2},
+    )
+    bootstrap.begin_attempt("strict-dispatch", "provider-receipt-test")
+    bootstrap.close()
+
+    now = 1_800_000_000
+    private = Ed25519PrivateKey.generate()
+    public = private.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    trust = ProviderReceiptTrustStore(
+        (ProviderReceiptKey("provider-receipt-test", "provider-key", 3, public),),
+        clock=lambda: now,
+    )
+    ledger = ProviderOperationLedger(
+        str(path),
+        provider_receipt_trust_store=trust,
+        provider_execution_context=lambda _operation_id: ("execution-1", 0),
+        require_provider_receipts=True,
+    )
+    try:
+        prepared = ledger.cancel_prepared("strict-prepared")
+        assert prepared.status == "not_dispatched"
+        assert prepared.attempt_count == 0
+        assert prepared.provider == ""
+
+        reserved = ledger.cancel_dispatch(
+            "strict-dispatch", provider="provider-receipt-test",
+        )
+        assert reserved.status == "not_applied"
+        assert reserved.attempt_count == 1
+        assert reserved.provider == "provider-receipt-test"
+        assert ledger.get_provider_receipt_envelope("strict-dispatch") is None
+    finally:
+        ledger.close()
