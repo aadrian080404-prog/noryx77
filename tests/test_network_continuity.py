@@ -5,6 +5,8 @@ from dataclasses import replace
 import pytest
 
 from core.network_continuity import (
+    AuthenticatedNetworkEvidenceVerifier,
+    NetworkEvidenceContext,
     NetworkAction,
     NetworkContinuityEvidence,
     NetworkDecision,
@@ -228,3 +230,99 @@ def test_claim_mutation_without_resigning_is_rejected():
     result = decide(NetworkAction.LOCAL_READ, tampered)
     assert result.decision is NetworkDecision.DENY
     assert result.reason == "network_evidence_unverified"
+
+
+
+def _authenticated_verifier(*, context=None, now=150, max_lifetime_seconds=120):
+    active = context or NetworkEvidenceContext(
+        node_id="node-a",
+        principal_id="principal-a",
+        runtime_id="runtime-a",
+        recovery_epoch=7,
+        state_version="state-12",
+        membership_epoch=4,
+    )
+    return AuthenticatedNetworkEvidenceVerifier(
+        context_provider=lambda: active,
+        authenticator_verifier=lambda tag, payload: hmac.compare_digest(
+            tag, hmac.new(_TEST_EVIDENCE_KEY, payload, hashlib.sha256).digest(),
+        ),
+        clock=lambda: now,
+        max_lifetime_seconds=max_lifetime_seconds,
+    )
+
+
+def test_authenticated_verifier_binds_fresh_runtime_context_and_signature():
+    verifier = _authenticated_verifier()
+    assert verifier(evidence()) is True
+    assert evaluate_network_admission(
+        NetworkAction.LOCAL_READ,
+        evidence(),
+        evidence_verifier=verifier,
+    ).decision is NetworkDecision.ALLOW_LOCAL
+
+
+@pytest.mark.parametrize(
+    "context",
+    [
+        NetworkEvidenceContext("node-b", "principal-a", "runtime-a", 7, "state-12", 4),
+        NetworkEvidenceContext("node-a", "principal-b", "runtime-a", 7, "state-12", 4),
+        NetworkEvidenceContext("node-a", "principal-a", "runtime-b", 7, "state-12", 4),
+        NetworkEvidenceContext("node-a", "principal-a", "runtime-a", 8, "state-12", 4),
+        NetworkEvidenceContext("node-a", "principal-a", "runtime-a", 7, "state-13", 4),
+        NetworkEvidenceContext("node-a", "principal-a", "runtime-a", 7, "state-12", 5),
+    ],
+)
+def test_authenticated_verifier_rejects_stale_or_substituted_active_context(context):
+    assert _authenticated_verifier(context=context)(evidence()) is False
+
+
+@pytest.mark.parametrize("now", [99, 200])
+def test_authenticated_verifier_rejects_not_yet_valid_or_expired_evidence(now):
+    assert _authenticated_verifier(now=now)(evidence()) is False
+
+
+def test_authenticated_verifier_rejects_excessive_evidence_lifetime():
+    assert _authenticated_verifier(max_lifetime_seconds=30)(evidence()) is False
+
+
+def test_authenticated_verifier_rejects_tampered_claims_and_signature():
+    original = evidence()
+    tampered = replace(original, state_version="other-state")
+    assert _authenticated_verifier()(tampered) is False
+    assert _authenticated_verifier()(evidence(authenticator=b"forged")) is False
+
+
+def test_authenticated_verifier_fails_closed_when_context_or_clock_is_invalid():
+    bad_context = AuthenticatedNetworkEvidenceVerifier(
+        context_provider=lambda: {"node_id": "node-a"},
+        authenticator_verifier=lambda _tag, _payload: True,
+        clock=lambda: 150,
+    )
+    bad_clock = AuthenticatedNetworkEvidenceVerifier(
+        context_provider=lambda: NetworkEvidenceContext(
+            "node-a", "principal-a", "runtime-a", 7, "state-12", 4,
+        ),
+        authenticator_verifier=lambda _tag, _payload: True,
+        clock=lambda: True,
+    )
+    assert bad_context(evidence()) is False
+    assert bad_clock(evidence()) is False
+
+
+def test_authenticated_verifier_requires_trusted_dependencies():
+    with pytest.raises(TypeError, match="network_evidence_context_provider_required"):
+        AuthenticatedNetworkEvidenceVerifier(
+            context_provider=None,
+            authenticator_verifier=lambda _tag, _payload: True,
+            clock=lambda: 150,
+        )
+    with pytest.raises(ValueError, match="invalid_network_evidence_max_lifetime"):
+        AuthenticatedNetworkEvidenceVerifier(
+            context_provider=lambda: NetworkEvidenceContext(
+                "node-a", "principal-a", "runtime-a", 7, "state-12", 4,
+            ),
+            authenticator_verifier=lambda _tag, _payload: True,
+            clock=lambda: 150,
+            max_lifetime_seconds=0,
+        )
