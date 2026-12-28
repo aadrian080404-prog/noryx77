@@ -1,4 +1,5 @@
 from hashlib import sha256
+import sqlite3
 
 import pytest
 
@@ -349,7 +350,7 @@ def test_reconciliation_rolls_back_all_rows_when_one_promotion_fails(tmp_path):
         """
     )
 
-    with pytest.raises(Exception, match="injected_promotion_failure"):
+    with pytest.raises(sqlite3.IntegrityError, match="injected_promotion_failure"):
         queue.reconcile(
             committed={"exec-1", "exec-2"},
             not_committed=set(),
