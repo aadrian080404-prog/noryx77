@@ -109,7 +109,7 @@ def root():
 def robots():
     if ROBOTS_FILE.is_file():
         return FileResponse(ROBOTS_FILE, media_type="text/plain; charset=utf-8")
-    return PlainTextResponse("User-agent: *\\nAllow: /\\nDisallow: /api/\\nSitemap: /sitemap.xml\\n")
+    return PlainTextResponse("User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: /sitemap.xml\n")
 
 
 @app.get("/sitemap.xml", include_in_schema=False)
