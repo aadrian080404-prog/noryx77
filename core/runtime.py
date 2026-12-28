@@ -238,6 +238,7 @@ class NORYXRuntime:
         queue_path: str | None = None,
         reconnect_evidence_verifier=None,
         sync_acknowledgement_trust_store=None,
+        network_continuity_controller=None,
     ) -> None:
         """Configure the canonical fail-closed offline runtime.
 
@@ -261,6 +262,7 @@ class NORYXRuntime:
             state_store=self.state,
             reconnect_evidence_verifier=reconnect_evidence_verifier,
             sync_acknowledgement_trust_store=sync_acknowledgement_trust_store,
+            network_continuity_controller=network_continuity_controller,
         )
         self.audit.record(
             "offline_runtime_configured",
