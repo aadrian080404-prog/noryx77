@@ -262,6 +262,7 @@ class OperationalNORYXRuntime(NORYXRuntime):
             "membership_reconfiguration_consensus_attested": False,
             "external_kms_attested": False,
             "os_egress_enforcement_attested": False,
+            "network_continuity_admission_enforced": False,
             "federated_consensus_attested": False,
         }
 
