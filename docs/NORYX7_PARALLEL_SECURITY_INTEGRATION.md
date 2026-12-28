@@ -250,3 +250,21 @@ network tests pass end-to-end.
   enforcement (`os_egress_enforcement_attested`). The current runtime reports
   both false. The in-process `EgressPolicy` peer check is not equivalent to an
   OS firewall or authenticated resolver-to-socket binding.
+
+
+### Authenticated NSCL evidence envelope
+
+- The evidence model now carries an evidence ID, principal ID, runtime ID,
+  Recovery epoch, local state version, issuance/expiry bounds and an opaque
+  authenticator in addition to the node and membership claims.
+- `canonical_bytes()` emits deterministic, versioned claims encoding. The
+  evidence verifier must authenticate those exact bytes and validate expiry
+  against a trusted clock, current principal/runtime identity, Recovery epoch,
+  local state version and membership epoch.
+- Tests reject principal/runtime substitution, stale Recovery epoch, state
+  substitution, forged authenticator and expired evidence. The test verifier
+  is intentionally a test double; no production signer, trust registry,
+  trusted clock or runtime adapter is claimed by this commit.
+- Existing production callers are still not composed with NSCL. The release
+  gate remains false until the owning subsystems supply and verify the
+  authenticator end-to-end.
