@@ -1,0 +1,130 @@
+from dataclasses import replace
+import hashlib
+
+import pytest
+
+from core.recovery_leases import DurableExecutionLease
+from core.recipient_fencing import RecipientFenceRejected, SQLiteFencedTestRecipient
+
+
+def _lease(*, operation="op-1", resource="account-1", payload=b"first", token=1, epoch=4, expiry=500):
+    return DurableExecutionLease(
+        execution_id=f"exec-{operation}", resource_id=resource,
+        action_digest=hashlib.sha256(payload).hexdigest(),
+        provider_operation_id=operation, recovery_epoch=epoch,
+        fencing_token=token, owner_id="node-A", expires_at=expiry, status="active",
+    )
+
+
+def _recipient(path, lease_by_proof, *, now=100):
+    return SQLiteFencedTestRecipient(
+        str(path), recipient_id="test-resource",
+        lease_verifier=lambda proof: lease_by_proof[proof],
+        clock=lambda: now,
+    )
+
+
+def test_recipient_commits_effect_and_fence_atomically_and_replay_returns_same_receipt(tmp_path):
+    payload = b"first"
+    lease = _lease(payload=payload)
+    recipient = _recipient(tmp_path / "recipient.db", {b"proof-1": lease})
+    first = recipient.apply_fenced(
+        lease_proof=b"proof-1", operation_id="op-1",
+        resource_id="account-1", canonical_payload=payload,
+    )
+    replay = recipient.apply_fenced(
+        lease_proof=b"proof-1", operation_id="op-1",
+        resource_id="account-1", canonical_payload=payload,
+    )
+    assert first == replay
+    assert recipient.read_resource("account-1") == (payload, 1)
+    assert recipient.highest_fence("account-1") == 1
+    recipient.close()
+
+
+def test_recipient_rejects_stale_executor_after_newer_fence_wins(tmp_path):
+    old_payload, new_payload = b"old", b"new"
+    old = _lease(operation="old-op", payload=old_payload, token=1)
+    new = _lease(operation="new-op", payload=new_payload, token=2)
+    recipient = _recipient(tmp_path / "recipient.db", {b"old": old, b"new": new})
+    recipient.apply_fenced(
+        lease_proof=b"new", operation_id="new-op",
+        resource_id="account-1", canonical_payload=new_payload,
+    )
+    with pytest.raises(RecipientFenceRejected, match="stale_fencing_token"):
+        recipient.apply_fenced(
+            lease_proof=b"old", operation_id="old-op",
+            resource_id="account-1", canonical_payload=old_payload,
+        )
+    assert recipient.read_resource("account-1") == (new_payload, 1)
+    recipient.close()
+
+
+@pytest.mark.parametrize("operation,payload,proof", [
+    ("different-op", b"same", b"proof"),
+    ("op-1", b"changed", b"proof"),
+])
+def test_recipient_rejects_same_fence_with_different_operation_or_payload(tmp_path, operation, payload, proof):
+    original = _lease(payload=b"same")
+    conflicting = _lease(operation=operation, payload=payload, token=1)
+    recipient = _recipient(tmp_path / "recipient.db", {b"proof": original, b"conflict": conflicting})
+    recipient.apply_fenced(
+        lease_proof=b"proof", operation_id="op-1",
+        resource_id="account-1", canonical_payload=b"same",
+    )
+    with pytest.raises(RecipientFenceRejected):
+        recipient.apply_fenced(
+            lease_proof=b"conflict", operation_id=operation,
+            resource_id="account-1", canonical_payload=payload,
+        )
+    assert recipient.read_resource("account-1") == (b"same", 1)
+    recipient.close()
+
+
+def test_recipient_rejects_wrong_resource_or_digest_binding(tmp_path):
+    lease = _lease()
+    recipient = _recipient(tmp_path / "recipient.db", {b"proof": lease})
+    with pytest.raises(RecipientFenceRejected, match="lease_request_binding_invalid"):
+        recipient.apply_fenced(
+            lease_proof=b"proof", operation_id="op-1",
+            resource_id="other-account", canonical_payload=b"first",
+        )
+    with pytest.raises(RecipientFenceRejected, match="lease_request_binding_invalid"):
+        recipient.apply_fenced(
+            lease_proof=b"proof", operation_id="op-1",
+            resource_id="account-1", canonical_payload=b"tampered",
+        )
+    assert recipient.read_resource("account-1") is None
+    recipient.close()
+
+
+def test_recipient_rejects_invalid_or_expired_proof_without_effect(tmp_path):
+    lease = _lease(expiry=100)
+    recipient = _recipient(tmp_path / "recipient.db", {b"expired": lease}, now=100)
+    with pytest.raises(RecipientFenceRejected, match="lease_request_binding_invalid"):
+        recipient.apply_fenced(
+            lease_proof=b"expired", operation_id="op-1",
+            resource_id="account-1", canonical_payload=b"first",
+        )
+    assert recipient.read_resource("account-1") is None
+    recipient.close()
+
+
+def test_recipient_fence_and_idempotency_survive_restart(tmp_path):
+    lease = _lease()
+    path = tmp_path / "recipient.db"
+    first = _recipient(path, {b"proof": lease})
+    receipt = first.apply_fenced(
+        lease_proof=b"proof", operation_id="op-1",
+        resource_id="account-1", canonical_payload=b"first",
+    )
+    first.close()
+    second = _recipient(path, {b"proof": lease})
+    replay = second.apply_fenced(
+        lease_proof=b"proof", operation_id="op-1",
+        resource_id="account-1", canonical_payload=b"first",
+    )
+    assert replay == receipt
+    assert second.highest_fence("account-1") == 1
+    assert second.read_resource("account-1") == (b"first", 1)
+    second.close()
