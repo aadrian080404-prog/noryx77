@@ -122,4 +122,93 @@ class NoryxGatewayClientTest {
         assertEquals(1, requests)
         assertEquals(0, sessionRequests)
     }
+    @Test
+    fun validChallengeSignsExactSessionBodyAndSubmitsBoundProofHeaders() {
+        var requests = 0
+        var signingCalls = 0
+        var submittedHeaders: Map<String, String>? = null
+        val statement = "noryx7-proof-statement".toByteArray()
+        val signature = ByteArray(64) { (it + 1).toByte() }
+        val signer = object : PrincipalProofSigner {
+            override val keyId = "enrolled-device-key"
+            override val keyVersion = 3
+            override fun sign(value: ByteArray): ByteArray {
+                signingCalls += 1
+                assertEquals(statement.toList(), value.toList())
+                return signature
+            }
+        }
+        val transport = object : NoryxGatewayClient.Transport {
+            override fun request(
+                method: String,
+                path: String,
+                body: String,
+                bearerToken: String?,
+            ): NoryxGatewayClient.Response {
+                requests += 1
+                assertEquals("POST", method)
+                assertEquals("/v1/session/challenge", path)
+                val challengeRequest = org.json.JSONObject(body)
+                assertEquals("enrolled-device-key", challengeRequest.getString("key_id"))
+                assertEquals(3, challengeRequest.getInt("key_version"))
+                val exactSessionBytes = java.util.Base64.getDecoder()
+                    .decode(challengeRequest.getString("session_body_b64"))
+                val digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(exactSessionBytes).joinToString("") { "%02x".format(it) }
+                return NoryxGatewayClient.Response(
+                    200,
+                    org.json.JSONObject()
+                        .put("status", "challenge_issued")
+                        .put("challenge_id", "challenge-valid")
+                        .put("statement_b64", java.util.Base64.getEncoder().encodeToString(statement))
+                        .put("expires_at", System.currentTimeMillis() / 1000L + 60)
+                        .put("body_sha256", digest)
+                        .toString(),
+                )
+            }
+
+            override fun requestWithHeaders(
+                method: String,
+                path: String,
+                body: String,
+                bearerToken: String?,
+                headers: Map<String, String>,
+            ): NoryxGatewayClient.Response {
+                requests += 1
+                submittedHeaders = headers
+                assertEquals("POST", method)
+                assertEquals("/v1/session", path)
+                assertEquals(null, bearerToken)
+                assertEquals("noryx-browser-android", org.json.JSONObject(body).getString("client_id"))
+                return NoryxGatewayClient.Response(
+                    200,
+                    org.json.JSONObject()
+                        .put("status", "session_issued")
+                        .put("client_id", "noryx-browser-android")
+                        .put("authenticated", true)
+                        .put("session_token", "opaque-session-token")
+                        .toString(),
+                )
+            }
+        }
+        val client = NoryxGatewayClient(
+            baseUrl = "https://gateway.example",
+            clientId = "noryx-browser-android",
+            transport = transport,
+            proofSigner = signer,
+        )
+
+        val result = client.authenticate()
+
+        assertEquals(true, result.authenticated)
+        assertEquals("noryx-browser-android", result.clientId)
+        assertEquals(2, requests)
+        assertEquals(1, signingCalls)
+        assertEquals("challenge-valid", submittedHeaders?.get("X-NORYX7-Challenge-ID"))
+        assertEquals(
+            java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(signature),
+            submittedHeaders?.get("X-NORYX7-Signature"),
+        )
+    }
+
 }
