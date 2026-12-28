@@ -131,6 +131,74 @@ class NetworkContinuityEvidence:
 
 
 @dataclass(frozen=True, slots=True)
+class NetworkEvidenceContext:
+    """Authoritative current identity/state supplied by the owning runtime."""
+
+    node_id: str
+    principal_id: str
+    runtime_id: str
+    recovery_epoch: int
+    state_version: str
+    membership_epoch: int | None
+
+
+class AuthenticatedNetworkEvidenceVerifier:
+    """Bind signed evidence to a fresh authoritative runtime context.
+
+    The caller must provide a real trust-root-backed authenticator verifier,
+    a current-context reader owned by the runtime, and a trusted clock. This
+    class deliberately creates no keys and accepts no context from a request.
+    """
+
+    def __init__(
+        self,
+        *,
+        context_provider: Callable[[], NetworkEvidenceContext],
+        authenticator_verifier: Callable[[bytes, bytes], bool],
+        clock: Callable[[], int],
+        max_lifetime_seconds: int = 60,
+    ) -> None:
+        if not callable(context_provider):
+            raise TypeError("network_evidence_context_provider_required")
+        if not callable(authenticator_verifier):
+            raise TypeError("network_evidence_authenticator_verifier_required")
+        if not callable(clock):
+            raise TypeError("network_evidence_trusted_clock_required")
+        if type(max_lifetime_seconds) is not int or not 1 <= max_lifetime_seconds <= 3600:
+            raise ValueError("invalid_network_evidence_max_lifetime")
+        self._context_provider = context_provider
+        self._authenticator_verifier = authenticator_verifier
+        self._clock = clock
+        self._max_lifetime_seconds = max_lifetime_seconds
+
+    def __call__(self, evidence: NetworkContinuityEvidence) -> bool:
+        if type(evidence) is not NetworkContinuityEvidence:
+            return False
+        context = self._context_provider()
+        if type(context) is not NetworkEvidenceContext:
+            return False
+        now = self._clock()
+        if type(now) is not int or now < 0:
+            return False
+        if not evidence.issued_at <= now < evidence.expires_at:
+            return False
+        if evidence.expires_at - evidence.issued_at > self._max_lifetime_seconds:
+            return False
+        if (
+            evidence.node_id != context.node_id
+            or evidence.principal_id != context.principal_id
+            or evidence.runtime_id != context.runtime_id
+            or evidence.recovery_epoch != context.recovery_epoch
+            or evidence.state_version != context.state_version
+            or evidence.membership_epoch != context.membership_epoch
+        ):
+            return False
+        return self._authenticator_verifier(
+            evidence.authenticator, evidence.canonical_bytes(),
+        ) is True
+
+
+@dataclass(frozen=True, slots=True)
 class NetworkAdmission:
     decision: NetworkDecision
     reason: str
