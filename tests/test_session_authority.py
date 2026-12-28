@@ -249,3 +249,46 @@ def test_authenticated_session_rejects_body_different_from_signed_digest(monkeyp
         )
     proof.close()
     registry.close()
+
+
+def test_gateway_proof_authority_disables_legacy_bootstrap_session(tmp_path):
+    from types import SimpleNamespace
+
+    from gateway.principal_proof import PrincipalKeyRegistry, PrincipalProofAuthority
+    from gateway.server import NoryxGateway
+
+    registry_path = str(tmp_path / "principal-proof.sqlite")
+    registry = PrincipalKeyRegistry(sqlite_path=registry_path)
+    proof = PrincipalProofAuthority(
+        registry,
+        audience="noryx7-gateway",
+        sqlite_path=registry_path,
+    )
+    gateway = NoryxGateway(
+        runtime_adapter=SimpleNamespace(protected_profile_enabled=False),
+        bootstrap_token="bootstrap-secret",
+        signing_secret="session-signing-secret",
+        principal_proof_authority=proof,
+    )
+    try:
+        with pytest.raises(SessionError, match="authenticated_session_proof_required"):
+            gateway.create_session(
+                bootstrap_token="bootstrap-secret",
+                client_id="legacy-browser",
+            )
+    finally:
+        proof.close()
+        registry.close()
+
+
+def test_gateway_protected_runtime_cannot_start_without_durable_proof_authority():
+    from types import SimpleNamespace
+
+    from gateway.server import NoryxGateway
+
+    with pytest.raises(ValueError, match="principal_proof_authority_required_for_protected_profile"):
+        NoryxGateway(
+            runtime_adapter=SimpleNamespace(protected_profile_enabled=True),
+            bootstrap_token="bootstrap-secret",
+            signing_secret="session-signing-secret",
+        )
