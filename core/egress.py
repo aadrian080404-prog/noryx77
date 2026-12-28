@@ -401,6 +401,16 @@ class EgressPolicy:
                 evidence.authenticator, evidence.canonical_bytes(),
             ) is not True:
                 return False
+            # Signature verification may be slow or block on an external
+            # trust adapter. Recheck the validity window immediately before
+            # using the resolver snapshot to authorize the connected peer.
+            verified_at = clock()
+            if (
+                type(verified_at) is not int
+                or verified_at < 0
+                or not evidence.issued_at <= verified_at < evidence.expires_at
+            ):
+                return False
         except Exception:
             return False
         return self.authorize_connected_peer(
