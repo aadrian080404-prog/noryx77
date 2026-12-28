@@ -266,10 +266,12 @@ def _authenticated_verifier(*, context=None, now=150, max_lifetime_seconds=120):
 def test_authenticated_verifier_binds_fresh_runtime_context_and_signature():
     verifier = _authenticated_verifier()
     assert verifier(evidence()) is True
+    # Each admission consumes a one-time evidence identifier; use a
+    # freshly issued proof for the independent policy-decision assertion.
     assert evaluate_network_admission(
         NetworkAction.LOCAL_READ,
-        evidence(),
-        evidence_verifier=verifier,
+        evidence(evidence_id="evidence-2"),
+        evidence_verifier=_authenticated_verifier(),
     ).decision is NetworkDecision.ALLOW_LOCAL
 
 
