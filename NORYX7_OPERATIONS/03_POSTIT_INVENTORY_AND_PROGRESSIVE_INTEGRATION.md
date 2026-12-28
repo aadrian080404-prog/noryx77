@@ -3261,3 +3261,19 @@ The target is not completion of every NORYX7 subsystem. The target is a small, c
 - The bridge now converts exceptions from the defense authorization call into a deny result and validates the returned decision object, enum values, mode and reason before exposing an allow decision.
 - Added regression tests for a controller adapter that raises and one that returns a malformed allow-shaped mapping. Both fail closed.
 - Source/test commits: `ce9cc41` / `3b5303e`. These checks harden the in-process bridge only; they do not attest a remote controller, OS policy enforcement or external trust root.
+
+### Cross-boundary validation and resolver freshness recheck (2026-12-29)
+
+#### W01 / DefenseGate — malformed context containment
+- `DefenseGate.evaluate` now validates security envelope identifiers as exact UTF-8 strings with bounded encoded length. Mapping access, mapping iteration and `AccessRequest` construction are contained at the input boundary; malformed/custom mappings or invalid session identifiers return a deny result rather than escaping as exceptions.
+- Added regression coverage for oversized identifiers, lone-surrogate/non-UTF-8 identifiers, a context Mapping that raises during iteration, and oversized session identifiers.
+- Source/test commits: `485904b` / `e975bb6`.
+
+#### W08 / Egress — resolver evidence expiry during signature verification
+- Resolver evidence was checked for freshness before invoking the authenticator verifier, but not again after verification. A slow or blocking trust adapter could therefore complete after the evidence expiry and still pass the stale DNS snapshot to peer authorization.
+- The egress path now rereads the trusted clock after successful authentication and immediately before peer authorization; invalid clock values or evidence expired during verification are denied.
+- Added a connected-loopback regression test whose verifier advances the clock exactly to the evidence expiry. Source/test commits: `5168208` / `47e521e`.
+
+#### CI evidence
+- Exact current HEAD: `47e521eabfcb21c4d2e99d68ee188ae44517969b`. Its fresh six-workflow CI matrix was queued/pending at the time of this note. The preceding HEAD `e975bb6` had a Foundation run cancelled when the newer commit superseded it; no result from that superseded matrix is carried forward.
+- These are local fail-closed and freshness controls. They do not establish OS-wide egress enforcement, trusted production resolver roots, hardware key custody, or complete runtime composition.
