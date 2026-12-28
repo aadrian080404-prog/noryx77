@@ -52,3 +52,15 @@ def test_invalid_context_fails_closed():
     controller = DefenseController()
     decision = DefenseGate(controller).evaluate(envelope(context={"session_id": 123}))
     assert decision == {"allowed": False, "reason": "invalid_security_context"}
+
+
+def test_sensitive_risk_requires_explicit_review_before_defense_authorization():
+    controller = DefenseController()
+    decision = DefenseGate(controller).evaluate(envelope(risk="sensitive"))
+    assert decision == {"allowed": False, "reason": "risk_requires_explicit_review"}
+
+
+def test_unknown_risk_class_is_rejected_before_defense_authorization():
+    controller = DefenseController()
+    decision = DefenseGate(controller).evaluate(envelope(risk="critical"))
+    assert decision == {"allowed": False, "reason": "invalid_security_risk"}
