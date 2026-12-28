@@ -3210,3 +3210,26 @@ The target is not completion of every NORYX7 subsystem. The target is a small, c
 - La catena canonica non può essere dichiarata chiusa finché non sono dimostrati nello stesso percorso: principal proof effettivamente composto; grant/approvazione utente; worker envelope e fencing verificato dal destinatario dell'effetto; provider idempotente con status reconciliation indipendente; commit durevole; pubblicazione memoria post-commit; audit e recovery su crash/replay/revoca.
 - Non è sicuro colmare i gap con wiring nominale, callback fidate per convenzione, chiavi ephemeral o booleani di readiness. I flag espliciti `false` nella security posture restano fail-closed fino a prove e test d'integrazione.
 - Nessuna modifica a `main` o alla baseline congelata; nessun deployment o claim di produzione.
+
+
+### Ciclo trasversale — serializzazione Recovery, fencing destinatario e replay idempotente (2026-12-29)
+
+#### W02 / W04 — Durable execution lease store
+- `DurableExecutionLeaseStore` ora serializza con un `threading.RLock` le operazioni sulla singola connessione SQLite condivisa tra thread: acquire, assert_current, settle, reconcile, mark_indeterminate e close.
+- Aggiunto test concorrente con due thread sulla stessa istanza: per la stessa risorsa un solo lease può essere acquisito; il secondo riceve `recovery_resource_lease_held`.
+- Commit sorgente `5bc9d8ba484d0fd8406e580032add6e1fad3f523`; test `f11d25174689a7bcd8ab990459426e28f412338d`.
+- Il lock protegge una singola connessione/istanza; non costituisce un protocollo di lease federato o un coordinatore multi-node.
+
+#### W02 / W05 / W12 — Recipient-side fencing e replay
+- `SQLiteFencedTestRecipient` ora ricontrolla lo stato attivo e la scadenza dopo aver acquisito la transazione SQLite e prima di un nuovo effetto; il tempo di attesa sul lock non estende la validità della lease.
+- Una ricevuta già committed può essere recuperata idempotentemente dopo scadenza/settlement, ma soltanto se operation ID, risorsa, digest, fencing token ed epoch coincidono. Una nuova operazione con lease scaduta o non attiva viene rifiutata.
+- La connessione SQLite del destinatario è usabile tra thread e le operazioni sulla stessa istanza sono serializzate con lock rientrante. La transazione atomica continua a valere solo per questo destinatario SQLite di riferimento.
+- Test aggiunti: scadenza mentre si attende `BEGIN IMMEDIATE` e recupero ricevuta dopo scadenza/settlement.
+- Commits sorgente/test iniziali `3c5c86c138577fb98aa9c181c2c7990a05c97ee3` / `e796d6ac77c204f3fe3e578d6e771070dbab62c4`; serializzazione destinatario `7a23936bd93f227c5554f639fbd63c74572f4fc8`.
+- La prima esecuzione CI sul precedente HEAD ha rilevato tre regressioni nei test del destinatario (contratto errore per lease già scaduta, connessione SQLite usata dal thread di test, caso di nuova operazione dopo settlement). Queste sono state corrette; la nuova CI sul HEAD `7a23936bd93f227c5554f639fbd63c74572f4fc8` è in corso e non viene anticipato alcun esito.
+
+#### Gate di verifica e limiti
+- Sul nuovo HEAD, Source Secrecy è completato con successo; NORYX7 tests, Core Verification, Runner Smoke e JARVIS Polyglot sono in esecuzione; Foundation Verification è pending all'ultimo controllo.
+- Il conteggio precedente di `2131 passed, 3 failed, 37 subtests passed` appartiene al HEAD intermedio che ha rivelato le regressioni e non è un risultato positivo.
+- Queste modifiche chiudono casi locali di concorrenza, scadenza e retry; non chiudono l'integrazione con provider reali, il fencing remoto, l'atomicità cross-database, la finalità finanziaria o il consenso federato.
+- PR #213 resta aperta e draft. `main` e la baseline congelata non sono stati modificati; nessun merge o deployment.
