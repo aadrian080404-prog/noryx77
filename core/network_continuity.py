@@ -218,6 +218,15 @@ class AuthenticatedNetworkEvidenceVerifier:
             evidence.authenticator, evidence.canonical_bytes(),
         ) is not True:
             return False
+        # Signature verification can block on a trust adapter. Recheck
+        # freshness immediately before consuming the replay identifier.
+        verified_at = self._clock()
+        if (
+            type(verified_at) is not int
+            or verified_at < 0
+            or not evidence.issued_at <= verified_at < evidence.expires_at
+        ):
+            return False
         # The guard must atomically consume evidence_id until expires_at in a
         # durable, shared authority. In-memory test guards are not production
         # replay protection.
