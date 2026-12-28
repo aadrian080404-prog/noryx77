@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from typing import Mapping
 
-from .defense import AccessRequest, DefenseController, TrustDecision
+from .defense import AccessRequest, DefenseController, DefenseDecision, DefenseMode, TrustDecision
 
 
 @dataclass(frozen=True)
@@ -64,7 +64,18 @@ class DefenseGate:
             target=envelope.target_zone if envelope.source_zone != envelope.target_zone else "",
             session_id=session_id,
         )
-        decision = self._controller.authorize(request)
+        try:
+            decision = self._controller.authorize(request)
+        except Exception:
+            return {"allowed": False, "reason": "defense_authorization_failure"}
+        if (
+            type(decision) is not DefenseDecision
+            or type(decision.decision) is not TrustDecision
+            or type(decision.mode) is not DefenseMode
+            or type(decision.reason) is not str
+            or not decision.reason.strip()
+        ):
+            return {"allowed": False, "reason": "invalid_defense_decision"}
         return {
             "allowed": decision.decision is TrustDecision.ALLOW,
             "decision": decision.decision.value,
