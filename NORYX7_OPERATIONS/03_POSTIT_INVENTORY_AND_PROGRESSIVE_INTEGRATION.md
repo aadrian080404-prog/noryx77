@@ -3256,3 +3256,8 @@ The target is not completion of every NORYX7 subsystem. The target is a small, c
 - `DefenseGate` now accepts only the defined `normal` class at this bridge. `sensitive` fails closed with `risk_requires_explicit_review`; unknown classes fail with `invalid_security_risk`. This is intentionally conservative because this bridge currently has no signed, independently verifiable elevated-risk approval token.
 - Added regression tests for both sensitive and unknown risk. Source/test commits: `6d4b8de` / `041154f`.
 - CI for exact HEAD `041154f4f661e2331612741f465184a182ed06b2` was queued at the time of this update; no result is anticipated.
+
+#### DefenseGate — adapter failure and malformed-decision containment
+- The bridge now converts exceptions from the defense authorization call into a deny result and validates the returned decision object, enum values, mode and reason before exposing an allow decision.
+- Added regression tests for a controller adapter that raises and one that returns a malformed allow-shaped mapping. Both fail closed.
+- Source/test commits: `ce9cc41` / `3b5303e`. These checks harden the in-process bridge only; they do not attest a remote controller, OS policy enforcement or external trust root.
