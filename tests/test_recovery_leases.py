@@ -439,6 +439,57 @@ def test_settlement_rechecks_expiry_after_verifier_returns(tmp_path, monkeypatch
         store.close()
         recovery.close()
 
+def test_independent_lease_store_instances_serialize_resource_claims(tmp_path):
+    path, recovery, first_store = setup_store(tmp_path)
+    second_store = DurableExecutionLeaseStore(
+        path,
+        reconciliation_verifier=lambda lease, outcome, digest:
+            type(lease).__name__ == "DurableExecutionLease"
+            and outcome in {"committed", "not_applied"}
+            and digest == PROOF,
+    )
+    barrier = threading.Barrier(2)
+    outcomes = []
+    outcomes_lock = threading.Lock()
+
+    def claim(store, execution, owner):
+        barrier.wait(timeout=5)
+        try:
+            lease = store.acquire(
+                execution_id=execution, resource_id="provider:multi-instance",
+                action_digest=DIGEST, provider_operation_id=f"op-{execution}",
+                recovery_epoch=0, owner_id=owner, now=100,
+            )
+            outcome = ("acquired", lease.fencing_token)
+        except PermissionError as error:
+            outcome = ("denied", str(error))
+        with outcomes_lock:
+            outcomes.append(outcome)
+
+    threads = [
+        threading.Thread(target=claim, args=(first_store, "multi-a", "node-a")),
+        threading.Thread(target=claim, args=(second_store, "multi-b", "node-b")),
+    ]
+    try:
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=10)
+        assert all(not thread.is_alive() for thread in threads)
+        assert sum(item[0] == "acquired" for item in outcomes) == 1
+        assert sum(item[0] == "denied" for item in outcomes) == 1
+        assert ("denied", "recovery_resource_lease_held") in outcomes
+        assert first_store._db.execute(
+            "SELECT COUNT(*) FROM recovery_execution_leases "
+            "WHERE resource_id=? AND status IN ('active','indeterminate')",
+            ("provider:multi-instance",),
+        ).fetchone() == (1,)
+    finally:
+        first_store.close()
+        second_store.close()
+        recovery.close()
+
+
 def test_same_lease_store_serializes_concurrent_threads_on_one_sqlite_connection(tmp_path):
     _, recovery, store = setup_store(tmp_path)
     barrier = threading.Barrier(2)
