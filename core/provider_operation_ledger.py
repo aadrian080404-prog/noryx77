@@ -355,7 +355,8 @@ class ProviderOperationLedger:
                 previous_digest = digest
 
             allowed = {
-                "prepared": {"dispatched"},
+                "prepared": {"dispatched", "not_dispatched"},
+                "not_dispatched": {"dispatched"},
                 "dispatched": {
                     "succeeded", "not_applied", "indeterminate",
                     "reconciled_applied", "reconciled_not_applied",
