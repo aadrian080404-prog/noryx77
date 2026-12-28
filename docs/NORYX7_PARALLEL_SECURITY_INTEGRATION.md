@@ -419,3 +419,21 @@ underlying identity, freshness and anti-replay dependencies are trustworthy.
   membership substitution across process restart. It does not implement a
   legitimate epoch-transition protocol, old/new quorum handoff, node
   enrollment/revocation, network consensus or split-brain resolution.
+
+## Offline admission epoch-drift and agent-mesh routing checkpoint (2026-12-29)
+
+- Added an adversarial offline-runtime test that changes the authoritative Recovery
+  epoch during local computation. The commit-boundary NSCL admission receives
+  evidence still bound to the previous epoch and must deny the state commit.
+  The expected result is a rejected operation, no state commit, and no queued
+  sync record. This tests the re-admission boundary; it does not provide a
+  production Recovery evidence producer or a hardware-backed trust root.
+- Added focused AgentMesh tests for deterministic per-role round-robin selection,
+  role isolation (no fallback to a different role), duplicate identity rejection,
+  malformed task rejection, and independent role cursors.
+- AgentMesh remains an in-process bounded role router. These tests do not establish
+  distributed scheduling, node authentication, remote transport, health leases,
+  execution isolation, or authorization to perform the routed task. A selected
+  agent must still pass the independent ActionGate/identity/Recovery controls.
+- Exact-head CI is required before either test addition is considered validated.
+
