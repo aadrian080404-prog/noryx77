@@ -172,6 +172,7 @@ class AuthenticatedNetworkEvidenceVerifier:
         *,
         context_provider: Callable[[], NetworkEvidenceContext],
         authenticator_verifier: Callable[[bytes, bytes], bool],
+        replay_guard: Callable[[str, int], bool],
         clock: Callable[[], int],
         max_lifetime_seconds: int = 60,
     ) -> None:
@@ -179,12 +180,15 @@ class AuthenticatedNetworkEvidenceVerifier:
             raise TypeError("network_evidence_context_provider_required")
         if not callable(authenticator_verifier):
             raise TypeError("network_evidence_authenticator_verifier_required")
+        if not callable(replay_guard):
+            raise TypeError("network_evidence_replay_guard_required")
         if not callable(clock):
             raise TypeError("network_evidence_trusted_clock_required")
         if type(max_lifetime_seconds) is not int or not 1 <= max_lifetime_seconds <= 3600:
             raise ValueError("invalid_network_evidence_max_lifetime")
         self._context_provider = context_provider
         self._authenticator_verifier = authenticator_verifier
+        self._replay_guard = replay_guard
         self._clock = clock
         self._max_lifetime_seconds = max_lifetime_seconds
 
@@ -210,9 +214,14 @@ class AuthenticatedNetworkEvidenceVerifier:
             or evidence.membership_epoch != context.membership_epoch
         ):
             return False
-        return self._authenticator_verifier(
+        if self._authenticator_verifier(
             evidence.authenticator, evidence.canonical_bytes(),
-        ) is True
+        ) is not True:
+            return False
+        # The guard must atomically consume evidence_id until expires_at in a
+        # durable, shared authority. In-memory test guards are not production
+        # replay protection.
+        return self._replay_guard(evidence.evidence_id, evidence.expires_at) is True
 
 
 @dataclass(frozen=True, slots=True)
