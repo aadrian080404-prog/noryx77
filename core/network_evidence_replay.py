@@ -58,9 +58,19 @@ class SQLiteNetworkEvidenceReplayGuard:
                 if type(now) is not int or now < 0 or expires_at <= now:
                     return False
                 self._db.execute("BEGIN IMMEDIATE")
+                # BEGIN IMMEDIATE may wait behind another writer. Re-read the
+                # trusted clock after acquiring the transaction so evidence
+                # cannot be consumed after its signed expiry while queued.
+                committed_at = self._clock()
+                if (
+                    type(committed_at) is not int or committed_at < 0
+                    or expires_at <= committed_at
+                ):
+                    self._db.execute("ROLLBACK")
+                    return False
                 self._db.execute(
                     "DELETE FROM network_evidence_replay WHERE expires_at<=?",
-                    (now,),
+                    (committed_at,),
                 )
                 self._db.execute(
                     "INSERT INTO network_evidence_replay(evidence_id,expires_at) "
