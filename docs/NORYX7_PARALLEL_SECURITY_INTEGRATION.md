@@ -59,3 +59,13 @@ A local preflight check, an executor-side lease check, a provider response witho
 7. Make encrypted state, key lifecycle and post-commit memory updates part of one explicit crash-recovery acceptance suite.
 
 **Release rule:** keep external effects, federated execution and financial settlement unavailable until the recipient-side fence, atomic recovery/ledger semantics, trusted finality evidence and independent verification have been demonstrated end-to-end.
+
+## Recipient-boundary implementation checkpoint (2026-12-28)
+
+A stateful SQLite test recipient now exists at `core/recipient_fencing.py`, with adversarial coverage in `tests/test_recipient_fencing.py`. It verifies an opaque lease proof through a required verifier callback, binds the returned durable lease to the operation/resource/action digest/expiry, and atomically commits the test resource value, monotonic recipient fence, and idempotency receipt in one SQLite transaction.
+
+Covered cases include stale executor rejection after a newer fence, same-operation replay returning the original receipt without a second resource mutation, same-fence operation/payload conflict, wrong resource/digest, expired proof, and restart persistence.
+
+This is deliberately a **reference test recipient**, not a production provider adapter. Its receipt digest is an integrity identifier, not a cryptographic signature; the verifier callback must be composed with a real authenticated lease-proof authority; and SQLite atomicity applies only to this test resource. It does not prove atomicity for a remote provider or external financial settlement. The readiness gate `provider_fencing_enforced_at_effect_recipient` must remain false until each real effect recipient enforces and proves the equivalent contract.
+
+The new implementation and tests are on the PR integration branch and require exact-HEAD CI before being treated as verified.
