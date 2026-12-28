@@ -348,3 +348,14 @@ network tests pass end-to-end.
 - Production still requires authenticated clock provenance, encrypted
   storage/key lifecycle as appropriate, operational backup/recovery, and
   wiring this guard into the actual runtime-created verifier.
+
+
+### External-effect readiness decomposition
+
+The external-effect readiness gate now separately requires positive evidence
+for the NSCL authenticator, authoritative context provider, durable replay
+guard and trusted clock, in addition to enforced admission itself. The
+operational runtime reports all four as false until real adapters are
+composed. This prevents a future implementation from treating a single
+`network_continuity_admission_enforced` boolean as sufficient proof that the
+underlying identity, freshness and anti-replay dependencies are trustworthy.
