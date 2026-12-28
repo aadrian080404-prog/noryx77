@@ -438,3 +438,40 @@ def test_settlement_rechecks_expiry_after_verifier_returns(tmp_path, monkeypatch
     finally:
         store.close()
         recovery.close()
+
+def test_same_lease_store_serializes_concurrent_threads_on_one_sqlite_connection(tmp_path):
+    _, recovery, store = setup_store(tmp_path)
+    barrier = threading.Barrier(2)
+    outcomes = []
+    outcomes_lock = threading.Lock()
+
+    def claim(execution, owner):
+        barrier.wait(timeout=5)
+        try:
+            lease = store.acquire(
+                execution_id=execution, resource_id="provider:one-connection",
+                action_digest=DIGEST, provider_operation_id=f"op-{execution}",
+                recovery_epoch=0, owner_id=owner, now=100,
+            )
+            outcome = ("acquired", lease.fencing_token)
+        except PermissionError as error:
+            outcome = ("denied", str(error))
+        with outcomes_lock:
+            outcomes.append(outcome)
+
+    threads = [
+        threading.Thread(target=claim, args=("same-db-a", "node-a")),
+        threading.Thread(target=claim, args=("same-db-b", "node-b")),
+    ]
+    try:
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=10)
+        assert all(not thread.is_alive() for thread in threads)
+        assert sum(item[0] == "acquired" for item in outcomes) == 1
+        assert sum(item[0] == "denied" for item in outcomes) == 1
+        assert ("denied", "recovery_resource_lease_held") in outcomes
+    finally:
+        store.close()
+        recovery.close()
