@@ -3340,3 +3340,16 @@ The target is not completion of every NORYX7 subsystem. The target is a small, c
 - The regression asserts exactly one acquisition, one `recovery_resource_lease_held` denial, and exactly one durable active/indeterminate lease row. This exercises the database transaction and unique partial index across independent connections, not merely the in-process RLock.
 - Test commit: `4ac9baf`. It remains a single SQLite authority/database, not a distributed lease consensus protocol or remote recipient fence.
 - New exact HEAD `4ac9baf1f5ff7377f736cc42cf437bb6a521f4da` has a fresh six-workflow CI matrix queued/in progress; no result is carried forward from earlier commits.
+
+
+### StateJournal / StateStore — stale independent snapshot containment (2026-12-29)
+- W03 / W05: two independently initialized `StateStore` instances can observe the same starting journal sequence. The journal's `BEGIN IMMEDIATE` plus monotonic sequence check rejects a stale append from the second instance.
+- Added regression test: first store commits sequence 1; stale second store attempts sequence 1 and receives `state_journal_sequence_conflict`. Crucially, its in-memory map/version remain unchanged (no memory publication before durable append). Reconstructing a fresh StateStore from the journal recovers sequence 1 and can append sequence 2.
+- Test commit: `ac6ea71`.
+- This is fail-closed conflict detection and restart/reload recovery, not transparent multi-writer consensus. A stale live StateStore must be reconstructed/refreshed; this test does not provide automatic cross-instance merge or atomic commit with ProviderOperationLedger/Recovery.
+
+#### Exact-head CI evidence and outstanding gate
+- On the immediately preceding exact HEAD `b6202ddb2344868b174d48e25d2d5afcbd519ae4`, Core Verification and NORYX7 Tests both completed successfully: **2,158 passed + 37 subtests passed** each. JARVIS Python/Rust/Go, Source Secrecy and Runner Smoke also succeeded.
+- Foundation Verification for that HEAD was cancelled before a job started. It is not counted as passed.
+- The new test commit `ac6ea7175c32e1f276cb5ff3a2783a4ae14e074c` is the current code/test HEAD. At the time of this note, no Actions run was returned for that exact SHA; therefore the new regression has not yet been CI-verified. Prior results are not transferred to it.
+- The provider ledger already has an independent-reconciler concurrency test across two SQLite instances; it remains a separate database from StateJournal and Recovery. No cross-database atomicity is claimed.
