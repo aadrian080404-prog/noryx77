@@ -69,3 +69,27 @@ Covered cases include stale executor rejection after a newer fence, same-operati
 This is deliberately a **reference test recipient**, not a production provider adapter. Its receipt digest is an integrity identifier, not a cryptographic signature; the verifier callback must be composed with a real authenticated lease-proof authority; and SQLite atomicity applies only to this test resource. It does not prove atomicity for a remote provider or external financial settlement. The readiness gate `provider_fencing_enforced_at_effect_recipient` must remain false until each real effect recipient enforces and proves the equivalent contract.
 
 The new implementation and tests are on the PR integration branch and require exact-HEAD CI before being treated as verified.
+
+### Cross-instance recipient race and Android proof-composition checkpoint (2026-12-28)
+
+- Added a two-connection/two-instance race test for one resource and one fencing
+  token with conflicting operation identities. Both calls synchronize before
+  entering SQLite; the expected invariant is exactly one committed mutation and
+  one fencing_token_conflict, with a single resource commit sequence. This
+  exercises SQLite BEGIN IMMEDIATE serialization across independent recipient
+  instances, not merely a shared Python lock.
+- This remains a local SQLite reference-resource test. It does not establish
+  provider-side enforcement, remote atomicity, crash-injection coverage,
+  signed receipt authenticity, or settlement finality.
+- Android client proof protocol code is present, and release authentication
+  fails closed when no PrincipalProofSigner is supplied. The current
+  MainActivity.createGatewayClient() constructs the client without a signer;
+  therefore the shipped UI path cannot complete proof-bound authentication.
+  No signer is fabricated here: a usable implementation requires an
+  authority-enrolled Android Keystore key, key enrollment/revocation lifecycle,
+  and a gateway authority configured with the matching trust registry.
+- Keep Android proof-bound gateway readiness false until the signer is wired
+  through the activity, enrollment is implemented, and end-to-end tests prove
+  challenge signing, key rotation/revocation, session binding, and rejection
+  after revocation. A protocol unit test with a mock signer is not enrollment
+  evidence.
