@@ -89,3 +89,33 @@ No segment is marked production-closed by this audit. Preserve fail-closed behav
 ## 7. Repository integrity
 
 At the reviewed code HEAD, PR #213 was open, draft and unmerged. `main` and `architecture-freeze-2026-09-06` are protected read-only targets. This audit does not authorize merge, deployment, or enabling protected production settings.
+
+
+## 8. Exact-head refresh — PR HEAD `17bd57d1fd8a3bdd41f1f7f802f674c876549eb2` (2026-12-28)
+
+### Repository and CI snapshot
+
+- PR #213 remains open, draft and unmerged; head branch: `integration/postit-inventory-2026-12-02`.
+- NORYX7 Tests: success.
+- NORYX7 Core Verification: success.
+- Foundation Verification: pending; the Actions API currently returns no jobs for this run, so no Foundation pass is claimed.
+- JARVIS Polyglot Verification: success.
+- Runner Smoke: success.
+- Source Secrecy: success.
+- Exact-head workflow state: 5/6 successful, 1 pending. This is not a fully green six-workflow gate.
+- `main` remains `7d900bc75843ea968aa5886d251dbfac83a5d93c`.
+- `architecture-freeze-2026-09-06` remains `0eb4994d951327625e1fe0590f44b54d90f7dd22`.
+
+### Android proof test — scope boundary
+
+Commit `17bd57d1fd8a3bdd41f1f7f802f674c876549eb2` adds an Android client test for a successful challenge/signature/session sequence. The test injects a test `PrincipalProofSigner` and verifies that the client signs the returned statement and submits the challenge ID and signature headers. This proves the client protocol contract under a test signer. It does **not** implement or prove a production Android Keystore signer, enrollment, key custody, revocation or MainActivity signer composition. The source-level Android integration gate therefore remains open.
+
+### Cross-fabric recheck
+
+- **W02/W04:** `RecoveryController.run_concurrent_if_normal()` still rejects SQLite-backed controllers with `durable_concurrent_admission_unavailable`. The process-local active-operation counter must not be presented as cross-process admission. Durable lease dispatch and recipient-side fencing remain unbound.
+- **W05/W12:** provider operation identity and local ledger/reconciliation primitives do not prove provider-side idempotency, signed finality or settlement. Unknown outcomes remain indeterminate.
+- **W03:** StateJournal and encrypted memory remain separate commit domains; no cross-database atomic commit is claimed.
+- **W01:** hosted gateway proof authority composition remains absent; the Android test does not close it.
+- **W06/W07/W08/W09/W10/W11:** independent verifier governance, trusted FINCH data, OS-level egress enforcement, external KMS/HSM, independent qualification authority and membership-reconfigurable consensus remain open as recorded above.
+
+This refresh is an evidence update only. Do not infer deployment readiness or close any W01–W12 gate from the successful component test workflows. A documentation commit advances the branch and requires a fresh exact-HEAD CI run.
