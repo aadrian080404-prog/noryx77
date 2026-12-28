@@ -145,7 +145,6 @@ class SQLiteFencedTestRecipient:
             or type(lease.fencing_token) is not int or lease.fencing_token < 1
             or type(lease.recovery_epoch) is not int or lease.recovery_epoch < 0
             or type(lease.expires_at) is not int
-            or (lease.status == "active" and int(self._clock()) >= lease.expires_at)
         ):
             raise RecipientFenceRejected("lease_request_binding_invalid")
 
