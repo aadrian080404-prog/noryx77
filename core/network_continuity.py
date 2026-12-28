@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
+from typing import Callable
 
 
 class NetworkAction(str, Enum):
@@ -71,6 +72,8 @@ class NetworkContinuityEvidence:
             type(self.membership_epoch) is not int or self.membership_epoch < 0
         ):
             raise ValueError("invalid_membership_epoch")
+        if self.reconciliation_required and self.reconciliation_complete:
+            raise ValueError("contradictory_reconciliation_state")
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,6 +96,8 @@ def _federation_ready(evidence: NetworkContinuityEvidence) -> bool:
 def evaluate_network_admission(
     action: NetworkAction,
     evidence: NetworkContinuityEvidence,
+    *,
+    evidence_verifier: Callable[[NetworkContinuityEvidence], bool],
 ) -> NetworkAdmission:
     """Return a conservative admission decision for one action class.
 
@@ -103,6 +108,14 @@ def evaluate_network_admission(
     """
     if type(action) is not NetworkAction or type(evidence) is not NetworkContinuityEvidence:
         raise TypeError("network_action_and_evidence_required")
+    if not callable(evidence_verifier):
+        raise TypeError("network_evidence_verifier_required")
+    try:
+        evidence_is_verified = evidence_verifier(evidence)
+    except Exception:
+        evidence_is_verified = False
+    if evidence_is_verified is not True:
+        return NetworkAdmission(NetworkDecision.DENY, "network_evidence_unverified")
 
     if action is NetworkAction.LOCAL_READ:
         if evidence.local_state_verified:
@@ -110,6 +123,8 @@ def evaluate_network_admission(
         return NetworkAdmission(NetworkDecision.DENY, "local_state_unverified")
 
     if action is NetworkAction.LOCAL_COMPUTE:
+        if evidence.reconciliation_required:
+            return NetworkAdmission(NetworkDecision.DENY, "reconciliation_in_progress")
         if not evidence.local_state_verified:
             return NetworkAdmission(NetworkDecision.DENY, "local_state_unverified")
         if evidence.link_available:
