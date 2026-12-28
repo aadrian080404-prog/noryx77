@@ -135,6 +135,11 @@ class SQLiteFencedTestRecipient:
 
         self._db.execute("BEGIN IMMEDIATE")
         try:
+            # The preflight clock check can become stale while BEGIN IMMEDIATE
+            # waits behind another writer. Recheck after acquiring the resource
+            # transaction so a lease that expired in the queue cannot commit.
+            if int(self._clock()) >= lease.expires_at:
+                raise RecipientFenceRejected("lease_expired_before_effect_commit")
             existing = self._db.execute(
                 "SELECT resource_id, action_digest, fencing_token, recovery_epoch, "
                 "outcome, commit_sequence, receipt_digest "
