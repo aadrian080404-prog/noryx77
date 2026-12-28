@@ -141,6 +141,23 @@ class NetworkEvidenceContext:
     state_version: str
     membership_epoch: int | None
 
+    def __post_init__(self) -> None:
+        for field in ("node_id", "principal_id", "runtime_id", "state_version"):
+            value = getattr(self, field)
+            if type(value) is not str or not value.strip():
+                raise ValueError(f"invalid_network_context_{field}")
+            try:
+                if len(value.encode("utf-8", errors="strict")) > 256:
+                    raise ValueError(f"invalid_network_context_{field}")
+            except UnicodeEncodeError:
+                raise ValueError(f"invalid_network_context_{field}") from None
+        if type(self.recovery_epoch) is not int or self.recovery_epoch < 0:
+            raise ValueError("invalid_network_context_recovery_epoch")
+        if self.membership_epoch is not None and (
+            type(self.membership_epoch) is not int or self.membership_epoch < 0
+        ):
+            raise ValueError("invalid_network_context_membership_epoch")
+
 
 class AuthenticatedNetworkEvidenceVerifier:
     """Bind signed evidence to a fresh authoritative runtime context.
