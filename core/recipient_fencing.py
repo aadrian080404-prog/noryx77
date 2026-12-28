@@ -13,6 +13,7 @@ import json
 import sqlite3
 import threading
 import time
+from functools import wraps
 from typing import Callable
 
 from .recovery_leases import DurableExecutionLease
@@ -35,6 +36,16 @@ class RecipientEffectReceipt:
 class RecipientFenceRejected(PermissionError):
     """The recipient rejected a stale, conflicting or unauthenticated request."""
 
+
+
+
+def _serialize_recipient_connection(method):
+    """Keep one SQLite connection's transaction boundary thread-safe."""
+    @wraps(method)
+    def wrapped(self, *args, **kwargs):
+        with self._lock:
+            return method(self, *args, **kwargs)
+    return wrapped
 
 class SQLiteFencedTestRecipient:
     """Atomic stateful resource used to test recipient-side fence enforcement.
@@ -103,6 +114,7 @@ class SQLiteFencedTestRecipient:
         ).encode("ascii")
         return hashlib.sha256(canonical).hexdigest()
 
+    @_serialize_recipient_connection
     def apply_fenced(
         self, *, lease_proof: bytes, operation_id: str,
         resource_id: str, canonical_payload: bytes,
@@ -224,6 +236,7 @@ class SQLiteFencedTestRecipient:
                 self._db.execute("ROLLBACK")
             raise
 
+    @_serialize_recipient_connection
     def read_resource(self, resource_id: str) -> tuple[bytes, int] | None:
         self._ensure_open()
         row = self._db.execute(
@@ -232,6 +245,7 @@ class SQLiteFencedTestRecipient:
         ).fetchone()
         return None if row is None else (row[0], row[1])
 
+    @_serialize_recipient_connection
     def highest_fence(self, resource_id: str) -> int | None:
         self._ensure_open()
         row = self._db.execute(
@@ -240,6 +254,7 @@ class SQLiteFencedTestRecipient:
         ).fetchone()
         return None if row is None else row[0]
 
+    @_serialize_recipient_connection
     def close(self) -> None:
         if not self._closed:
             self._db.close()
