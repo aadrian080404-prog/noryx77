@@ -243,3 +243,10 @@ network tests pass end-to-end.
   admission policy is still disconnected.
 - The readiness test matrix independently toggles this requirement, just as
   it does the provider and settlement requirements.
+
+
+- External-effect readiness also requires authenticated resolver provenance
+  (`egress_resolver_provenance_authenticated`) and attested OS-wide egress
+  enforcement (`os_egress_enforcement_attested`). The current runtime reports
+  both false. The in-process `EgressPolicy` peer check is not equivalent to an
+  OS firewall or authenticated resolver-to-socket binding.
