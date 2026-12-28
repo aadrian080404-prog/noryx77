@@ -128,3 +128,48 @@ def test_recipient_fence_and_idempotency_survive_restart(tmp_path):
     assert second.highest_fence("account-1") == 1
     assert second.read_resource("account-1") == (b"first", 1)
     second.close()
+
+
+
+def test_two_recipient_instances_serialize_conflicting_same_fence_race(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    path = tmp_path / "shared-recipient.db"
+    first_lease = _lease(operation="race-a", resource="shared", payload=b"alpha", token=7)
+    second_lease = _lease(operation="race-b", resource="shared", payload=b"beta", token=7)
+    first = _recipient(path, {b"first": first_lease})
+    second = _recipient(path, {b"second": second_lease})
+    barrier = Barrier(2)
+
+    def apply(recipient, proof, operation, payload):
+        barrier.wait(timeout=5)
+        try:
+            return recipient.apply_fenced(
+                lease_proof=proof,
+                operation_id=operation,
+                resource_id="shared",
+                canonical_payload=payload,
+            )
+        except RecipientFenceRejected as error:
+            return error
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = [
+                pool.submit(apply, first, b"first", "race-a", b"alpha"),
+                pool.submit(apply, second, b"second", "race-b", b"beta"),
+            ]
+            results = [future.result(timeout=10) for future in outcomes]
+
+        accepted = [result for result in results if not isinstance(result, Exception)]
+        rejected = [result for result in results if isinstance(result, RecipientFenceRejected)]
+        assert len(accepted) == 1
+        assert len(rejected) == 1
+        assert str(rejected[0]) == "fencing_token_conflict"
+        stored = first.read_resource("shared")
+        assert stored in {(b"alpha", 1), (b"beta", 1)}
+        assert first.highest_fence("shared") == 7
+    finally:
+        first.close()
+        second.close()
