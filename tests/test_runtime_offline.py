@@ -21,7 +21,8 @@ def _snapshot(principal: str, issued_at: int = 100) -> OfflineSnapshot:
     return OfflineSnapshot(**body, integrity_digest=hashlib.sha256(canonical).hexdigest())
 
 
-def _runtime(queue_path: str | None = None, *, reconnect_evidence_verifier=None) -> NORYXRuntime:
+def _runtime(queue_path: str | None = None, *, reconnect_evidence_verifier=None,
+             network_continuity_controller=None) -> NORYXRuntime:
     provider = InMemoryKeyProvider({"offline-1": b"K" * 32})
     cipher = AuthenticatedCipher(provider)
     runtime = NORYXRuntime(
@@ -40,6 +41,7 @@ def _runtime(queue_path: str | None = None, *, reconnect_evidence_verifier=None)
         clock=lambda: 100,
         queue_path=queue_path,
         reconnect_evidence_verifier=reconnect_evidence_verifier,
+        network_continuity_controller=network_continuity_controller,
     )
     return runtime
 
@@ -499,4 +501,88 @@ def test_offline_reconciliation_fences_concurrent_admission(tmp_path):
     worker.join(timeout=3)
     assert not worker.is_alive()
     assert outcome["value"] == {"promoted": 0, "discarded": 1}
+    runtime.close()
+
+
+def _network_controller(*, allow_compute=True):
+    import hashlib
+    import hmac
+    from dataclasses import replace
+    from core.network_continuity import (
+        AuthenticatedNetworkEvidenceVerifier,
+        NetworkContinuityController,
+        NetworkContinuityEvidence,
+        NetworkEvidenceContext,
+    )
+
+    key = b"offline-nscl-test-key"
+    used = set()
+    sequence = [0]
+    context = NetworkEvidenceContext(
+        node_id="node-a", principal_id="exec-1", runtime_id="runtime-a",
+        recovery_epoch=0, state_version="0", membership_epoch=None,
+    )
+
+    def provide():
+        sequence[0] += 1
+        provisional = NetworkContinuityEvidence(
+            node_id="node-a", evidence_id=f"offline-evidence-{sequence[0]}",
+            principal_id="exec-1", runtime_id="runtime-a", recovery_epoch=0,
+            state_version="0", issued_at=100, expires_at=150,
+            authenticator=b"placeholder", link_available=False,
+            local_state_verified=allow_compute,
+            offline_snapshot_verified=allow_compute, membership_epoch=None,
+            peer_identity_verified=False, quorum_verified=False,
+            reconciliation_required=False, reconciliation_complete=False,
+            recipient_fence_verified=False, external_effect_receipt_verified=False,
+            settlement_finality_verified=False,
+        )
+        tag = hmac.new(key, provisional.canonical_bytes(), hashlib.sha256).digest()
+        return replace(provisional, authenticator=tag)
+
+    verifier = AuthenticatedNetworkEvidenceVerifier(
+        context_provider=lambda: context,
+        authenticator_verifier=lambda tag, payload: hmac.compare_digest(
+            tag, hmac.new(key, payload, hashlib.sha256).digest(),
+        ),
+        replay_guard=lambda evidence_id, expires_at: (
+            False if evidence_id in used else not used.add(evidence_id)
+        ),
+        clock=lambda: 120, max_lifetime_seconds=60,
+    )
+    return NetworkContinuityController(
+        evidence_provider=provide, evidence_verifier=verifier,
+    )
+
+
+def test_runtime_offline_requires_authenticated_network_admission_when_configured():
+    runtime = _runtime(network_continuity_controller=_network_controller())
+    runtime.install_offline_snapshot(_snapshot("exec-1"))
+    task = TaskSpec("task-1", "local-analysis", "analyze", {"x": 1}, execution_id="exec-1")
+
+    result = runtime.run_offline(
+        task, capability="compute_local", local_executor=lambda task: "network-gated-result",
+    )
+
+    assert result["status"] == "completed"
+    assert result["state_commit"].state.status == "committed"
+    runtime.close()
+
+
+def test_runtime_offline_network_gate_denies_unverified_local_snapshot():
+    runtime = _runtime(network_continuity_controller=_network_controller(allow_compute=False))
+    runtime.install_offline_snapshot(_snapshot("exec-1"))
+    task = TaskSpec("task-1", "local-analysis", "analyze", {"x": 1}, execution_id="exec-1")
+    calls = []
+
+    result = runtime.run_offline(
+        task, capability="compute_local",
+        local_executor=lambda received: calls.append(received) or "must-not-run",
+    )
+
+    assert result["status"] == "rejected"
+    assert "network_continuity_local_compute" in result["reason"]
+    assert calls == []
+    assert len(runtime.state) == 0
+    assert len(runtime.offline.queue) == 0
     runtime.close()
