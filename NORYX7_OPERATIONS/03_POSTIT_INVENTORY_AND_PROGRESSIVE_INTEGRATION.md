@@ -3325,3 +3325,11 @@ The target is not completion of every NORYX7 subsystem. The target is a small, c
 - Restano aperti i trust root di produzione, KMS/HSM e ciclo chiavi, principal proof/enrollment hosted e Android, verifier semantico indipendente, provenienza FINCH, resolver autenticato, enforcement egress OS/radio, consenso e reconfiguration federati, riconciliazione e settlement finanziario esterni.
 - I risultati CI sopra si riferiscono esclusivamente all'HEAD indicato. Non sono prova di deployment, operatività multi-node, scalabilità o readiness di produzione.
 - PR #213 resta aperta e draft; `main` e la baseline congelata restano invariati. Nessun merge o deployment.
+
+
+### Recipient receipt replay — stored integrity verification (2026-12-29)
+- W02 / W05 / W12: idempotent replay previously checked operation/resource/digest/fencing token/epoch/outcome binding, then returned the stored receipt digest without recomputing it. A corrupted persisted digest could therefore be surfaced as if it were the original receipt.
+- Replay now recomputes the canonical receipt checksum from the verified request binding and stored sequence, validates a positive integer commit sequence and rejects mismatch with `stored_receipt_integrity_failed` before returning a receipt.
+- Regression test commits a recipient effect, corrupts the persisted receipt checksum through a separate SQLite connection, reopens the recipient and confirms replay is rejected while the already committed resource state remains unchanged.
+- Source/test commits: `93373fa` / `94cf97b`.
+- Scope: this is a deterministic corruption/tamper-evidence checksum, **not** a cryptographic signature, authenticated receipt, defense against an attacker able to rewrite both row and digest, remote provider proof, settlement finality or cross-database atomicity. Production use still requires independently authenticated receipt keys and recipient-side fencing at the actual provider boundary.
