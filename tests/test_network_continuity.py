@@ -11,6 +11,14 @@ from core.network_continuity import (
 def evidence(**overrides):
     values = {
         "node_id": "node-a",
+        "evidence_id": "evidence-1",
+        "principal_id": "principal-a",
+        "runtime_id": "runtime-a",
+        "recovery_epoch": 7,
+        "state_version": "state-12",
+        "issued_at": 100,
+        "expires_at": 200,
+        "authenticator": b"test-authenticator",
         "link_available": False,
         "local_state_verified": True,
         "offline_snapshot_verified": True,
@@ -33,7 +41,13 @@ def verify_bound_evidence(item):
     return (
         type(item) is NetworkContinuityEvidence
         and item.node_id == "node-a"
+        and item.principal_id == "principal-a"
+        and item.runtime_id == "runtime-a"
+        and item.recovery_epoch == 7
+        and item.state_version == "state-12"
         and item.membership_epoch == 4
+        and item.authenticator == b"test-authenticator"
+        and item.issued_at <= 150 < item.expires_at
     )
 
 
@@ -146,3 +160,48 @@ def test_stale_membership_epoch_is_rejected_by_evidence_provenance_verifier():
     )
     assert result.decision is NetworkDecision.DENY
     assert result.reason == "network_evidence_unverified"
+
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"principal_id": "other-principal"},
+        {"runtime_id": "other-runtime"},
+        {"recovery_epoch": 6},
+        {"state_version": "stale-state"},
+        {"authenticator": b"forged-authenticator"},
+        {"expires_at": 149},
+    ],
+)
+def test_evidence_provenance_rejects_context_substitution_and_expiry(changes):
+    result = decide(
+        NetworkAction.LOCAL_READ,
+        evidence(**changes),
+    )
+    assert result.decision is NetworkDecision.DENY
+    assert result.reason == "network_evidence_unverified"
+
+
+def test_evidence_canonical_encoding_binds_security_context():
+    original = evidence()
+    altered = evidence(recovery_epoch=8)
+    assert original.canonical_bytes() == evidence().canonical_bytes()
+    assert original.canonical_bytes() != altered.canonical_bytes()
+
+
+@pytest.mark.parametrize(
+    "changes,reason",
+    [
+        ({"evidence_id": ""}, "invalid_evidence_id"),
+        ({"principal_id": ""}, "invalid_principal_id"),
+        ({"runtime_id": ""}, "invalid_runtime_id"),
+        ({"recovery_epoch": True}, "invalid_recovery_epoch"),
+        ({"issued_at": True}, "invalid_issued_at"),
+        ({"expires_at": 100}, "invalid_evidence_validity_window"),
+        ({"authenticator": b""}, "invalid_evidence_authenticator"),
+    ],
+)
+def test_evidence_binding_fields_are_strictly_validated(changes, reason):
+    with pytest.raises(ValueError, match=reason):
+        evidence(**changes)
