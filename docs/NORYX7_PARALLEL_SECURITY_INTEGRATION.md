@@ -93,3 +93,75 @@ The new implementation and tests are on the PR integration branch and require ex
   challenge signing, key rotation/revocation, session binding, and rejection
   after revocation. A protocol unit test with a mock signer is not enrollment
   evidence.
+
+
+## Network Sovereignty & Continuity Layer (NSCL) — integration checkpoint (2026-12-28)
+
+NSCL is a cross-cutting admission and continuity layer, not a standalone network
+product and not a replacement for the existing offline, federation, Recovery,
+egress, or identity components.
+
+### Implemented policy boundary
+
+- `core/network_continuity.py` introduces a typed action/evidence decision
+  policy for local read, local compute, local commit, federated coordination,
+  membership/key-policy changes, and external effects.
+- A disconnected node may continue verified local reads and computation.
+  Offline local commits are queued for reconciliation only when local state
+  and the offline snapshot are verified and no reconciliation is in progress.
+- Partition status never grants federation, membership changes, key/policy
+  changes, or external-effect authority.
+- Federated actions require connected transport availability, verified peer
+  identity, a membership epoch, quorum evidence, and completed reconciliation.
+- External effects additionally require recipient fencing, a verified effect
+  receipt, and independently attested settlement finality.
+- `tests/test_network_continuity.py` covers partition behavior, missing or
+  malformed evidence, reconciliation blocking, peer/epoch/quorum gates, and
+  each external-effect gate independently.
+
+### Evidence and composition boundary
+
+The evidence object is a policy input, not a cryptographic proof. Its producer
+must bind it to the active node/runtime and authenticate every asserted field.
+The current module does not discover peers, establish sessions, choose routes,
+implement store-and-forward transport, attest link integrity, or install an OS
+firewall. It must not be wired to caller-supplied booleans from an untrusted
+network/API surface.
+
+### Existing components to compose — do not duplicate
+
+| NSCL responsibility | Existing NORYX7 component | Remaining proof |
+|---|---|---|
+| Offline local autonomy | `core/offline.py`, `core/durable_offline_queue.py` | Bind admission evidence to the protected runtime, snapshot and recovery epoch end-to-end |
+| Delayed transfer / reconciliation | Durable encrypted outbox and `OfflineRuntime.reconcile_with_state()` | Authenticated peer/channel binding, replay and conflict policy across actual transports |
+| Autonomous node coordination | `core/agent_mesh.py` | Current mesh is an in-process role selector, not a network router or distributed scheduler |
+| Federated decisions | `core/federation_quorum.py`, `core/federation_vote_journal.py` | Membership lifecycle, key revocation, epoch transition and independent node attestation |
+| Communication egress | `core/egress.py` | Resolver provenance, interface/radio binding and OS-wide enforcement |
+| Recovery fencing | Recovery lease + recipient fencing | Actual remote recipient enforcement and cross-system crash consistency |
+| Identity | Gateway principal proof + Android signer | Authority enrollment, device key lifecycle and end-to-end session binding |
+
+### Required network adversarial acceptance matrix
+
+1. **Partition:** isolate one node; prove local read/compute continue only within a verified offline capability snapshot; prove all federation and external effects fail closed.
+2. **Node loss:** remove one or more peers; prove quorum is recomputed from the active signed membership epoch, not cached peer counts.
+3. **Malicious peer:** send forged identity, stale epoch, replayed envelope, equivocated proposal, and conflicting sequence; none may update authoritative state.
+4. **Delayed/reordered delivery:** deliver valid messages late, duplicated, reordered, and after restart; enforce message identity, monotonic sequence/epoch, expiry policy, and idempotent reconciliation.
+5. **Split brain:** create two partitions that each attempt membership or policy changes; neither side may self-promote authority from local availability alone.
+6. **Reconnect:** require authenticated peer challenge and channel binding; reconcile against authoritative state journal; reject unknown commits, stale snapshots, duplicate identities and conflicting payloads.
+7. **Link substitution:** change interface, route, DNS answer, peer endpoint or radio path between authorization and connect; enforce actual connected peer and OS/network boundary.
+8. **Recovery interaction:** interrupt each point between local state commit, outbox promotion, remote acknowledgement and recipient commit; prove exactly-once effect semantics only where recipient idempotency/fencing actually guarantees it.
+
+### RFC 9675 reference boundary
+
+IETF RFC 9675 (November 2024) is an Informational logical architecture for
+Delay-Tolerant Networking Management. It supports the relevance of asynchronous
+transport and autonomous local operation in challenged networks. It explicitly
+does not specify a functional implementation, select a transport, or cover
+naming, addressing, routing and communications security. It is therefore a
+design reference for the autonomy/management aspect of NSCL, not evidence that
+NORYX7 routing, identity, security, or federation has been implemented.
+
+**Release rule:** local continuity may be enabled only for independently
+verified local capabilities. Federated changes and external effects remain
+disabled until the corresponding proof-producing adapters and adversarial
+network tests pass end-to-end.
