@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import ipaddress
+import json
 import socket
 import sqlite3
 import threading
@@ -361,6 +362,53 @@ class EgressPolicy:
             return False
         return self.authorize(request)
 
+    def authorize_connected_peer_with_evidence(
+        self,
+        request: EgressRequest,
+        *,
+        connected_socket: socket.socket,
+        evidence: "EgressResolverEvidence",
+        authenticator_verifier,
+        clock,
+        max_lifetime_seconds: int = 60,
+    ) -> bool:
+        """Require authenticated, host-bound resolver evidence for a socket peer.
+
+        The verifier must use a deployment-governed trust root. This method
+        authenticates resolver provenance but still cannot enforce system-wide
+        egress or stop callers from bypassing this policy API.
+        """
+        if (
+            type(request) is not EgressRequest
+            or type(evidence) is not EgressResolverEvidence
+            or not callable(authenticator_verifier)
+            or not callable(clock)
+            or type(max_lifetime_seconds) is not int
+            or not 1 <= max_lifetime_seconds <= 3600
+        ):
+            return False
+        try:
+            now = clock()
+            if type(now) is not int or now < 0:
+                return False
+            if (
+                EgressPolicy._canonical_host(request.host) != evidence.host
+                or not evidence.issued_at <= now < evidence.expires_at
+                or evidence.expires_at - evidence.issued_at > max_lifetime_seconds
+            ):
+                return False
+            if authenticator_verifier(
+                evidence.authenticator, evidence.canonical_bytes(),
+            ) is not True:
+                return False
+        except Exception:
+            return False
+        return self.authorize_connected_peer(
+            request,
+            connected_socket=connected_socket,
+            resolved_addresses=evidence.addresses,
+        )
+
     def rules(self) -> tuple[tuple[str, str, int, str], ...]:
         with self._lock:
             self._ensure_open()
@@ -383,3 +431,47 @@ class EgressPolicy:
 
     def __exit__(self, exc_type, exc, traceback) -> None:
         self.close()
+
+
+
+@dataclass(frozen=True, slots=True)
+class EgressResolverEvidence:
+    """Authenticated DNS/resolver snapshot bound to one canonical hostname."""
+
+    host: str
+    addresses: tuple[str, ...]
+    issued_at: int
+    expires_at: int
+    authenticator: bytes
+
+    def __post_init__(self) -> None:
+        canonical_host = EgressPolicy._canonical_host(self.host)
+        if canonical_host != self.host:
+            raise ValueError("egress_resolver_host_not_canonical")
+        if type(self.addresses) is not tuple or not 1 <= len(self.addresses) <= 64:
+            raise ValueError("invalid_egress_resolver_addresses")
+        canonical_addresses = tuple(
+            EgressPolicy._canonical_peer_address(value) for value in self.addresses
+        )
+        if len(set(canonical_addresses)) != len(canonical_addresses):
+            raise ValueError("duplicate_egress_resolver_address")
+        if canonical_addresses != self.addresses:
+            raise ValueError("egress_resolver_addresses_not_canonical")
+        if type(self.issued_at) is not int or self.issued_at < 0:
+            raise ValueError("invalid_egress_resolver_issued_at")
+        if type(self.expires_at) is not int or self.expires_at <= self.issued_at:
+            raise ValueError("invalid_egress_resolver_expiry")
+        if type(self.authenticator) is not bytes or not 1 <= len(self.authenticator) <= 4096:
+            raise ValueError("invalid_egress_resolver_authenticator")
+
+    def canonical_bytes(self) -> bytes:
+        claims = {
+            "schema": "noryx7.egress-resolver-evidence/v1",
+            "host": self.host,
+            "addresses": list(self.addresses),
+            "issued_at": self.issued_at,
+            "expires_at": self.expires_at,
+        }
+        return json.dumps(
+            claims, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+        ).encode("utf-8")
