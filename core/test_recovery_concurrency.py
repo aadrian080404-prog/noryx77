@@ -222,6 +222,71 @@ class RecoveryConcurrencyTests(unittest.TestCase):
                 reopened.close()
 
 
+    def test_durable_guard_serializes_transition_from_second_controller(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = directory + "/shared-recovery.sqlite"
+            executor = RecoveryController(sqlite_path=path)
+            responder = RecoveryController(sqlite_path=path)
+            entered = threading.Event()
+            release = threading.Event()
+            transition_started = threading.Event()
+            transition_done = threading.Event()
+            operation_errors = []
+            transition_errors = []
+
+            def operation():
+                entered.set()
+                if not release.wait(timeout=4):
+                    raise TimeoutError("test_release_timeout")
+                return "effect_boundary_completed"
+
+            worker = threading.Thread(
+                target=lambda: self._capture(
+                    operation_errors,
+                    lambda: executor.run_if_normal(operation, expected_epoch=0),
+                )
+            )
+
+            def transition():
+                transition_started.set()
+                try:
+                    responder.incident()
+                except Exception as exc:
+                    transition_errors.append(exc)
+                finally:
+                    transition_done.set()
+
+            changer = threading.Thread(target=transition)
+            try:
+                worker.start()
+                self.assertTrue(entered.wait(timeout=2))
+                changer.start()
+                self.assertTrue(transition_started.wait(timeout=2))
+                self.assertFalse(transition_done.is_set())
+
+                release.set()
+                worker.join(timeout=3)
+                changer.join(timeout=3)
+
+                self.assertFalse(worker.is_alive())
+                self.assertFalse(changer.is_alive())
+                self.assertEqual(operation_errors, [])
+                self.assertEqual(transition_errors, [])
+                self.assertEqual(
+                    responder.snapshot(),
+                    (RecoveryState.INCIDENT, 1),
+                )
+                with self.assertRaisesRegex(PermissionError, "recovery_state_denies_execution"):
+                    executor.run_if_normal(lambda: "must_not_run", expected_epoch=0)
+            finally:
+                release.set()
+                if worker.ident is not None:
+                    worker.join(timeout=3)
+                if changer.ident is not None:
+                    changer.join(timeout=3)
+                responder.close()
+                executor.close()
+
     @staticmethod
     def _capture(errors, callback):
         try:
