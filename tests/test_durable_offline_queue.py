@@ -333,3 +333,31 @@ def test_two_queue_instances_cannot_commit_conflicting_same_execution_identity(t
     stored = reopened.decrypt("shared-exec")
     assert stored in {b"payload-a", b"payload-b"}
     reopened.close()
+
+def test_reconciliation_rolls_back_all_rows_when_one_promotion_fails(tmp_path):
+    queue = DurableOfflineSyncQueue(str(tmp_path / "offline-reconcile-atomic.db"), Cipher())
+    queue.enqueue(execution("exec-1"), b"approved")
+    queue.enqueue(execution("exec-2"), b"approved")
+    queue._db.execute(
+        """
+        CREATE TRIGGER reject_second_promotion
+        BEFORE UPDATE OF status ON offline_outbox
+        WHEN OLD.execution_id = 'exec-2' AND NEW.status = 'committed'
+        BEGIN
+            SELECT RAISE(ABORT, 'injected_promotion_failure');
+        END
+        """
+    )
+
+    with pytest.raises(Exception, match="injected_promotion_failure"):
+        queue.reconcile(
+            committed={"exec-1", "exec-2"},
+            not_committed=set(),
+            _authority=_OFFLINE_RECONCILIATION_AUTHORITY,
+        )
+
+    assert queue.prepared_execution_ids() == ("exec-1", "exec-2")
+    assert queue.snapshot() == ()
+    assert queue._db.in_transaction is False
+    queue.close()
+
