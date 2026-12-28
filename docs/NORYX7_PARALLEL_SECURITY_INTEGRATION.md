@@ -1,0 +1,61 @@
+# NORYX7 — Parallel Security Integration Map
+
+**Snapshot:** 2026-12-28  
+**Integration branch:** `integration/postit-inventory-2026-12-02`  
+**PR:** #213 (draft; not merged)  
+**Purpose:** Record the verified connections, boundaries, and acceptance conditions across the security workstreams. This is an engineering evidence map, not a production-readiness declaration.
+
+## End-to-end invariant
+
+An external effect may be treated as committed only when the system can establish, in order:
+
+1. an authenticated principal and authorized intent;
+2. a durable, uniquely identified operation and recovery admission;
+3. a recipient-enforced fencing decision at the actual effect boundary;
+4. an independently verifiable provider outcome;
+5. an atomic, durable record of the verified outcome;
+6. a memory/state update only after that commit.
+
+A local preflight check, an executor-side lease check, a provider response without trusted proof, or a successful CI run is not by itself evidence that this whole chain is deployed or operational.
+
+## Workstream matrix
+
+| Workstream | Verified implementation | Remaining integration boundary |
+|---|---|---|
+| Principal identity / gateway | Ed25519 challenge and single-use proof primitives; durable SQLite registry/challenge support; gateway rejects bootstrap sessions when proof authority is configured; protected runtime refuses startup without durable proof authority. | Hosted `web/app.py:get_gateway()` currently constructs the gateway without a proof authority. Key enrollment, durable authority composition, rotation/revocation operations and deployment configuration still need a real trust-root workflow. |
+| Android browser | Manifest requests only INTERNET; cleartext traffic disabled; backups disabled; main-frame navigation is HTTPS-only; authentication fails closed without a signer; redirects are not followed for authenticated requests. | `MainActivity` constructs the client without a signer. A concrete Android Keystore signer and authority-controlled enrollment/rotation protocol are not yet composed. Do not silently downgrade to bootstrap authentication. |
+| Provider operation ledger | Durable operation/event chain distinguishes `not_dispatched`, `dispatched`, `not_applied`, `indeterminate`, and reconciled outcomes. Strict receipt mode verifies signed provider evidence and can require independent verifier attestations. | Provider receipts bind operation/request/result/execution/recovery epoch but do not prove financial settlement finality. Ledger and Recovery/lease state are separate stores; no cross-database atomic commit is established. |
+| Provider dispatch / Recovery | Authorization and Recovery are rechecked after local dispatch reservation and before calling the handler. Proven local denials close the ledger without claiming a provider effect. | The provider/effect recipient does not yet enforce a fencing token. A check performed only by the caller is vulnerable to a stale executor crossing the recipient boundary. |
+| Durable execution leases | SQLite-backed local lease records bind execution, resource, action digest, provider operation, recovery epoch and monotonically increasing fencing token; tests cover competing SQLite instances, stale/expired leases and Recovery changes. | The lease store is a local authority. Its token is not yet validated atomically by the external provider/resource recipient, nor bound transactionally to the provider ledger dispatch. |
+| Egress | Policy checks an actual connected socket peer and port against the requested rule and resolver address evidence; negative tests reject spoofed socket subclasses and mismatched evidence. | No OS-wide firewall/interception is installed; callers can bypass this API. Resolver snapshot provenance and physical-radio enforcement remain outside the current control. |
+| State / memory journal | Append-only durable journal validates replay and tamper evidence; protected profile requires persistent encrypted state journal and key lifecycle configuration. | Compatibility mode still permits plaintext journal construction. Application-level state, memory and provider ledger are not one atomic commit domain; KMS/HSM-backed key custody is not established. |
+| Federation | Fixed-epoch signed vote journal persists evidence and allows quorum recomputation after restart. | It is explicitly not a consensus transport or membership service. Membership reconfiguration, distributed accreditation, epoch transition protocol and independent consensus attestation remain unimplemented. |
+| Readiness / release gates | Protected local readiness is separated from external-effects readiness. Each external-effects requirement is independently tested as a blocking gate without falsely disabling local readiness. | A green local readiness report does not authorize federated or financial effects. Production configuration must provide and attest every external-effects requirement. |
+
+## Verified source locations
+
+- Gateway composition and session routes: `web/app.py`, `gateway/server.py`, `gateway/auth.py`, `gateway/principal_proof.py`.
+- Android client and navigation: `noryx-browser/app/src/main/AndroidManifest.xml`, `MainActivity.kt`, `NoryxGatewayClient.kt`, `NavigationPolicy.kt`, `NoryxGatewayClientAuthTest.kt`.
+- Provider and evidence: `core/provider_resilience.py`, `core/provider_operation_ledger.py`, `core/provider_receipt.py`, `core/verifier_attestation.py`.
+- Recovery and leases: `core/recovery_leases.py`, `core/recovery.py`, `tests/test_recovery_leases.py`.
+- Egress: `core/egress.py`, `core/test_egress.py`, `tests/test_egress_connected_peer.py`.
+- State and release: `core/state_journal.py`, `core/readiness.py`, `tests/test_readiness.py`.
+- Federation: `core/federation_vote_journal.py`, `core/federation_quorum.py`.
+
+## Current verification boundary
+
+- Commit `df9f4fb5dae7c2a994a6c1078901aff287115770`: all 6 GitHub Actions workflows completed successfully.
+- Commit `e5f87fa12f445f01ac4fda8c822f70993dce3727`: adds regression tests proving (a) a configured proof authority disables legacy bootstrap-session issuance and (b) a protected runtime cannot start without durable proof authority. Its six workflows were still running when this snapshot was written.
+- PR #213 remains draft and unmerged. No deployment or runtime acceptance test is implied by these CI results.
+
+## Next integration sequence
+
+1. Compose a durable, authority-enrolled principal proof registry into the hosted gateway; make the production profile fail closed if the enrollment trust root or durable challenge store is absent.
+2. Implement Android Keystore signing only together with the enrollment, key-version, rotation, revocation and recovery protocol; test on the declared Android API/device matrix.
+3. Define a recipient-side fencing contract and implement it at the actual effect recipient. Bind its accepted token to operation ID, resource, action digest and recovery epoch; test stale-token rejection at the recipient, not only in the executor.
+4. Define the transaction/reconciliation boundary between Recovery lease, provider operation ledger, provider receipt and financial settlement. Until then, keep external effects disabled.
+5. Establish OS-level egress enforcement and resolver provenance; keep API-level policy described as a narrower control.
+6. Add membership/epoch reconfiguration protocol and independent accreditation evidence before claiming federation readiness.
+7. Make encrypted state, key lifecycle and post-commit memory updates part of one explicit crash-recovery acceptance suite.
+
+**Release rule:** keep external effects, federated execution and financial settlement unavailable until the recipient-side fence, atomic recovery/ledger semantics, trusted finality evidence and independent verification have been demonstrated end-to-end.
