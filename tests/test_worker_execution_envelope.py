@@ -901,7 +901,7 @@ def test_canonical_worker_envelope_mode_fails_closed_before_side_effects():
     assert calls == []
 
 
-def test_canonical_worker_envelope_mode_validates_all_authorities_before_and_after_dispatch():
+def test_canonical_worker_envelope_mode_validates_all_authorities_before_and_after_dispatch(tmp_path):
     from core.context import ContextSnapshot
     from core.evidence_digest import action_spec_digest, context_snapshot_digest
     from core.identity import AgentIdentity, IdentityRegistry
@@ -921,7 +921,8 @@ def test_canonical_worker_envelope_mode_validates_all_authorities_before_and_aft
     principal_registry = IdentityRegistry()
     principal_registry.register(principal)
     qualification_registry, qualification = make_approved_qualification_registry()
-    recovery = RecoveryController()
+    recovery = RecoveryController(sqlite_path=str(tmp_path / "worker-recovery.sqlite"))
+    assert recovery.durable is True
     observed_recovery_epochs = []
     original_run_if_normal = recovery.run_if_normal
 
@@ -967,6 +968,12 @@ def test_canonical_worker_envelope_mode_validates_all_authorities_before_and_aft
     assert result.verification.valid
     assert result.result.output == "ok"
     assert observed_recovery_epochs == [item.recovery_epoch]
+    recovery.close()
+    reopened = RecoveryController(sqlite_path=str(tmp_path / "worker-recovery.sqlite"))
+    try:
+        assert reopened.snapshot() == (reopened.state.NORMAL, item.recovery_epoch)
+    finally:
+        reopened.close()
 
 
 def test_canonical_worker_envelope_mode_rejects_qualification_change_after_dispatch():
