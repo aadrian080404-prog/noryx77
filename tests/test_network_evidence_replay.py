@@ -100,3 +100,47 @@ def test_replay_guard_requires_durable_path_and_trusted_clock(tmp_path):
         SQLiteNetworkEvidenceReplayGuard(":memory:", clock=lambda: 100)
     with pytest.raises(TypeError, match="clock_required"):
         SQLiteNetworkEvidenceReplayGuard(str(tmp_path / "no-clock.sqlite3"), clock=None)
+
+def test_replay_guard_rechecks_expiry_after_waiting_for_database_transaction(tmp_path):
+    import sqlite3
+    import threading
+
+    path = str(tmp_path / "expiry-during-lock-wait.sqlite3")
+    now = [100]
+    first_clock_check = threading.Event()
+    clock_calls = [0]
+
+    def clock():
+        clock_calls[0] += 1
+        value = now[0]
+        if clock_calls[0] == 1:
+            first_clock_check.set()
+        return value
+
+    guard = SQLiteNetworkEvidenceReplayGuard(path, clock=clock)
+    blocker = sqlite3.connect(path, timeout=2, isolation_level=None)
+    blocker.execute("BEGIN IMMEDIATE")
+    result = {}
+
+    def consume():
+        result["accepted"] = guard("expires-while-queued", 150)
+
+    worker = threading.Thread(target=consume, daemon=True)
+    try:
+        worker.start()
+        assert first_clock_check.wait(2)
+        now[0] = 150
+        blocker.execute("ROLLBACK")
+        worker.join(timeout=5)
+        assert not worker.is_alive()
+        assert result["accepted"] is False
+        assert guard._db.execute(
+            "SELECT COUNT(*) FROM network_evidence_replay "
+            "WHERE evidence_id='expires-while-queued'"
+        ).fetchone() == (0,)
+    finally:
+        if worker.is_alive():
+            blocker.execute("ROLLBACK")
+            worker.join(timeout=5)
+        blocker.close()
+        guard.close()
