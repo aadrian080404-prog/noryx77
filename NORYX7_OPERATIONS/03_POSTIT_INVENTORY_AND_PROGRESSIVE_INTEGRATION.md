@@ -3277,3 +3277,12 @@ The target is not completion of every NORYX7 subsystem. The target is a small, c
 #### CI evidence
 - Exact current HEAD: `47e521eabfcb21c4d2e99d68ee188ae44517969b`. Its fresh six-workflow CI matrix was queued/pending at the time of this note. The preceding HEAD `e975bb6` had a Foundation run cancelled when the newer commit superseded it; no result from that superseded matrix is carried forward.
 - These are local fail-closed and freshness controls. They do not establish OS-wide egress enforcement, trusted production resolver roots, hardware key custody, or complete runtime composition.
+
+### NSCL — freshness after authenticator verification (2026-12-29)
+
+#### W08 / NSCL — network evidence validity window
+- `AuthenticatedNetworkEvidenceVerifier` previously checked the evidence lifetime before invoking the authenticator verifier, then consumed the replay identifier. A slow trust adapter could finish after `expires_at` while the proof was still consumed as valid.
+- The verifier now reads the trusted clock again after successful signature verification and immediately before the atomic replay-guard call. Invalid or expired post-verification time fails closed without consuming the evidence identifier.
+- Regression test advances the clock from 150 to the exact expiry boundary 200 during verification and asserts the replay guard is never called.
+- Source/test commits: `0fc5139` / `7031501`.
+- This closes a local freshness race; it does not create the missing production trust root, federated replay authority, or runtime evidence provider.
