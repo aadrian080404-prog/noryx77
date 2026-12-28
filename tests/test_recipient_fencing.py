@@ -296,3 +296,69 @@ def test_same_recipient_instance_serializes_concurrent_effects_on_one_connection
         assert recipient.highest_fence("account-1") == 9
     finally:
         recipient.close()
+
+
+@pytest.mark.parametrize(
+    "operation,resource,error",
+    [
+        ("", "account-1", "operation_id_required"),
+        ("x" * 257, "account-1", "operation_id_invalid"),
+        ("\\ud800", "account-1", "operation_id_invalid_unicode"),
+        ("op-1", "x" * 257, "resource_id_invalid"),
+        ("op-1", "\\ud800", "resource_id_invalid_unicode"),
+    ],
+)
+def test_recipient_rejects_malformed_or_oversized_identifiers(
+    tmp_path, operation, resource, error,
+):
+    lease = _lease()
+    recipient = _recipient(tmp_path / "identifier-boundary.db", {b"proof": lease})
+    try:
+        with pytest.raises(RecipientFenceRejected, match=error):
+            recipient.apply_fenced(
+                lease_proof=b"proof", operation_id=operation,
+                resource_id=resource, canonical_payload=b"first",
+            )
+        assert recipient.read_resource("account-1") is None
+    finally:
+        recipient.close()
+
+
+@pytest.mark.parametrize(
+    "clock,error",
+    [
+        (lambda: True, "recipient_clock_invalid"),
+        (lambda: 100.5, "recipient_clock_invalid"),
+        (lambda: -1, "recipient_clock_invalid"),
+        (lambda: (_ for _ in ()).throw(RuntimeError("clock unavailable")),
+         "recipient_clock_unavailable"),
+    ],
+)
+def test_recipient_fails_closed_for_invalid_or_unavailable_clock(
+    tmp_path, clock, error,
+):
+    lease = _lease()
+    recipient = SQLiteFencedTestRecipient(
+        str(tmp_path / "clock-boundary.db"), recipient_id="test-resource",
+        lease_verifier=lambda proof: lease, clock=clock,
+    )
+    try:
+        with pytest.raises(RecipientFenceRejected, match=error):
+            recipient.apply_fenced(
+                lease_proof=b"proof", operation_id="op-1",
+                resource_id="account-1", canonical_payload=b"first",
+            )
+        assert recipient.read_resource("account-1") is None
+        assert recipient.highest_fence("account-1") is None
+    finally:
+        recipient.close()
+
+
+def test_recipient_rejects_non_callable_clock_configuration(tmp_path):
+    with pytest.raises(ValueError, match="clock_required"):
+        SQLiteFencedTestRecipient(
+            str(tmp_path / "invalid-clock-config.db"),
+            recipient_id="test-resource",
+            lease_verifier=lambda proof: _lease(),
+            clock=False,
+        )
