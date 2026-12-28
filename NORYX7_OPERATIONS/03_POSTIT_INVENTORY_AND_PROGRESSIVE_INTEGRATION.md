@@ -3296,3 +3296,9 @@ The target is not completion of every NORYX7 subsystem. The target is a small, c
 - Added regression tests for malformed/oversized identifiers, lone-surrogate values, non-callable clock configuration and invalid/unavailable clock outputs. Source/test commits: `32504f6`, `02d6873`, `2276f0c`.
 - This remains a SQLite reference recipient with a callback-based lease verifier. These checks do not make the lease authority and recipient transaction atomic across databases, and do not establish remote provider fencing, signed receipts or settlement finality.
 - The preceding exact HEAD `787d9b667b20443b16c749276ea2a5b0e57c6e07` has now completed all six workflows successfully. The new recipient-boundary commits are newer and require their own exact-HEAD CI; no test pass is transferred to them.
+
+
+#### W08 / NSCL — deterministic replay-expiry race evidence
+- Strengthened the SQLite replay-guard expiry test so its synchronization event is emitted by the connection wrapper at the actual `BEGIN IMMEDIATE` call. The test now advances trusted time only after the worker has entered the database write-lock wait, then releases the blocker and asserts that no expired evidence ID is consumed.
+- This replaces the weaker signal at the worker's first clock read, which did not prove that the worker had reached the lock acquisition boundary.
+- Test commit: `ff97d04`. The new exact HEAD still requires fresh CI; no test result is claimed from the earlier green HEAD.
