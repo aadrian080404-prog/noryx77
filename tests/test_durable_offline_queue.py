@@ -127,6 +127,37 @@ def test_queue_commit_promotion_rejects_direct_caller(tmp_path):
     queue.close()
 
 
+def test_startup_validation_runs_cipher_callback_without_queue_lock_or_transaction(tmp_path):
+    import threading
+
+    path = str(tmp_path / "offline-startup-validation-lock.db")
+    queue = DurableOfflineSyncQueue(path, Cipher())
+    queue.enqueue(execution(), b"approved")
+    queue.close()
+
+    class LockProbeQueue(DurableOfflineSyncQueue):
+        def _deserialize(self, execution_id, sequence, ciphertext, record_digest):
+            acquired = threading.Event()
+
+            def inspect_lock():
+                if self._lock.acquire(timeout=2):
+                    self._lock.release()
+                    acquired.set()
+
+            worker = threading.Thread(target=inspect_lock, daemon=True)
+            worker.start()
+            assert acquired.wait(2), "queue_lock_held_during_startup_decrypt"
+            worker.join(timeout=2)
+            assert self._db.in_transaction is False
+            return super()._deserialize(
+                execution_id, sequence, ciphertext, record_digest,
+            )
+
+    reopened = LockProbeQueue(path, Cipher())
+    assert reopened.prepared_execution_ids() == ("exec-1",)
+    reopened.close()
+
+
 def test_encrypt_runs_cipher_callback_without_queue_lock_or_transaction(tmp_path):
     import threading
 
