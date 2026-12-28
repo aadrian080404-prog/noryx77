@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
+import json
 from typing import Callable
 
 
@@ -33,12 +34,22 @@ class NetworkDecision(str, Enum):
 class NetworkContinuityEvidence:
     """Evidence snapshot supplied by trusted subsystem adapters.
 
-    Boolean fields are assertions from those adapters, not self-authenticating
-    proofs. The caller must bind this snapshot to the active node/runtime and
-    verify its provenance before constructing it.
+    The authenticator is opaque to this policy. The evidence verifier must
+    authenticate canonical_bytes(), validate its validity window, and bind
+    node, principal, runtime, recovery epoch, state version and (when relevant)
+    membership epoch to authoritative subsystem state. This data model alone
+    does not establish a cryptographic trust root.
     """
 
     node_id: str
+    evidence_id: str
+    principal_id: str
+    runtime_id: str
+    recovery_epoch: int
+    state_version: str
+    issued_at: int
+    expires_at: int
+    authenticator: bytes
     link_available: bool
     local_state_verified: bool
     offline_snapshot_verified: bool
@@ -52,8 +63,23 @@ class NetworkContinuityEvidence:
     settlement_finality_verified: bool
 
     def __post_init__(self) -> None:
-        if type(self.node_id) is not str or not self.node_id.strip() or len(self.node_id.encode("utf-8")) > 256:
-            raise ValueError("invalid_node_id")
+        for field in ("node_id", "evidence_id", "principal_id", "runtime_id", "state_version"):
+            value = getattr(self, field)
+            if type(value) is not str or not value.strip():
+                raise ValueError(f"invalid_{field}")
+            try:
+                if len(value.encode("utf-8", errors="strict")) > 256:
+                    raise ValueError(f"invalid_{field}")
+            except UnicodeEncodeError:
+                raise ValueError(f"invalid_{field}") from None
+        for field in ("recovery_epoch", "issued_at", "expires_at"):
+            value = getattr(self, field)
+            if type(value) is not int or value < 0:
+                raise ValueError(f"invalid_{field}")
+        if self.expires_at <= self.issued_at:
+            raise ValueError("invalid_evidence_validity_window")
+        if type(self.authenticator) is not bytes or not 1 <= len(self.authenticator) <= 4096:
+            raise ValueError("invalid_evidence_authenticator")
         for field in (
             "link_available",
             "local_state_verified",
@@ -74,6 +100,34 @@ class NetworkContinuityEvidence:
             raise ValueError("invalid_membership_epoch")
         if self.reconciliation_required and self.reconciliation_complete:
             raise ValueError("contradictory_reconciliation_state")
+
+    def canonical_bytes(self) -> bytes:
+        """Stable claims encoding; the owning trust adapter verifies authenticator."""
+        claims = {
+            "schema": "noryx7.network-continuity-evidence/v1",
+            "node_id": self.node_id,
+            "evidence_id": self.evidence_id,
+            "principal_id": self.principal_id,
+            "runtime_id": self.runtime_id,
+            "recovery_epoch": self.recovery_epoch,
+            "state_version": self.state_version,
+            "issued_at": self.issued_at,
+            "expires_at": self.expires_at,
+            "link_available": self.link_available,
+            "local_state_verified": self.local_state_verified,
+            "offline_snapshot_verified": self.offline_snapshot_verified,
+            "membership_epoch": self.membership_epoch,
+            "peer_identity_verified": self.peer_identity_verified,
+            "quorum_verified": self.quorum_verified,
+            "reconciliation_required": self.reconciliation_required,
+            "reconciliation_complete": self.reconciliation_complete,
+            "recipient_fence_verified": self.recipient_fence_verified,
+            "external_effect_receipt_verified": self.external_effect_receipt_verified,
+            "settlement_finality_verified": self.settlement_finality_verified,
+        }
+        return json.dumps(
+            claims, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+        ).encode("utf-8")
 
 
 @dataclass(frozen=True, slots=True)
