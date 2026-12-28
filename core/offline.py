@@ -288,10 +288,13 @@ class OfflineSyncQueue:
     def snapshot(self) -> tuple[SyncEnvelope, ...]:
         with self._lock:
             self._ensure_open_locked()
-            return tuple(
-                envelope for execution_id, envelope in self._records.items()
-                if self._statuses.get(execution_id) == "committed"
-            )
+            return tuple(sorted(
+                (
+                    envelope for execution_id, envelope in self._records.items()
+                    if self._statuses.get(execution_id) == "committed"
+                ),
+                key=lambda envelope: envelope.sequence,
+            ))
 
     def __len__(self) -> int:
         with self._lock:
