@@ -45,7 +45,7 @@ A local preflight check, an executor-side lease check, a provider response witho
 ## Current verification boundary
 
 - Commit `df9f4fb5dae7c2a994a6c1078901aff287115770`: all 6 GitHub Actions workflows completed successfully.
-- Commit `e5f87fa12f445f01ac4fda8c822f70993dce3727`: adds regression tests proving (a) a configured proof authority disables legacy bootstrap-session issuance and (b) a protected runtime cannot start without durable proof authority. Its six workflows were still running when this snapshot was written.
+- Commit `d735e844fabc6a49ac0616e2482951861c5da53d`: aligns the bootstrap-disable regression test with a protected runtime, so the test exercises the gateway's actual constructor invariant. At the latest check, Runner Smoke, Source Secrecy, JARVIS Polyglot, Core Verification and the complete NORYX7 test workflow had passed; Foundation Verification was still running its Android Browser verification step. Recheck the exact head before treating this as a 6/6 result.
 - PR #213 remains draft and unmerged. No deployment or runtime acceptance test is implied by these CI results.
 
 ## Next integration sequence
