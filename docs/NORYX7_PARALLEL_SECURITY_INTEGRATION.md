@@ -165,3 +165,25 @@ NORYX7 routing, identity, security, or federation has been implemented.
 verified local capabilities. Federated changes and external effects remain
 disabled until the corresponding proof-producing adapters and adversarial
 network tests pass end-to-end.
+
+
+### NSCL admission hardening checkpoint (2026-12-28)
+
+- `evaluate_network_admission` now requires an explicit evidence-verifier
+  callback. Missing verifier, verifier exception, or any result other than
+  literal `True` fails closed before evaluating action permissions.
+- The evidence model rejects contradictory reconciliation flags. Local
+  computation is blocked while reconciliation is required, including when a
+  network link is available; connectivity alone cannot bypass a stale-state
+  barrier.
+- Tests use a deliberately narrow verifier test double. This is not a
+  production trust root or cryptographic attestation. Production composition
+  must bind evidence to the active node/runtime, principal, snapshot/state
+  version, Recovery epoch, membership epoch and validity window, and verify
+  the authenticators issued by the owning Offline, Identity, Federation,
+  Recovery and Recipient subsystems.
+- No production caller is wired to the NSCL policy yet. Therefore these
+  commits harden and test the policy boundary; they do not claim that existing
+  Gateway, offline execution, federation or provider paths are already gated
+  by it. Readiness must remain false until that composition is implemented
+  and exercised end-to-end.
