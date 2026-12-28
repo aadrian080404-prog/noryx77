@@ -42,7 +42,15 @@ class DefenseGate:
             envelope.capability,
             envelope.risk,
         )
-        if any(not isinstance(value, str) or not value.strip() for value in fields):
+        try:
+            if any(
+                type(value) is not str
+                or not value.strip()
+                or len(value.encode("utf-8", errors="strict")) > 256
+                for value in fields
+            ):
+                return {"allowed": False, "reason": "invalid_security_envelope"}
+        except (UnicodeError, TypeError):
             return {"allowed": False, "reason": "invalid_security_envelope"}
         if envelope.risk not in {"normal", "sensitive"}:
             return {"allowed": False, "reason": "invalid_security_risk"}
@@ -51,19 +59,29 @@ class DefenseGate:
             # authorization for elevated-risk work. Never silently discard
             # the risk label and authorize it as an ordinary capability.
             return {"allowed": False, "reason": "risk_requires_explicit_review"}
-        context = envelope.context or {}
-        if not isinstance(context, Mapping) or any(
-            not isinstance(key, str) or not isinstance(value, str) for key, value in context.items()
-        ):
+        try:
+            context = envelope.context or {}
+            if not isinstance(context, Mapping):
+                return {"allowed": False, "reason": "invalid_security_context"}
+            context_items = tuple(context.items())
+            if any(
+                type(key) is not str or type(value) is not str
+                for key, value in context_items
+            ):
+                return {"allowed": False, "reason": "invalid_security_context"}
+            session_id = context.get("session_id", "")
+            request = AccessRequest(
+                principal_id=envelope.principal_id,
+                component=envelope.component_id,
+                capability=envelope.capability,
+                target=envelope.target_zone if envelope.source_zone != envelope.target_zone else "",
+                session_id=session_id,
+            )
+        except Exception:
+            # Mapping implementations and AccessRequest validation are part
+            # of the untrusted input boundary; malformed values must not
+            # escape the gate as an exception.
             return {"allowed": False, "reason": "invalid_security_context"}
-        session_id = context.get("session_id", "")
-        request = AccessRequest(
-            principal_id=envelope.principal_id,
-            component=envelope.component_id,
-            capability=envelope.capability,
-            target=envelope.target_zone if envelope.source_zone != envelope.target_zone else "",
-            session_id=session_id,
-        )
         try:
             decision = self._controller.authorize(request)
         except Exception:
