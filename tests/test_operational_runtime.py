@@ -524,6 +524,28 @@ def test_operational_runtime_security_posture_does_not_infer_controls_from_impor
     assert posture["provider_executor_configured"] is False
     assert posture["provider_operation_ledger_configured"] is False
     assert posture["independent_verifier_configured"] is False
+    # Module presence and local policy gates must never imply production trust,
+    # federated authority, OS enforcement, or external-effect finality.
+    unresolved_controls = (
+        "durable_execution_lease_dispatch_bound",
+        "provider_fencing_enforced_at_effect_recipient",
+        "state_memory_atomic_commit",
+        "provider_recovery_atomic_commit",
+        "egress_resolver_provenance_authenticated",
+        "finch_dataset_provenance_attested",
+        "financial_settlement_finality_attested",
+        "federated_accreditation_authority_configured",
+        "membership_reconfiguration_consensus_attested",
+        "external_kms_attested",
+        "os_egress_enforcement_attested",
+        "network_evidence_authenticator_configured",
+        "network_evidence_context_provider_configured",
+        "network_evidence_replay_guard_configured",
+        "network_evidence_clock_trusted",
+        "network_continuity_admission_enforced",
+        "federated_consensus_attested",
+    )
+    assert all(posture[name] is False for name in unresolved_controls)
     runtime.close()
 
 
