@@ -3250,3 +3250,9 @@ The target is not completion of every NORYX7 subsystem. The target is a small, c
 - On `af4fb4f91c5bdc3475e84637acdbdc628408aca6`, a fresh CI matrix was queued/in progress at the time of this document update. No passing count is inferred from the previous HEAD.
 - Recipient remains a SQLite reference implementation; external provider fencing, signed recipient receipts, KMS/HSM-backed identity, system-wide OS egress enforcement, federated lease consensus and cross-database atomic commit remain unimplemented/unattested.
 - PR #213 remains open/draft. Main and frozen baseline are not changed; no merge or deployment.
+
+### Defense gate hardening — risk label enforcement (2026-12-29)
+- `SecurityEnvelope.risk` was validated as non-empty but then discarded when constructing `AccessRequest`; a `sensitive` envelope could therefore be authorized through the ordinary capability path.
+- `DefenseGate` now accepts only the defined `normal` class at this bridge. `sensitive` fails closed with `risk_requires_explicit_review`; unknown classes fail with `invalid_security_risk`. This is intentionally conservative because this bridge currently has no signed, independently verifiable elevated-risk approval token.
+- Added regression tests for both sensitive and unknown risk. Source/test commits: `6d4b8de` / `041154f`.
+- CI for exact HEAD `041154f4f661e2331612741f465184a182ed06b2` was queued at the time of this update; no result is anticipated.
