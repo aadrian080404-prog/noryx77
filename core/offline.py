@@ -181,12 +181,24 @@ class OfflineSyncQueue:
                 return existing
             if len(self._records) >= self._max_items:
                 raise OfflineDeniedError("offline_sync_queue_full")
-            aad = f"noryx7/offline-sync/v1/{execution.execution_id}".encode()
-            ciphertext = self._cipher.encrypt(payload, aad=aad)
-            if not isinstance(ciphertext, bytes) or not ciphertext or ciphertext == payload:
-                raise OfflineDeniedError("encryption_required")
+            # Reserve a monotonic sequence, then run caller-supplied cipher code
+            # without holding the queue lock. Failed encryption may leave a gap.
             self._sequence += 1
-            envelope = SyncEnvelope(execution, ciphertext, _digest(ciphertext), self._sequence)
+            sequence = self._sequence
+        aad = f"noryx7/offline-sync/v1/{execution.execution_id}".encode()
+        ciphertext = self._cipher.encrypt(payload, aad=aad)
+        if not isinstance(ciphertext, bytes) or not ciphertext or ciphertext == payload:
+            raise OfflineDeniedError("encryption_required")
+        envelope = SyncEnvelope(execution, ciphertext, _digest(ciphertext), sequence)
+        with self._lock:
+            self._ensure_open_locked()
+            existing = self._records.get(execution.execution_id)
+            if existing is not None:
+                if existing.execution != execution:
+                    raise OfflineConflictError("identity_conflict")
+                return existing
+            if len(self._records) >= self._max_items:
+                raise OfflineDeniedError("offline_sync_queue_full")
             self._records[execution.execution_id] = envelope
             self._statuses[execution.execution_id] = "prepared"
             return envelope
@@ -256,11 +268,12 @@ class OfflineSyncQueue:
             envelope = self._records[execution_id]
             if _digest(envelope.ciphertext) != envelope.record_digest:
                 raise OfflineDeniedError("offline_record_integrity_failed")
-            aad = f"noryx7/offline-sync/v1/{execution_id}".encode()
-            plaintext = self._cipher.decrypt(envelope.ciphertext, aad=aad)
-            if not isinstance(plaintext, bytes) or not plaintext or _digest(plaintext) != envelope.execution.payload_digest:
-                raise OfflineDeniedError("offline_payload_integrity_failed")
-            return plaintext
+        # Decryption is caller-supplied cipher code; keep it outside queue locks.
+        aad = f"noryx7/offline-sync/v1/{execution_id}".encode()
+        plaintext = self._cipher.decrypt(envelope.ciphertext, aad=aad)
+        if not isinstance(plaintext, bytes) or not plaintext or _digest(plaintext) != envelope.execution.payload_digest:
+            raise OfflineDeniedError("offline_payload_integrity_failed")
+        return plaintext
 
     def acknowledge(self, execution_id: str, *, _authority=None) -> None:
         if _authority is not _OFFLINE_ACKNOWLEDGEMENT_AUTHORITY:
