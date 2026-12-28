@@ -3362,3 +3362,12 @@ The target is not completion of every NORYX7 subsystem. The target is a small, c
 - This confirms post-commit memory repair behavior for the in-process MemoryStore contract. It does not create one transaction spanning StateJournal and the separate memory database; a failed publication remains a recoverable post-commit gap, and a conflicting record requires investigation rather than automatic overwrite.
 - The immediately preceding code/test HEAD `ac6ea7175c32e1f276cb5ff3a2783a4ae14e074c` passed Core and NORYX7 Tests with **2,159 passed + 37 subtests** each; JARVIS, Runner Smoke and Source Secrecy succeeded. Foundation's Python compile and complete pytest stage succeeded; Android Browser verification was still running at the last observation.
 - Current code/test HEAD `bbbcee47116e98a7162dda493871463e9429a4f9` adds the memory conflict regression and needs its own fresh CI result. No result from `ac6ea71` is transferred to this newer test.
+
+
+### Identity authorization replay — cross-instance nonce consumption (2026-12-29)
+- W01 / identity: added `tests/test_identity_registry.py` to exercise the SQLite-backed `IdentityRegistry.consume_authorization_nonce` path through two independently opened registry instances sharing one durable database.
+- Concurrent attempt with the same trusted Ed25519 identity and authorization nonce must yield exactly one consumption and one `authorization_grant_replayed` rejection. Both instances must observe the durable replay tombstone.
+- A second test closes and reopens the registry, then confirms the nonce remains consumed and cannot be reused.
+- Code/test commit: `ac5f3c8`. This validates single-authority SQLite replay protection across local connections and restart; it does not establish a federated replay authority across independent nodes or devices.
+- Previous exact code/test HEAD `bbbcee47116e98a7162dda493871463e9429a4f9` passed Core and NORYX7 Tests with **2,160 passed + 37 subtests** each; JARVIS Python/Rust/Go, Source Secrecy and Runner Smoke succeeded. Foundation was cancelled for that intermediate SHA.
+- Current code/test HEAD `ac5f3c80fa01493c8221a02ac7d2269f6275b8c0` adds two new identity-registry tests and requires fresh exact-head CI. Do not transfer the preceding counts to this new SHA.
