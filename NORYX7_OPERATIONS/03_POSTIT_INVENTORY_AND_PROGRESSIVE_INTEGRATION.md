@@ -3302,3 +3302,26 @@ The target is not completion of every NORYX7 subsystem. The target is a small, c
 - Strengthened the SQLite replay-guard expiry test so its synchronization event is emitted by the connection wrapper at the actual `BEGIN IMMEDIATE` call. The test now advances trusted time only after the worker has entered the database write-lock wait, then releases the blocker and asserts that no expired evidence ID is consumed.
 - This replaces the weaker signal at the worker's first clock read, which did not prove that the worker had reached the lock acquisition boundary.
 - Test commit: `ff97d04`. The new exact HEAD still requires fresh CI; no test result is claimed from the earlier green HEAD.
+
+
+### Verifica trasversale e sincronizzazione exact-head — 2026-12-29 (HEAD `5b67e68413d768dd9793cc0a4b50a7a399ffd4b7`)
+
+#### W02 / W05 / W08 — regressioni temporali e concorrenza locale
+- Il destinatario SQLite di riferimento verifica il binding immutabile della lease prima della transazione e ricontrolla lo stato/scadenza dopo `BEGIN IMMEDIATE`, prima di un nuovo effetto. Il recupero di una ricevuta già committed resta idempotente solo per operation ID, risorsa, digest, fencing token ed epoch identici.
+- La serializzazione del destinatario sulla singola istanza e la concorrenza tra istanze SQLite distinte sono coperte da test separati. Queste prove non equivalgono a fencing presso un provider remoto né rendono atomico il database delle lease con quello del destinatario.
+- Il replay guard NSCL rilegge l'orologio fidato dopo l'acquisizione della transazione. Il test di scadenza durante l'attesa è stato rafforzato: il wrapper di test osserva la chiamata effettiva a `BEGIN IMMEDIATE` prima di avanzare il clock e rilasciare il writer concorrente.
+
+#### Evidenza CI associata all'esatto HEAD
+- NORYX7 Tests: **2.156 passed, 37 subtests passed**.
+- NORYX7 Core Verification: **2.156 passed, 37 subtests passed**.
+- JARVIS Polyglot Verification: Python, Rust e Go **success**.
+- Source Secrecy: **success**.
+- Runner Smoke: **success**.
+- Foundation Verification: **pending**, senza job avviati al momento della lettura. Il gate a sei workflow non è quindi dichiarato interamente verde.
+
+#### Limiti e prossimi gate non eludibili
+- Il verifier della lease del destinatario resta un callback che restituisce una lease durevole; il test SQLite non dimostra un commit atomico tra autorità Recovery e risorsa destinataria. La protezione definitiva richiede un protocollo/provider che verifichi il fencing sul confine dell'effetto.
+- Restano separati StateJournal, ProviderOperationLedger, Recovery e memoria: nessuna atomicità cross-database è dichiarata.
+- Restano aperti i trust root di produzione, KMS/HSM e ciclo chiavi, principal proof/enrollment hosted e Android, verifier semantico indipendente, provenienza FINCH, resolver autenticato, enforcement egress OS/radio, consenso e reconfiguration federati, riconciliazione e settlement finanziario esterni.
+- I risultati CI sopra si riferiscono esclusivamente all'HEAD indicato. Non sono prova di deployment, operatività multi-node, scalabilità o readiness di produzione.
+- PR #213 resta aperta e draft; `main` e la baseline congelata restano invariati. Nessun merge o deployment.
