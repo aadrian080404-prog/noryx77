@@ -182,7 +182,12 @@ class ResilientProviderExecutor:
 
         for attempt in range(1, self.max_attempts + 1):
             if self.recovery_controller is not None:
-                self.recovery_controller.require_normal(expected_epoch=recovery_epoch)
+                try:
+                    self.recovery_controller.require_normal(expected_epoch=recovery_epoch)
+                except PermissionError:
+                    if self.operation_ledger is not None:
+                        self.operation_ledger.cancel_prepared(operation_id)
+                    raise
             provider = self.router._provider_for_dispatch(capability, excluded=frozenset(excluded))
             if expected_effect_class is not None and (
                 provider.effect_class != expected_effect_class
