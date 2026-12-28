@@ -119,3 +119,34 @@ Commit `17bd57d1fd8a3bdd41f1f7f802f674c876549eb2` adds an Android client test fo
 - **W06/W07/W08/W09/W10/W11:** independent verifier governance, trusted FINCH data, OS-level egress enforcement, external KMS/HSM, independent qualification authority and membership-reconfigurable consensus remain open as recorded above.
 
 This refresh is an evidence update only. Do not infer deployment readiness or close any W01–W12 gate from the successful component test workflows. A documentation commit advances the branch and requires a fresh exact-HEAD CI run.
+
+
+## 9. Exact-head refresh — PR HEAD `e6467f6618fa16e86933ae5508fa917bffc39f92` (2026-12-28)
+
+### Exact-head verification
+All six workflow runs associated with this exact PR HEAD completed with conclusion `success`:
+- NORYX7 Tests.
+- NORYX7 Core Verification.
+- Foundation Verification, including Python compilation, complete pytest suite and NORYX Browser verification.
+- JARVIS Polyglot Verification.
+- Runner Smoke.
+- Source Secrecy.
+
+This closes the six-workflow CI gate for `e6467f6618fa16e86933ae5508fa917bffc39f92` only. It does not upgrade the scope of any test into proof of production deployment, external authority provisioning, distributed execution or provider settlement.
+
+### Rechecked implementation boundaries
+Source inspection at this branch tip confirms:
+- **W05/W12:** `ResilientProviderExecutor` captures a Recovery epoch, checks it before dispatch and checks it again after the provider call. If the epoch changes during the call, the outcome is made indeterminate and failover is prevented. These checks do not atomically fence the effect recipient: a Recovery transition can race the final local preflight and the external provider's actual effect. Recipient-enforced fencing remains absent.
+- **W05:** provider idempotency is opt-in. The adapter includes the stable operation ID only for providers declaring idempotency-key support; that declaration does not prove that a remote provider durably honors or deduplicates the key.
+- **W05/W12:** signed provider receipts bind operation/request/result/execution/recovery epoch and outcome under a pinned key, but the receipt contract itself explicitly does not establish financial settlement finality.
+- **W04:** SQLite-backed `run_concurrent_if_normal()` rejects durable-controller use because active admission accounting is process-local. Do not enable distributed parallel workers on this primitive.
+- **W01/W02:** the hosted web composition still creates the gateway without a durable principal-proof authority. The challenge endpoint therefore fails closed when authority is absent; the bootstrap session path remains a separate unprotected profile. No protected hosted principal session is claimed.
+- **W03:** StateJournal retains a plaintext compatibility mode when no cipher/key ID is supplied. Its protected encryption option must be configured explicitly; the journal and provider ledger are not one atomic commit domain.
+- **W06/W07/W08/W09/W10/W11:** independent semantic verification, trusted external FINCH data, OS-level egress enforcement, external KMS/HSM custody, independent qualification governance and membership-reconfigurable distributed consensus remain open.
+
+### Current integration disposition
+- CI: six of six successful on the exact HEAD above.
+- PR #213: open, draft, unmerged.
+- `main`: `7d900bc75843ea968aa5886d251dbfac83a5d93c` (unchanged).
+- `architecture-freeze-2026-09-06`: `0eb4994d951327625e1fe0590f44b54d90f7dd22` (unchanged).
+- This refresh is an evidence update, not a production-closure claim. It advances the branch and therefore requires a new exact-HEAD CI run.
