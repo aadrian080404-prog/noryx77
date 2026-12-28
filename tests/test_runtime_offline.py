@@ -504,7 +504,7 @@ def test_offline_reconciliation_fences_concurrent_admission(tmp_path):
     runtime.close()
 
 
-def _network_controller(*, allow_compute=True):
+def _network_controller(*, allow_compute=True, deny_commit=False):
     import hashlib
     import hmac
     from dataclasses import replace
@@ -530,7 +530,7 @@ def _network_controller(*, allow_compute=True):
             principal_id="exec-1", runtime_id="runtime-a", recovery_epoch=0,
             state_version="0", issued_at=100, expires_at=150,
             authenticator=b"placeholder", link_available=False,
-            local_state_verified=allow_compute,
+            local_state_verified=(allow_compute and not (deny_commit and sequence[0] == 2)),
             offline_snapshot_verified=allow_compute, membership_epoch=None,
             peer_identity_verified=False, quorum_verified=False,
             reconciliation_required=False, reconciliation_complete=False,
@@ -583,6 +583,27 @@ def test_runtime_offline_network_gate_denies_unverified_local_snapshot():
     assert result["status"] == "rejected"
     assert "network_continuity_local_compute" in result["reason"]
     assert calls == []
+    assert len(runtime.state) == 0
+    assert len(runtime.offline.queue) == 0
+    runtime.close()
+
+
+def test_runtime_offline_rechecks_network_admission_at_commit_boundary():
+    runtime = _runtime(
+        network_continuity_controller=_network_controller(deny_commit=True),
+    )
+    runtime.install_offline_snapshot(_snapshot("exec-1"))
+    task = TaskSpec("task-1", "local-analysis", "analyze", {"x": 1}, execution_id="exec-1")
+    calls = []
+
+    result = runtime.run_offline(
+        task, capability="compute_local",
+        local_executor=lambda received: calls.append(received) or "verified-but-not-committable",
+    )
+
+    assert result["status"] == "rejected"
+    assert "network_continuity_local_commit" in result["reason"]
+    assert len(calls) == 1
     assert len(runtime.state) == 0
     assert len(runtime.offline.queue) == 0
     runtime.close()
