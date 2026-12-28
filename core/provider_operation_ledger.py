@@ -459,6 +459,18 @@ class ProviderOperationLedger:
             expected_provider=provider,
         )
 
+    def cancel_prepared(self, operation_id: str, *, provider: str) -> ProviderOperation:
+        """Record a proven pre-dispatch denial without inventing a provider effect.
+
+        This transition is safe without a provider receipt: the executor has
+        not called the provider handler and has not recorded a dispatch attempt.
+        The operation remains retryable after fresh authorization.
+        """
+        provider = self._text(provider, "provider")
+        return self._transition(
+            operation_id, {"prepared"}, "not_applied", provider=provider,
+        )
+
     def finish_with_provider_receipt(
         self,
         operation_id: str,
