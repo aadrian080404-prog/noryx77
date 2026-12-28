@@ -187,3 +187,17 @@ network tests pass end-to-end.
   Gateway, offline execution, federation or provider paths are already gated
   by it. Readiness must remain false until that composition is implemented
   and exercised end-to-end.
+
+
+### Durable offline outbox concurrency checkpoint (2026-12-28)
+
+- Added cross-instance SQLite tests using two independently opened
+  `DurableOfflineSyncQueue` instances synchronized at the enqueue boundary.
+- Distinct execution identities must receive unique monotonic sequence numbers
+  and remain visible after reopening the database.
+- Conflicting payloads under the same execution identity must yield one
+  accepted prepared record and one identity-conflict rejection; the stored
+  payload must be one of the contenders and cannot be silently overwritten.
+- These tests exercise local shared-database serialization. They do not prove
+  remote store-and-forward delivery, authenticated transport, distributed
+  deduplication across different databases, or exactly-once remote effects.
