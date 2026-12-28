@@ -30,7 +30,11 @@ def evidence(**overrides):
 def verify_bound_evidence(item):
     # Test double only. Production composition must verify authenticated
     # evidence bound to the active node, runtime, epoch and evidence lifetime.
-    return type(item) is NetworkContinuityEvidence and item.node_id == "node-a"
+    return (
+        type(item) is NetworkContinuityEvidence
+        and item.node_id == "node-a"
+        and item.membership_epoch == 4
+    )
 
 
 def decide(action, posture):
@@ -129,6 +133,16 @@ def test_evidence_verifier_exception_fails_closed():
         NetworkAction.LOCAL_READ,
         evidence(),
         evidence_verifier=lambda _item: (_ for _ in ()).throw(RuntimeError("verifier offline")),
+    )
+    assert result.decision is NetworkDecision.DENY
+    assert result.reason == "network_evidence_unverified"
+
+
+
+def test_stale_membership_epoch_is_rejected_by_evidence_provenance_verifier():
+    result = decide(
+        NetworkAction.FEDERATED_COORDINATION,
+        evidence(link_available=True, membership_epoch=3),
     )
     assert result.decision is NetworkDecision.DENY
     assert result.reason == "network_evidence_unverified"
