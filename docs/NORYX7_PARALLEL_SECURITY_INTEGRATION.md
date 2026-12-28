@@ -405,3 +405,17 @@ underlying identity, freshness and anti-replay dependencies are trustworthy.
   the full CI suite; a successful unit-test workflow does not establish
   transport, OS egress enforcement, cross-node replay consistency or
   production readiness.
+
+
+### Federation membership epoch pinning under restart
+
+- Added an adversarial restart test for `FederationVoteJournal`:
+  after a membership digest has been durably pinned for an epoch, a
+  different membership set presented after reopening the journal is rejected
+  with `federation_membership_changed_within_epoch`.
+- The test also verifies that the previously committed vote remains the only
+  durable vote after the rejected substitution.
+- This strengthens the fixed-epoch invariant and detects a same-epoch
+  membership substitution across process restart. It does not implement a
+  legitimate epoch-transition protocol, old/new quorum handoff, node
+  enrollment/revocation, network consensus or split-brain resolution.
