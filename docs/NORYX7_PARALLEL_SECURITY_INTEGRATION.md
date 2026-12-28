@@ -314,3 +314,19 @@ network tests pass end-to-end.
   strictly, including rejecting booleans masquerading as integer epochs.
   This prevents Python's `True == 1` equality behavior from weakening an
   authoritative-context comparison.
+
+
+### NSCL anti-replay boundary
+
+- `AuthenticatedNetworkEvidenceVerifier` now requires a replay-guard
+  dependency. A valid signature and an unexpired validity window are not
+  sufficient if the same evidence identifier has already been consumed.
+- The guard receives `(evidence_id, expires_at)` only after claim binding and
+  signature verification. It must atomically reserve the identifier until
+  expiry in durable shared storage and fail closed on storage uncertainty.
+- The test suite uses a process-local set solely to exercise one-time
+  consumption. This is not a production replay store and does not provide
+  cross-process or cross-node protection.
+- Production composition remains blocked until a durable, authoritative
+  replay guard, trust-root-backed verifier, trusted clock and runtime context
+  provider are supplied and tested under concurrency/restart.
