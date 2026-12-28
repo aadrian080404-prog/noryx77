@@ -42,6 +42,7 @@ _EXTERNAL_EFFECT_REQUIREMENTS = (
     "provider_receipts_required",
     "independent_provider_verifier_attestations_required",
     "strict_provider_evidence_configured",
+    "network_continuity_admission_enforced",
 )
 
 
