@@ -44,6 +44,13 @@ class DefenseGate:
         )
         if any(not isinstance(value, str) or not value.strip() for value in fields):
             return {"allowed": False, "reason": "invalid_security_envelope"}
+        if envelope.risk not in {"normal", "sensitive"}:
+            return {"allowed": False, "reason": "invalid_security_risk"}
+        if envelope.risk == "sensitive":
+            # This bridge has no independent approval token or signed
+            # authorization for elevated-risk work. Never silently discard
+            # the risk label and authorize it as an ordinary capability.
+            return {"allowed": False, "reason": "risk_requires_explicit_review"}
         context = envelope.context or {}
         if not isinstance(context, Mapping) or any(
             not isinstance(key, str) or not isinstance(value, str) for key, value in context.items()
