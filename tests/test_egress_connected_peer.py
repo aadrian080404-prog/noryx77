@@ -87,3 +87,37 @@ def test_connected_peer_rejects_mapped_ipv4_and_scoped_ipv6_resolver_answers():
         client.close()
         server.close()
         policy.close()
+
+def test_connected_peer_reauthorization_observes_live_rule_revocation():
+    policy = EgressPolicy(clock=lambda: 100)
+    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    accepted = None
+    try:
+        server.bind(("127.0.0.1", 0))
+        server.listen(1)
+        port = server.getsockname()[1]
+        client.connect(("127.0.0.1", port))
+        accepted, _ = server.accept()
+
+        request = EgressRequest("test-connector", "127.0.0.1", port)
+        policy.allow("test-connector", "127.0.0.1", port)
+        policy.open_network_lease("test-lease", expires_at=200)
+
+        assert policy.authorize_connected_peer(
+            request, connected_socket=client,
+            resolved_addresses=("127.0.0.1",),
+        ) is True
+
+        policy.revoke("test-connector", "127.0.0.1", port)
+        assert policy.authorize_connected_peer(
+            request, connected_socket=client,
+            resolved_addresses=("127.0.0.1",),
+        ) is False
+    finally:
+        if accepted is not None:
+            accepted.close()
+        client.close()
+        server.close()
+        policy.close()
+
