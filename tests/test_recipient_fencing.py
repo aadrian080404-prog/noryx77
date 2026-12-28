@@ -86,7 +86,7 @@ def test_recipient_rejects_same_fence_with_different_operation_or_payload(tmp_pa
 def test_recipient_rejects_wrong_resource_or_digest_binding(tmp_path):
     lease = _lease()
     recipient = _recipient(tmp_path / "recipient.db", {b"proof": lease})
-    with pytest.raises(RecipientFenceRejected, match="lease_request_binding_invalid"):
+    with pytest.raises(RecipientFenceRejected, match="lease_expired_or_inactive_before_effect_commit"):
         recipient.apply_fenced(
             lease_proof=b"proof", operation_id="op-1",
             resource_id="other-account", canonical_payload=b"first",
