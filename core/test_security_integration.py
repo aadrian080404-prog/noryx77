@@ -82,3 +82,35 @@ def test_malformed_defense_decision_fails_closed():
 
     decision = DefenseGate(MalformedController()).evaluate(envelope())
     assert decision == {"allowed": False, "reason": "invalid_defense_decision"}
+
+
+def test_oversized_or_non_utf8_security_identifiers_fail_closed():
+    controller = DefenseController()
+    oversized = DefenseGate(controller).evaluate(envelope(principal_id="p" * 257))
+    non_utf8 = DefenseGate(controller).evaluate(envelope(component_id="\\ud800"))
+    assert oversized == {"allowed": False, "reason": "invalid_security_envelope"}
+    assert non_utf8 == {"allowed": False, "reason": "invalid_security_envelope"}
+
+
+def test_context_mapping_failure_is_contained_by_defense_gate():
+    from collections.abc import Mapping
+
+    class BrokenContext(Mapping):
+        def __getitem__(self, key):
+            raise RuntimeError("context read failed")
+
+        def __iter__(self):
+            raise RuntimeError("context iteration failed")
+
+        def __len__(self):
+            return 1
+
+    decision = DefenseGate(DefenseController()).evaluate(envelope(context=BrokenContext()))
+    assert decision == {"allowed": False, "reason": "invalid_security_context"}
+
+
+def test_invalid_session_identifier_is_contained_by_defense_gate():
+    decision = DefenseGate(DefenseController()).evaluate(
+        envelope(context={"session_id": "s" * 257})
+    )
+    assert decision == {"allowed": False, "reason": "invalid_security_context"}
