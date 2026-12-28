@@ -15,6 +15,7 @@ import time
 from typing import Callable
 
 from .recovery_leases import DurableExecutionLease
+from .sqlite_utils import enable_wal
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,7 +61,7 @@ class SQLiteFencedTestRecipient:
         self._verify = lease_verifier
         self._clock = clock or time.time
         self._db = sqlite3.connect(sqlite_path, timeout=30, isolation_level=None)
-        self._db.execute("PRAGMA journal_mode=WAL")
+        enable_wal(self._db)
         self._db.execute("PRAGMA synchronous=FULL")
         self._db.execute(
             "CREATE TABLE IF NOT EXISTS recipient_fences ("
