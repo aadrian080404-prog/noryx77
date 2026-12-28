@@ -11,6 +11,7 @@ from dataclasses import dataclass
 import hashlib
 import json
 import sqlite3
+import threading
 import time
 from typing import Callable
 
@@ -60,7 +61,10 @@ class SQLiteFencedTestRecipient:
         self._recipient_id = recipient_id
         self._verify = lease_verifier
         self._clock = clock or time.time
-        self._db = sqlite3.connect(sqlite_path, timeout=30, isolation_level=None)
+        self._lock = threading.RLock()
+        self._db = sqlite3.connect(
+            sqlite_path, timeout=30, isolation_level=None, check_same_thread=False,
+        )
         enable_wal(self._db)
         self._db.execute("PRAGMA synchronous=FULL")
         self._db.execute(
@@ -129,14 +133,14 @@ class SQLiteFencedTestRecipient:
             or type(lease.fencing_token) is not int or lease.fencing_token < 1
             or type(lease.recovery_epoch) is not int or lease.recovery_epoch < 0
             or type(lease.expires_at) is not int
+            or (lease.status == "active" and int(self._clock()) >= lease.expires_at)
         ):
             raise RecipientFenceRejected("lease_request_binding_invalid")
 
         self._db.execute("BEGIN IMMEDIATE")
         try:
-            # The preflight clock check can become stale while BEGIN IMMEDIATE
-            # waits behind another writer. Recheck after acquiring the resource
-            # transaction so a lease that expired in the queue cannot commit.
+            # Recheck after acquiring the resource transaction: time spent
+            # waiting behind another writer must not extend an active lease.
             existing = self._db.execute(
                 "SELECT resource_id, action_digest, fencing_token, recovery_epoch, "
                 "outcome, commit_sequence, receipt_digest "
