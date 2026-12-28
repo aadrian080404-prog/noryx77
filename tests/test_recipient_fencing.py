@@ -1,4 +1,6 @@
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from threading import Barrier
 import hashlib
 
 import pytest
@@ -251,5 +253,43 @@ def test_recipient_returns_existing_receipt_after_lease_expiry_or_settlement(tmp
                 resource_id="account-1", canonical_payload=payload,
             )
         assert recipient.read_resource("account-1") == (payload, 1)
+    finally:
+        recipient.close()
+
+def test_same_recipient_instance_serializes_concurrent_effects_on_one_connection(tmp_path):
+    first_payload, second_payload = b"alpha", b"beta"
+    first = _lease(operation="parallel-a", payload=first_payload, token=9)
+    second = _lease(operation="parallel-b", payload=second_payload, token=9)
+    recipient = _recipient(
+        tmp_path / "same-instance-concurrency.db",
+        {b"first": first, b"second": second},
+    )
+    barrier = Barrier(2)
+
+    def apply(proof, operation, payload):
+        barrier.wait(timeout=5)
+        try:
+            return recipient.apply_fenced(
+                lease_proof=proof, operation_id=operation,
+                resource_id="account-1", canonical_payload=payload,
+            )
+        except RecipientFenceRejected as error:
+            return error
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures = [
+                pool.submit(apply, b"first", "parallel-a", first_payload),
+                pool.submit(apply, b"second", "parallel-b", second_payload),
+            ]
+            results = [future.result(timeout=10) for future in futures]
+        accepted = [item for item in results if not isinstance(item, Exception)]
+        rejected = [item for item in results if isinstance(item, RecipientFenceRejected)]
+        assert len(accepted) == 1
+        assert len(rejected) == 1
+        assert str(rejected[0]) == "fencing_token_conflict"
+        stored = recipient.read_resource("account-1")
+        assert stored in {(first_payload, 1), (second_payload, 1)}
+        assert recipient.highest_fence("account-1") == 9
     finally:
         recipient.close()
