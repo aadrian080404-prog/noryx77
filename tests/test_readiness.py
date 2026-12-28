@@ -1,3 +1,4 @@
+import pytest
 from core.readiness import evaluate_protected_local_readiness
 from fastapi.testclient import TestClient
 from web import app as web_app
@@ -121,3 +122,28 @@ def test_ready_http_endpoint_returns_success_only_for_complete_local_profile(mon
     assert response.status_code == 200
     assert response.json()["ready"] is True
     assert response.json()["external_effects_ready"] is True
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "durable_execution_lease_dispatch_bound",
+        "provider_fencing_enforced_at_effect_recipient",
+        "provider_recovery_atomic_commit",
+        "financial_settlement_finality_attested",
+        "provider_executor_configured",
+        "provider_operation_ledger_configured",
+        "provider_receipts_required",
+        "independent_provider_verifier_attestations_required",
+        "strict_provider_evidence_configured",
+    ],
+)
+def test_each_external_effect_gate_is_required_without_blocking_local_readiness(field):
+    health = _ready_health()
+    health["security_posture"][field] = False
+
+    report = evaluate_protected_local_readiness(health)
+
+    assert report["ready"] is True
+    assert report["external_effects_ready"] is False
+    assert field in report["external_effects_missing_requirements"]
+
