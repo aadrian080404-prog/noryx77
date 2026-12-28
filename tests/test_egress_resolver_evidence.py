@@ -144,3 +144,33 @@ def test_resolver_evidence_rejects_malformed_claims(values, reason):
     base.update(values)
     with pytest.raises(ValueError, match=reason):
         EgressResolverEvidence(**base)
+
+
+def test_resolver_verification_cannot_outlive_live_egress_rule_revocation():
+    server, client, accepted, port = connected_loopback()
+    policy = EgressPolicy(clock=lambda: 120)
+    request = EgressRequest("connector", "example.test", port)
+    try:
+        policy.allow("connector", "example.test", port)
+        policy.open_network_lease("lease", expires_at=200)
+
+        def verify_then_revoke(tag, payload):
+            assert verifier(tag, payload) is True
+            policy.revoke("connector", "example.test", port)
+            return True
+
+        # The proof is valid, but the live allow-list changes while its
+        # authenticator adapter runs. Authorization must consult current policy
+        # after verification rather than trust the earlier rule snapshot.
+        assert policy.authorize_connected_peer_with_evidence(
+            request,
+            connected_socket=client,
+            evidence=signed_evidence(),
+            authenticator_verifier=verify_then_revoke,
+            clock=lambda: 120,
+        ) is False
+    finally:
+        policy.close()
+        accepted.close()
+        client.close()
+        server.close()
