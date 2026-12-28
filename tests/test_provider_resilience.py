@@ -478,3 +478,37 @@ def test_execution_fabric_accepts_only_explicit_true_authorization():
 
     assert fabric.execute(action) == "executed"
     assert calls == [action]
+
+
+def test_pre_dispatch_authorization_revocation_closes_prepared_ledger_and_allows_safe_retry(tmp_path):
+    calls = []
+    ledger = ProviderOperationLedger(str(tmp_path / "provider-ledger.sqlite"))
+    executor = ResilientProviderExecutor(operation_ledger=ledger)
+    executor.register(
+        Provider("primary", frozenset({"payment"}), lambda payload: calls.append(payload) or {"ok": True})
+    )
+    decisions = iter((True, False))
+
+    with pytest.raises(PermissionError, match="execution_not_authorized"):
+        executor.execute(
+            "payment", {"amount": 10}, principal_id="principal",
+            logical_target="merchant:1", authorize=lambda *_: next(decisions),
+            operation_id="payment-pre-dispatch-denial",
+        )
+
+    denied = ledger.get("payment-pre-dispatch-denial")
+    assert denied.status == "not_applied"
+    assert denied.attempt_count == 0
+    assert denied.provider == "primary"
+    assert calls == []
+
+    result = executor.execute(
+        "payment", {"amount": 10}, principal_id="principal",
+        logical_target="merchant:1", authorize=lambda *_: True,
+        operation_id="payment-pre-dispatch-denial",
+    )
+    assert result.output == {"ok": True}
+    assert ledger.get("payment-pre-dispatch-denial").status == "succeeded"
+    assert ledger.get("payment-pre-dispatch-denial").attempt_count == 1
+    assert calls == [{"amount": 10}]
+    ledger.close()
