@@ -264,3 +264,72 @@ def test_snapshot_revalidates_committed_rows_after_cipher_callback(tmp_path):
         queue.snapshot()
     assert outcomes == []
     queue.close()
+
+
+def test_two_queue_instances_serialize_sequence_allocation(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    path = str(tmp_path / "multi-node-outbox.sqlite")
+    bootstrap = DurableOfflineSyncQueue(path, Cipher())
+    bootstrap.close()
+    barrier = Barrier(2)
+
+    def enqueue(execution_id):
+        queue = DurableOfflineSyncQueue(path, Cipher())
+        try:
+            barrier.wait(timeout=5)
+            envelope = queue.enqueue(execution(execution_id), b"approved")
+            queue.mark_committed(
+                execution_id, _authority=_OFFLINE_RECONCILIATION_AUTHORITY,
+            )
+            return envelope.sequence
+        finally:
+            queue.close()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        sequences = list(pool.map(enqueue, ("node-a-exec", "node-b-exec")))
+
+    assert sorted(sequences) == [1, 2]
+    reopened = DurableOfflineSyncQueue(path, Cipher())
+    snapshot = reopened.snapshot()
+    assert [item.sequence for item in snapshot] == [1, 2]
+    assert {item.execution.execution_id for item in snapshot} == {
+        "node-a-exec", "node-b-exec",
+    }
+    reopened.close()
+
+
+def test_two_queue_instances_cannot_commit_conflicting_same_execution_identity(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    path = str(tmp_path / "multi-node-idempotency.sqlite")
+    bootstrap = DurableOfflineSyncQueue(path, Cipher())
+    bootstrap.close()
+    barrier = Barrier(2)
+
+    def enqueue(payload):
+        queue = DurableOfflineSyncQueue(path, Cipher())
+        try:
+            barrier.wait(timeout=5)
+            try:
+                return queue.enqueue(execution("shared-exec", payload), payload)
+            except OfflineConflictError as error:
+                return error
+        finally:
+            queue.close()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(enqueue, (b"payload-a", b"payload-b")))
+
+    accepted = [item for item in results if not isinstance(item, Exception)]
+    rejected = [item for item in results if isinstance(item, OfflineConflictError)]
+    assert len(accepted) == 1
+    assert len(rejected) == 1
+
+    reopened = DurableOfflineSyncQueue(path, Cipher())
+    assert reopened.prepared_execution_ids() == ("shared-exec",)
+    stored = reopened.decrypt("shared-exec")
+    assert stored in {b"payload-a", b"payload-b"}
+    reopened.close()
