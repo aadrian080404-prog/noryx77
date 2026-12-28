@@ -303,9 +303,9 @@ def test_same_recipient_instance_serializes_concurrent_effects_on_one_connection
     [
         ("", "account-1", "operation_id_required"),
         ("x" * 257, "account-1", "operation_id_invalid"),
-        ("\\ud800", "account-1", "operation_id_invalid_unicode"),
+        ("\ud800", "account-1", "operation_id_invalid_unicode"),
         ("op-1", "x" * 257, "resource_id_invalid"),
-        ("op-1", "\\ud800", "resource_id_invalid_unicode"),
+        ("op-1", "\ud800", "resource_id_invalid_unicode"),
     ],
 )
 def test_recipient_rejects_malformed_or_oversized_identifiers(
