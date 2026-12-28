@@ -690,3 +690,47 @@ def test_single_state_store_serializes_concurrent_verified_commits(tmp_path):
         assert set(recovered) == {"same-store-a", "same-store-b"}
     finally:
         journal.close()
+
+
+def test_independent_state_stores_reject_stale_sequence_without_publishing_memory(tmp_path):
+    path = str(tmp_path / "independent-state-stores.sqlite")
+    first_journal = StateJournal(path)
+    second_journal = StateJournal(path)
+    first_store = StateStore(journal=first_journal)
+    second_store = StateStore(journal=second_journal)
+
+    try:
+        first = first_store.commit(
+            make_state(), execution_id="independent-first", task_id="task-first",
+            verification_valid=True, verification_stage="runtime_result",
+            principal_id="principal-first", principal_key_fingerprint="e" * 64,
+        )
+        assert first.sequence == 1
+
+        # The second store's in-memory snapshot predates the first store's
+        # durable append. It must not publish a local commit if the journal
+        # rejects its stale sequence.
+        with pytest.raises(RuntimeError, match="state_journal_sequence_conflict"):
+            second_store.commit(
+                make_state(), execution_id="independent-stale", task_id="task-stale",
+                verification_valid=True, verification_stage="runtime_result",
+                principal_id="principal-stale", principal_key_fingerprint="f" * 64,
+            )
+        assert second_store.version == 0
+        assert len(second_store) == 0
+        assert set(first_journal.recover()) == {"independent-first"}
+
+        # Reconstructing from the durable journal refreshes the sequence and
+        # permits the next commit without inventing a cross-instance merge.
+        refreshed = StateStore(journal=second_journal)
+        second = refreshed.commit(
+            make_state(), execution_id="independent-second", task_id="task-second",
+            verification_valid=True, verification_stage="runtime_result",
+            principal_id="principal-second", principal_key_fingerprint="a" * 64,
+        )
+        assert second.sequence == 2
+        assert set(first_journal.recover()) == {"independent-first", "independent-second"}
+    finally:
+        first_journal.close()
+        second_journal.close()
+
