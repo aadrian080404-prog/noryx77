@@ -10,7 +10,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 import re
 import sqlite3
+import threading
 import time
+from functools import wraps
 from typing import Callable
 
 from .sqlite_utils import enable_wal
@@ -50,6 +52,16 @@ class DurableExecutionLease:
     status: str = "active"
 
 
+
+
+def _serialize_store_access(method):
+    """Serialize use of one SQLite connection across caller threads."""
+    @wraps(method)
+    def wrapped(self, *args, **kwargs):
+        with self._lock:
+            return method(self, *args, **kwargs)
+    return wrapped
+
 class DurableExecutionLeaseStore:
     """SQLite lease registry sharing RecoveryController's durable state DB.
 
@@ -67,6 +79,7 @@ class DurableExecutionLeaseStore:
         if reconciliation_verifier is not None and not callable(reconciliation_verifier):
             raise ValueError("reconciliation_verifier_invalid")
         self._reconciliation_verifier = reconciliation_verifier
+        self._lock = threading.RLock()
         if sqlite_path == ":memory:":
             raise ValueError("durable_lease_path_required")
         self._db = sqlite3.connect(
@@ -114,6 +127,7 @@ class DurableExecutionLeaseStore:
     def _lease(row: tuple) -> DurableExecutionLease:
         return DurableExecutionLease(*row)
 
+    @_serialize_store_access
     def acquire(
         self, *, execution_id: str, resource_id: str, action_digest: str,
         provider_operation_id: str, recovery_epoch: int, owner_id: str,
@@ -180,6 +194,7 @@ class DurableExecutionLeaseStore:
                 self._db.execute("ROLLBACK")
             raise
 
+    @_serialize_store_access
     def assert_current(
         self, lease: DurableExecutionLease, *, now: int | None = None,
     ) -> None:
@@ -230,6 +245,7 @@ class DurableExecutionLeaseStore:
                 self._db.execute("ROLLBACK")
             raise
 
+    @_serialize_store_access
     def settle(
         self, lease: DurableExecutionLease, *, outcome: str,
         proof_digest: str, now: int | None = None,
@@ -286,6 +302,7 @@ class DurableExecutionLeaseStore:
                 self._db.execute("ROLLBACK")
             raise
 
+    @_serialize_store_access
     def reconcile(
         self, lease: DurableExecutionLease, *, outcome: str,
         proof_digest: str, now: int | None = None,
@@ -361,6 +378,7 @@ class DurableExecutionLeaseStore:
                 self._db.execute("ROLLBACK")
             raise
 
+    @_serialize_store_access
     def mark_indeterminate(self, lease: DurableExecutionLease) -> DurableExecutionLease:
         """Permanently block automatic replay when provider outcome is unknown."""
         self._ensure_open()
@@ -393,6 +411,7 @@ class DurableExecutionLeaseStore:
                 self._db.execute("ROLLBACK")
             raise
 
+    @_serialize_store_access
     def close(self) -> None:
         if not self._closed:
             self._db.close()
