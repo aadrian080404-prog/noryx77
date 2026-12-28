@@ -184,6 +184,16 @@ class SQLiteFencedTestRecipient:
                     or existing[4] != "committed"
                 ):
                     raise RecipientFenceRejected("operation_replay_conflict")
+                expected_receipt_digest = self._receipt_digest(
+                    self._recipient_id, operation_id, resource_id, digest,
+                    lease.fencing_token, lease.recovery_epoch, existing[4], existing[5],
+                )
+                if (
+                    type(existing[5]) is not int or existing[5] < 1
+                    or type(existing[6]) is not str
+                    or existing[6] != expected_receipt_digest
+                ):
+                    raise RecipientFenceRejected("stored_receipt_integrity_failed")
                 self._db.execute("COMMIT")
                 return RecipientEffectReceipt(
                     self._recipient_id, operation_id, resource_id, digest,
