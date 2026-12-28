@@ -67,11 +67,18 @@ class SQLiteFencedTestRecipient:
             raise ValueError("durable_recipient_path_required")
         if type(recipient_id) is not str or not recipient_id.strip():
             raise ValueError("recipient_id_required")
+        try:
+            if len(recipient_id.encode("utf-8", errors="strict")) > 256:
+                raise ValueError("recipient_id_invalid")
+        except UnicodeEncodeError:
+            raise ValueError("recipient_id_invalid_unicode") from None
         if not callable(lease_verifier):
             raise ValueError("lease_verifier_required")
+        if clock is not None and not callable(clock):
+            raise ValueError("recipient_clock_required")
         self._recipient_id = recipient_id
         self._verify = lease_verifier
-        self._clock = clock or time.time
+        self._clock = time.time if clock is None else clock
         self._lock = threading.RLock()
         self._db = sqlite3.connect(
             sqlite_path, timeout=30, isolation_level=None, check_same_thread=False,
@@ -122,10 +129,10 @@ class SQLiteFencedTestRecipient:
         self._ensure_open()
         if type(lease_proof) is not bytes or not lease_proof:
             raise RecipientFenceRejected("lease_proof_required")
-        if type(operation_id) is not str or not operation_id.strip():
-            raise RecipientFenceRejected("operation_id_required")
-        if type(resource_id) is not str or not resource_id.strip():
-            raise RecipientFenceRejected("resource_id_required")
+        operation_id = _bounded_identifier(operation_id, field="operation_id")
+        resource_id = _bounded_identifier(resource_id, field="resource_id")
+        if len(lease_proof) > 4096:
+            raise RecipientFenceRejected("lease_proof_invalid")
         if type(canonical_payload) is not bytes:
             raise RecipientFenceRejected("canonical_payload_required")
 
@@ -176,7 +183,15 @@ class SQLiteFencedTestRecipient:
             # Expiry and active status gate new effects, not retrieval of an
             # already committed idempotent receipt. Check after transaction
             # acquisition so lock wait time cannot extend a lease.
-            if lease.status != "active" or int(self._clock()) >= lease.expires_at:
+            if lease.status != "active":
+                raise RecipientFenceRejected("lease_expired_or_inactive_before_effect_commit")
+            try:
+                current_time = self._clock()
+            except Exception:
+                raise RecipientFenceRejected("recipient_clock_unavailable") from None
+            if type(current_time) is not int or current_time < 0:
+                raise RecipientFenceRejected("recipient_clock_invalid")
+            if current_time >= lease.expires_at:
                 raise RecipientFenceRejected("lease_expired_or_inactive_before_effect_commit")
 
             fence = self._db.execute(
