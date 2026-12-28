@@ -4,6 +4,7 @@ from dataclasses import replace
 
 import pytest
 
+from core.network_evidence_replay import SQLiteNetworkEvidenceReplayGuard
 from core.network_continuity import (
     AuthenticatedNetworkEvidenceVerifier,
     NetworkEvidenceContext,
@@ -467,3 +468,52 @@ def test_authenticated_verifier_does_not_consume_replay_id_for_bad_signature():
     )
     assert verifier(evidence()) is False
     assert calls == []
+
+
+
+def test_runtime_admission_composes_durable_replay_guard(tmp_path):
+    replay_path = str(tmp_path / "nscl-runtime-replay.sqlite3")
+    guard = SQLiteNetworkEvidenceReplayGuard(replay_path, clock=lambda: 150)
+    verifier = AuthenticatedNetworkEvidenceVerifier(
+        context_provider=lambda: NetworkEvidenceContext(
+            "node-a", "principal-a", "runtime-a", 7, "state-12", 4,
+        ),
+        authenticator_verifier=lambda tag, payload: hmac.compare_digest(
+            tag, hmac.new(_TEST_EVIDENCE_KEY, payload, hashlib.sha256).digest(),
+        ),
+        replay_guard=guard,
+        clock=lambda: 150,
+        max_lifetime_seconds=120,
+    )
+    controller = NetworkContinuityController(
+        evidence_provider=evidence,
+        evidence_verifier=verifier,
+    )
+    try:
+        assert controller.admit(NetworkAction.LOCAL_READ).decision is NetworkDecision.ALLOW_LOCAL
+        assert controller.admit(NetworkAction.LOCAL_READ).decision is NetworkDecision.DENY
+    finally:
+        guard.close()
+
+    reopened_guard = SQLiteNetworkEvidenceReplayGuard(
+        replay_path, clock=lambda: 150,
+    )
+    reopened_verifier = AuthenticatedNetworkEvidenceVerifier(
+        context_provider=lambda: NetworkEvidenceContext(
+            "node-a", "principal-a", "runtime-a", 7, "state-12", 4,
+        ),
+        authenticator_verifier=lambda tag, payload: hmac.compare_digest(
+            tag, hmac.new(_TEST_EVIDENCE_KEY, payload, hashlib.sha256).digest(),
+        ),
+        replay_guard=reopened_guard,
+        clock=lambda: 150,
+        max_lifetime_seconds=120,
+    )
+    reopened_controller = NetworkContinuityController(
+        evidence_provider=evidence,
+        evidence_verifier=reopened_verifier,
+    )
+    try:
+        assert reopened_controller.admit(NetworkAction.LOCAL_READ).decision is NetworkDecision.DENY
+    finally:
+        reopened_guard.close()
