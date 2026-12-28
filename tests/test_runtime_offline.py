@@ -607,3 +607,80 @@ def test_runtime_offline_rechecks_network_admission_at_commit_boundary():
     assert len(runtime.state) == 0
     assert len(runtime.offline.queue) == 0
     runtime.close()
+
+
+def test_runtime_offline_rejects_recovery_epoch_change_between_compute_and_commit():
+    import hashlib
+    import hmac
+    from dataclasses import replace
+    from core.network_continuity import (
+        AuthenticatedNetworkEvidenceVerifier,
+        NetworkContinuityController,
+        NetworkContinuityEvidence,
+        NetworkEvidenceContext,
+    )
+
+    key = b"offline-recovery-epoch-test-key"
+    used = set()
+    context = [NetworkEvidenceContext(
+        node_id="node-a", principal_id="exec-1", runtime_id="runtime-a",
+        recovery_epoch=0, state_version="0", membership_epoch=None,
+    )]
+    sequence = [0]
+
+    def provide():
+        sequence[0] += 1
+        provisional = NetworkContinuityEvidence(
+            node_id="node-a", evidence_id=f"epoch-drift-{sequence[0]}",
+            principal_id="exec-1", runtime_id="runtime-a", recovery_epoch=0,
+            state_version="0", issued_at=100, expires_at=150,
+            authenticator=b"placeholder", link_available=False,
+            local_state_verified=True, offline_snapshot_verified=True,
+            membership_epoch=None, peer_identity_verified=False,
+            quorum_verified=False, reconciliation_required=False,
+            reconciliation_complete=False, recipient_fence_verified=False,
+            external_effect_receipt_verified=False,
+            settlement_finality_verified=False,
+        )
+        return replace(
+            provisional,
+            authenticator=hmac.new(
+                key, provisional.canonical_bytes(), hashlib.sha256,
+            ).digest(),
+        )
+
+    verifier = AuthenticatedNetworkEvidenceVerifier(
+        context_provider=lambda: context[0],
+        authenticator_verifier=lambda tag, payload: hmac.compare_digest(
+            tag, hmac.new(key, payload, hashlib.sha256).digest(),
+        ),
+        replay_guard=lambda evidence_id, expires_at: (
+            False if evidence_id in used else not used.add(evidence_id)
+        ),
+        clock=lambda: 120,
+        max_lifetime_seconds=60,
+    )
+    controller = NetworkContinuityController(
+        evidence_provider=provide, evidence_verifier=verifier,
+    )
+    runtime = _runtime(network_continuity_controller=controller)
+    runtime.install_offline_snapshot(_snapshot("exec-1"))
+    task = TaskSpec("task-epoch-drift", "local-analysis", "analyze", {"x": 1}, execution_id="exec-1")
+    calls = []
+
+    def executor(received):
+        calls.append(received)
+        context[0] = replace(context[0], recovery_epoch=1)
+        return "computed-under-old-epoch"
+
+    result = runtime.run_offline(
+        task, capability="compute_local", local_executor=executor,
+    )
+
+    assert result["status"] == "rejected"
+    assert "network_continuity_local_commit" in result["reason"]
+    assert len(calls) == 1
+    assert len(runtime.state) == 0
+    assert len(runtime.offline.queue) == 0
+    runtime.close()
+
