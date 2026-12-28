@@ -201,3 +201,30 @@ network tests pass end-to-end.
 - These tests exercise local shared-database serialization. They do not prove
   remote store-and-forward delivery, authenticated transport, distributed
   deduplication across different databases, or exactly-once remote effects.
+
+
+### Cross-subsystem hardening checkpoint (2026-12-28, follow-up)
+
+- The recipient-side SQLite reference now uses the shared `enable_wal`
+  initializer rather than issuing `PRAGMA journal_mode=WAL` directly.
+  This applies the existing bounded BUSY/LOCKED retry policy when independent
+  recipient instances open a newly-created shared database concurrently.
+  The conflicting same-fence race remains a real two-connection test; no
+  serialization shortcut or weakened assertion was introduced.
+- `tests/test_sqlite_utils.py` already verifies WAL persistence and invalid
+  timeout handling. The recipient concurrency test additionally exercises
+  simultaneous initialization and the atomic fence/effect transaction.
+- Android identity boundary remains intentionally closed: the browser gateway
+  client accepts an injected `PrincipalProofSigner`, but the current
+  `MainActivity.createGatewayClient()` does not provide one. The client
+  therefore refuses authentication before network dispatch. Do not add a
+  generated, hard-coded, or self-enrolled key as a workaround. A real path
+  requires authority-controlled enrollment, Android Keystore-backed signing,
+  key versioning/revocation, and matching gateway trust-registry composition.
+- `AgentMesh` remains a local role-selection primitive. It must not be used
+  as evidence of peer discovery, network routing, distributed scheduling,
+  liveness leases, or Byzantine coordination.
+- Federation quorum and vote journal remain fixed-epoch validation and durable
+  vote evidence. Membership transition, independent trust-root governance,
+  authenticated transport, and crash-safe distributed consensus remain
+  separate release blockers.
