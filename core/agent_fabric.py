@@ -155,5 +155,15 @@ class AgentFabric:
             # by dispatch on the stale pre-callback trust decision.
             if not self._identities.is_trusted(binding.identity):
                 continue
+            if (
+                self._qualification_registry is not None
+                and (
+                    required_skill is None
+                    or not self._qualification_registry.is_eligible(
+                        binding.agent.agent_id, required_skill,
+                    )
+                )
+            ):
+                continue
             return binding.agent.run(bound_request)
         raise PermissionError("no_authorized_agent")
