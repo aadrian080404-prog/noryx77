@@ -297,7 +297,8 @@ class OfflineRuntime:
                  queue_path: str | None = None,
                  state_store: object | None = None,
                  sync_acknowledgement_trust_store: OfflineSyncAcknowledgementTrustStore | None = None,
-                 reconnect_evidence_verifier: Callable[[OfflineReconnectChallenge, OfflineReconnectEvidence], bool] | None = None) -> None:
+                 reconnect_evidence_verifier: Callable[[OfflineReconnectChallenge, OfflineReconnectEvidence], bool] | None = None,
+                 network_continuity_controller: object | None = None) -> None:
         if not callable(snapshot_authenticator) or not callable(clock):
             raise TypeError("offline_authenticator_and_clock_required")
         if isinstance(max_snapshot_age, bool) or not isinstance(max_snapshot_age, int) or max_snapshot_age < 0:
@@ -319,6 +320,11 @@ class OfflineRuntime:
         if reconnect_evidence_verifier is not None and not callable(reconnect_evidence_verifier):
             raise TypeError("offline_reconnect_evidence_verifier_required")
         self._reconnect_evidence_verifier = reconnect_evidence_verifier
+        if network_continuity_controller is not None:
+            from .network_continuity import NetworkContinuityController
+            if type(network_continuity_controller) is not NetworkContinuityController:
+                raise TypeError("network_continuity_controller_required")
+        self._network_continuity_controller = network_continuity_controller
         self._pending_reconnect_challenge: OfflineReconnectChallenge | None = None
         self._reconnect_verification_in_progress = False
         self._reconciliation_in_progress = False
@@ -335,6 +341,20 @@ class OfflineRuntime:
         self._monotonic_anchor = monotonic_anchor
         self._highest_snapshot_issued_at: int | None = None
         self._highest_snapshot_id: str | None = None
+
+    def _require_network_admission(self, action, accepted_decisions: tuple[str, ...]) -> None:
+        """Apply the optional authenticated NSCL gate at local execution boundaries."""
+        controller = self._network_continuity_controller
+        if controller is None:
+            return
+        from .network_continuity import NetworkAction
+        if type(action) is not NetworkAction:
+            raise TypeError("network_action_required")
+        admission = controller.admit(action)
+        decision_value = getattr(getattr(admission, "decision", None), "value", None)
+        if decision_value not in accepted_decisions:
+            reason = getattr(admission, "reason", "network_admission_denied")
+            raise OfflineDeniedError(f"network_continuity_{action.value}_{reason}")
 
     def _authenticated_snapshot(self, snapshot: OfflineSnapshot) -> bool:
         if not isinstance(snapshot, OfflineSnapshot) or not snapshot.verify_integrity():
@@ -579,6 +599,10 @@ class OfflineRuntime:
                 if self._snapshot is snapshot:
                     self._state = OfflineState.RECOVERY
             raise OfflineDeniedError("offline_recovery_denied")
+        from .network_continuity import NetworkAction
+        self._require_network_admission(
+            NetworkAction.LOCAL_COMPUTE, ("allow_local",),
+        )
         with self._lock:
             self._ensure_open_locked()
             if self._reconciliation_in_progress:
@@ -610,6 +634,11 @@ class OfflineRuntime:
                     verified = False
                 if verified is not True:
                     raise OfflineDeniedError("offline_result_unverified")
+                from .network_continuity import NetworkAction
+                self._require_network_admission(
+                    NetworkAction.LOCAL_COMMIT,
+                    ("allow_local", "queue_for_reconciliation"),
+                )
                 commit_attempted = True
                 commit(execution, produced)  # type: ignore[arg-type]
                 self._queue.mark_committed(
