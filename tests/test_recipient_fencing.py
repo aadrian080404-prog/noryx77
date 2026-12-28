@@ -229,3 +229,33 @@ def test_recipient_rechecks_lease_expiry_after_waiting_for_resource_transaction(
             worker.join(timeout=5)
         blocker.close()
         recipient.close()
+
+def test_recipient_returns_existing_receipt_after_lease_expiry_or_settlement(tmp_path):
+    payload = b"durable-effect"
+    lease = _lease(payload=payload, expiry=101)
+    leases = {b"proof": lease}
+    now = [100]
+    recipient = SQLiteFencedTestRecipient(
+        str(tmp_path / "idempotent-expiry.db"), recipient_id="test-resource",
+        lease_verifier=lambda proof: leases[proof], clock=lambda: now[0],
+    )
+    try:
+        first = recipient.apply_fenced(
+            lease_proof=b"proof", operation_id="op-1",
+            resource_id="account-1", canonical_payload=payload,
+        )
+        now[0] = 500
+        leases[b"proof"] = replace(lease, status="committed")
+        replay = recipient.apply_fenced(
+            lease_proof=b"proof", operation_id="op-1",
+            resource_id="account-1", canonical_payload=payload,
+        )
+        assert replay == first
+        with pytest.raises(RecipientFenceRejected, match="lease_expired_or_inactive_before_effect_commit"):
+            recipient.apply_fenced(
+                lease_proof=b"proof", operation_id="op-2",
+                resource_id="account-1", canonical_payload=payload,
+            )
+        assert recipient.read_resource("account-1") == (payload, 1)
+    finally:
+        recipient.close()
