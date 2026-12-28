@@ -471,6 +471,19 @@ class ProviderOperationLedger:
             operation_id, {"prepared"}, "not_applied", provider=provider,
         )
 
+    def cancel_dispatch(self, operation_id: str, *, provider: str) -> ProviderOperation:
+        """Record a locally proven denial after reservation but before provider call.
+
+        The executor invokes this only while control is still on the local side
+        of the provider boundary. It is not a substitute for a provider receipt
+        after a handler may have run.
+        """
+        provider = self._text(provider, "provider")
+        return self._transition(
+            operation_id, {"dispatched"}, "not_applied",
+            expected_provider=provider,
+        )
+
     def finish_with_provider_receipt(
         self,
         operation_id: str,
