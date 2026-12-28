@@ -1,3 +1,5 @@
+import pytest
+
 from core.memory import MemoryItem
 from core.runtime import NORYXRuntime
 from core.state import NORYXState, StateStore
