@@ -40,3 +40,15 @@ def test_hosted_readiness_is_distinct_from_liveness_and_fails_closed(monkeypatch
     assert "identity_mode" in payload["missing_requirements"]
     assert "protected_commit_verification_configured" in payload["missing_requirements"]
     assert payload["external_effects_ready"] is False
+
+def test_robots_fallback_uses_real_line_breaks(monkeypatch, tmp_path):
+    monkeypatch.setattr(web_app, "ROBOTS_FILE", tmp_path / "missing-robots.txt")
+    response = TestClient(web_app.app).get("/robots.txt")
+
+    assert response.status_code == 200
+    assert response.text.splitlines() == [
+        "User-agent: *",
+        "Allow: /",
+        "Disallow: /api/",
+        "Sitemap: /sitemap.xml",
+    ]
