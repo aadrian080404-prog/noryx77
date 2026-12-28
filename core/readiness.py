@@ -43,6 +43,8 @@ _EXTERNAL_EFFECT_REQUIREMENTS = (
     "independent_provider_verifier_attestations_required",
     "strict_provider_evidence_configured",
     "network_continuity_admission_enforced",
+    "egress_resolver_provenance_authenticated",
+    "os_egress_enforcement_attested",
 )
 
 
