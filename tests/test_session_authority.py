@@ -265,7 +265,7 @@ def test_gateway_proof_authority_disables_legacy_bootstrap_session(tmp_path):
         sqlite_path=registry_path,
     )
     gateway = NoryxGateway(
-        runtime_adapter=SimpleNamespace(protected_profile_enabled=False),
+        runtime_adapter=SimpleNamespace(protected_profile_enabled=True),
         bootstrap_token="bootstrap-secret",
         signing_secret="session-signing-secret",
         principal_proof_authority=proof,
