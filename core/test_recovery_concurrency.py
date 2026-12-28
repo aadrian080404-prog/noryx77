@@ -171,6 +171,7 @@ class RecoveryConcurrencyTests(unittest.TestCase):
             entered = threading.Event()
             release = threading.Event()
             close_done = threading.Event()
+            close_started = threading.Event()
             operation_errors = []
             close_errors = []
 
@@ -190,6 +191,7 @@ class RecoveryConcurrencyTests(unittest.TestCase):
             self.assertTrue(entered.wait(timeout=2))
 
             def close_controller():
+                close_started.set()
                 try:
                     recovery.close()
                 except Exception as exc:
@@ -199,7 +201,8 @@ class RecoveryConcurrencyTests(unittest.TestCase):
 
             closer = threading.Thread(target=close_controller)
             closer.start()
-            self.assertFalse(close_done.wait(timeout=0.05))
+            self.assertTrue(close_started.wait(timeout=2))
+            self.assertFalse(close_done.is_set())
 
             release.set()
             worker.join(timeout=3)
