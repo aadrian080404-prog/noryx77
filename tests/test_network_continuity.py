@@ -25,6 +25,7 @@ def evidence(**overrides):
         "state_version": "state-12",
         "issued_at": 100,
         "expires_at": 200,
+        "authenticator": b"placeholder-authenticator",
         "link_available": False,
         "local_state_verified": True,
         "offline_snapshot_verified": True,
