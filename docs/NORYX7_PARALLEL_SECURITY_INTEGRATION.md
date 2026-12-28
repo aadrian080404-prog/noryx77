@@ -228,3 +228,18 @@ network tests pass end-to-end.
   vote evidence. Membership transition, independent trust-root governance,
   authenticated transport, and crash-safe distributed consensus remain
   separate release blockers.
+
+
+### Release-readiness binding for NSCL
+
+- External-effect readiness now has an explicit
+  `network_continuity_admission_enforced` requirement. The operational
+  runtime reports it as false until the production NSCL evidence adapters and
+  enforcement path are actually composed.
+- This is intentionally an external-effects gate, not a blanket local-read
+  or local-compute blocker. The protected single-device profile remains a
+  separate readiness scope; no external effect can be declared ready merely
+  because provider fencing and receipt flags are present while the network
+  admission policy is still disconnected.
+- The readiness test matrix independently toggles this requirement, just as
+  it does the provider and settlement requirements.
