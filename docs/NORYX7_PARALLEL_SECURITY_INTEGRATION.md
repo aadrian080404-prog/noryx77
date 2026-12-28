@@ -308,3 +308,9 @@ network tests pass end-to-end.
   production provider is currently registered in OperationalNORYXRuntime,
   Gateway or Android, so this is a tested composition boundary rather than
   an assertion that the production dispatch path is already protected.
+
+
+- `NetworkEvidenceContext` now validates its own identity and epoch fields
+  strictly, including rejecting booleans masquerading as integer epochs.
+  This prevents Python's `True == 1` equality behavior from weakening an
+  authoritative-context comparison.
