@@ -655,3 +655,38 @@ def test_cipher_configured_journal_rejects_plaintext_downgrade(tmp_path):
     with pytest.raises(RuntimeError, match="state_journal_plaintext_record_forbidden"):
         journal.recover()
     journal.close()
+
+def test_single_state_store_serializes_concurrent_verified_commits(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    journal = StateJournal(str(tmp_path / "single-store-concurrency.db"))
+    store = StateStore(journal=journal)
+    barrier = Barrier(2, timeout=5)
+
+    def commit(execution_id):
+        barrier.wait()
+        return store.commit(
+            make_state(), execution_id=execution_id, task_id=f"task-{execution_id}",
+            verification_valid=True, verification_stage="runtime_result",
+            principal_id=f"principal-{execution_id}",
+            principal_key_fingerprint="d" * 64,
+        )
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first, second = [
+                future.result(timeout=10)
+                for future in (
+                    pool.submit(commit, "same-store-a"),
+                    pool.submit(commit, "same-store-b"),
+                )
+            ]
+        assert {first.sequence, second.sequence} == {1, 2}
+        assert store.version == 2
+        assert len(store) == 2
+        recovered = journal.recover()
+        assert {item.sequence for item in recovered.values()} == {1, 2}
+        assert set(recovered) == {"same-store-a", "same-store-b"}
+    finally:
+        journal.close()
