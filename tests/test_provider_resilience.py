@@ -548,3 +548,38 @@ def test_recovery_denial_after_dispatch_reservation_records_proven_non_dispatch(
     assert calls == []
     ledger.close()
     recovery.close()
+
+
+def test_recovery_denial_after_ledger_prepare_closes_operation_without_dispatch(tmp_path):
+    recovery = RecoveryController()
+    ledger = ProviderOperationLedger(str(tmp_path / "recovery-pre-admission-denial.sqlite"))
+    original_prepare = ledger.prepare
+    calls = []
+
+    def prepare_then_enter_incident(*args, **kwargs):
+        record = original_prepare(*args, **kwargs)
+        recovery.incident()
+        return record
+
+    ledger.prepare = prepare_then_enter_incident
+    executor = ResilientProviderExecutor(
+        operation_ledger=ledger, recovery_controller=recovery,
+    )
+    executor.register(
+        Provider("primary", frozenset({"payment"}), lambda payload: calls.append(payload))
+    )
+
+    with pytest.raises(PermissionError, match="recovery_state_denies_execution"):
+        executor.execute(
+            "payment", {"amount": 25}, principal_id="principal",
+            logical_target="merchant:25", authorize=lambda *_: True,
+            operation_id="recovery-pre-admission-denial",
+        )
+
+    record = ledger.get("recovery-pre-admission-denial")
+    assert record.status == "not_applied"
+    assert record.attempt_count == 0
+    assert record.provider == ""
+    assert calls == []
+    ledger.close()
+    recovery.close()
