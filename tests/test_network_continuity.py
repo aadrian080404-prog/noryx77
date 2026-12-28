@@ -1,0 +1,98 @@
+import pytest
+
+from core.network_continuity import (
+    NetworkAction,
+    NetworkContinuityEvidence,
+    NetworkDecision,
+    evaluate_network_admission,
+)
+
+
+def evidence(**overrides):
+    values = {
+        "node_id": "node-a",
+        "link_available": False,
+        "local_state_verified": True,
+        "offline_snapshot_verified": True,
+        "membership_epoch": 4,
+        "peer_identity_verified": True,
+        "quorum_verified": True,
+        "reconciliation_required": False,
+        "reconciliation_complete": True,
+        "recipient_fence_verified": True,
+        "external_effect_receipt_verified": True,
+        "settlement_finality_verified": True,
+    }
+    values.update(overrides)
+    return NetworkContinuityEvidence(**values)
+
+
+def test_partition_preserves_verified_local_read_and_compute():
+    posture = evidence()
+    assert evaluate_network_admission(NetworkAction.LOCAL_READ, posture).decision is NetworkDecision.ALLOW_LOCAL
+    assert evaluate_network_admission(NetworkAction.LOCAL_COMPUTE, posture).decision is NetworkDecision.ALLOW_LOCAL
+
+
+def test_partition_queues_local_commit_without_claiming_remote_commit():
+    result = evaluate_network_admission(NetworkAction.LOCAL_COMMIT, evidence())
+    assert result.decision is NetworkDecision.QUEUE_FOR_RECONCILIATION
+    assert result.reason == "verified_offline_commit"
+
+
+def test_partition_never_grants_federated_or_external_authority():
+    posture = evidence()
+    assert evaluate_network_admission(NetworkAction.FEDERATED_COORDINATION, posture).decision is NetworkDecision.DENY
+    assert evaluate_network_admission(NetworkAction.EXTERNAL_EFFECT, posture).decision is NetworkDecision.DENY
+
+
+def test_offline_execution_requires_verified_snapshot():
+    result = evaluate_network_admission(
+        NetworkAction.LOCAL_COMPUTE,
+        evidence(offline_snapshot_verified=False),
+    )
+    assert result.decision is NetworkDecision.DENY
+    assert result.reason == "offline_snapshot_or_reconciliation_gate"
+
+
+def test_reconciliation_blocks_new_local_commit_and_federated_work():
+    posture = evidence(reconciliation_required=True, reconciliation_complete=False)
+    assert evaluate_network_admission(NetworkAction.LOCAL_COMMIT, posture).decision is NetworkDecision.DENY
+    assert evaluate_network_admission(NetworkAction.FEDERATED_COORDINATION, posture).decision is NetworkDecision.DENY
+
+
+def test_federation_requires_peer_identity_epoch_and_quorum():
+    for changes in (
+        {"peer_identity_verified": False},
+        {"membership_epoch": None},
+        {"quorum_verified": False},
+        {"reconciliation_complete": False},
+    ):
+        result = evaluate_network_admission(
+            NetworkAction.FEDERATED_COORDINATION,
+            evidence(**changes),
+        )
+        assert result.decision is NetworkDecision.DENY
+
+
+def test_external_effect_requires_recipient_fence_receipt_and_finality():
+    for changes, reason in (
+        ({"recipient_fence_verified": False}, "recipient_fence_unverified"),
+        ({"external_effect_receipt_verified": False}, "external_effect_receipt_unverified"),
+        ({"settlement_finality_verified": False}, "settlement_finality_unverified"),
+    ):
+        result = evaluate_network_admission(NetworkAction.EXTERNAL_EFFECT, evidence(link_available=True, **changes))
+        assert result.decision is NetworkDecision.DENY
+        assert result.reason == reason
+
+
+def test_verified_connected_federation_and_external_effect_can_pass_policy_gate():
+    posture = evidence(link_available=True)
+    assert evaluate_network_admission(NetworkAction.FEDERATED_COORDINATION, posture).decision is NetworkDecision.ALLOW_FEDERATED
+    assert evaluate_network_admission(NetworkAction.EXTERNAL_EFFECT, posture).decision is NetworkDecision.ALLOW_EXTERNAL
+
+
+def test_untrusted_or_malformed_evidence_is_rejected():
+    with pytest.raises(ValueError, match="invalid_link_available"):
+        evidence(link_available=1)
+    with pytest.raises(TypeError, match="network_action_and_evidence_required"):
+        evaluate_network_admission("external_effect", evidence())
