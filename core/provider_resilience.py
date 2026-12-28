@@ -206,9 +206,7 @@ class ResilientProviderExecutor:
             # PermissionError, which may occur after the provider has acted.
             if authorize(principal_id, authorize_capability, logical_target) is not True:
                 if self.operation_ledger is not None:
-                    self.operation_ledger.cancel_prepared(
-                        operation_id, provider=provider.name,
-                    )
+                    self.operation_ledger.cancel_prepared(operation_id)
                 raise PermissionError("execution_not_authorized")
             fabric = ExecutionFabric(authorize=lambda _action: True)
 
