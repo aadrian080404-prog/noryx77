@@ -3233,3 +3233,20 @@ The target is not completion of every NORYX7 subsystem. The target is a small, c
 - Il conteggio precedente di `2131 passed, 3 failed, 37 subtests passed` appartiene al HEAD intermedio che ha rivelato le regressioni e non è un risultato positivo.
 - Queste modifiche chiudono casi locali di concorrenza, scadenza e retry; non chiudono l'integrazione con provider reali, il fencing remoto, l'atomicità cross-database, la finalità finanziaria o il consenso federato.
 - PR #213 resta aperta e draft. `main` e la baseline congelata non sono stati modificati; nessun merge o deployment.
+
+### Follow-up cycle — receipt replay ordering, state concurrency and CI correction (2026-12-29)
+
+#### W02 / W05 / W12 — Receipt replay versus lease expiry
+- The recipient preflight now validates proof shape and immutable request binding without rejecting solely because an otherwise valid lease has expired. Under `BEGIN IMMEDIATE`, the recipient first looks up an existing operation receipt and returns it only when resource, action digest, fencing token, recovery epoch and committed outcome match exactly.
+- If no committed receipt exists, the recipient then checks that the lease is still active and unexpired before applying any new effect. This preserves idempotent recovery while refusing stale new effects; it does not permit replay with altered operation identity or payload.
+- CI exposed test expectation drift after moving the expiry gate: the wrong-resource/digest test must continue to expect `lease_request_binding_invalid`, while the expired-new-operation test expects `lease_expired_or_inactive_before_effect_commit`. Both assertions were corrected on HEAD `af4fb4f91c5bdc3475e84637acdbdc628408aca6`.
+
+#### W03 / State and memory — same-instance concurrent commit
+- Added a two-thread test against one `StateStore` instance and its `StateJournal`: both verified commits must succeed, receive unique monotonic sequences 1 and 2, and both be recoverable from the journal.
+- This complements the existing test for two independent journal instances contending on one SQLite file. It establishes local in-process serialization only; it does not make StateJournal, ProviderOperationLedger, Recovery or memory one cross-database atomic transaction.
+
+#### CI evidence and limits
+- HEAD `e725fa2bbaf7b559757e85f945f3d1020217b43e` failed two recipient assertions because the previous test edit swapped the expected error strings. The source behavior was consistent with the intended contract; the test expectations were corrected in `af4fb4f91c5bdc3475e84637acdbdc628408aca6`.
+- On `af4fb4f91c5bdc3475e84637acdbdc628408aca6`, a fresh CI matrix was queued/in progress at the time of this document update. No passing count is inferred from the previous HEAD.
+- Recipient remains a SQLite reference implementation; external provider fencing, signed recipient receipts, KMS/HSM-backed identity, system-wide OS egress enforcement, federated lease consensus and cross-database atomic commit remain unimplemented/unattested.
+- PR #213 remains open/draft. Main and frozen baseline are not changed; no merge or deployment.
