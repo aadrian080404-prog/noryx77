@@ -510,7 +510,7 @@ def test_pre_dispatch_authorization_revocation_closes_prepared_ledger_and_allows
     assert result.output == {"ok": True}
     assert ledger.get("payment-pre-dispatch-denial").status == "succeeded"
     assert ledger.get("payment-pre-dispatch-denial").attempt_count == 1
-    assert calls == [{"amount": 10}]
+    assert calls == [{"payload": {"amount": 10}}]
     ledger.close()
 
 
