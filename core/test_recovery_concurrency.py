@@ -230,6 +230,7 @@ class RecoveryConcurrencyTests(unittest.TestCase):
             entered = threading.Event()
             release = threading.Event()
             transition_started = threading.Event()
+            transition_lock_attempted = threading.Event()
             transition_done = threading.Event()
             operation_errors = []
             transition_errors = []
@@ -257,11 +258,16 @@ class RecoveryConcurrencyTests(unittest.TestCase):
                     transition_done.set()
 
             changer = threading.Thread(target=transition)
+            responder._db.set_trace_callback(
+                lambda statement: transition_lock_attempted.set()
+                if statement.strip().upper() == "BEGIN IMMEDIATE" else None
+            )
             try:
                 worker.start()
                 self.assertTrue(entered.wait(timeout=2))
                 changer.start()
                 self.assertTrue(transition_started.wait(timeout=2))
+                self.assertTrue(transition_lock_attempted.wait(timeout=2))
                 self.assertFalse(transition_done.is_set())
 
                 release.set()
