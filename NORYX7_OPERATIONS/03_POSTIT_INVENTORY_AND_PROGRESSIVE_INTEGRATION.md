@@ -3353,3 +3353,12 @@ The target is not completion of every NORYX7 subsystem. The target is a small, c
 - Foundation Verification for that HEAD was cancelled before a job started. It is not counted as passed.
 - The new test commit `ac6ea7175c32e1f276cb5ff3a2783a4ae14e074c` is the current code/test HEAD. At the time of this note, no Actions run was returned for that exact SHA; therefore the new regression has not yet been CI-verified. Prior results are not transferred to it.
 - The provider ledger already has an independent-reconciler concurrency test across two SQLite instances; it remains a separate database from StateJournal and Recovery. No cross-database atomicity is claimed.
+
+
+### Post-commit memory repair — conflict containment and batch atomicity (2026-12-29)
+- W03 / memory: runtime commits authoritative state to StateJournal first, then publishes the two deterministic memory records as one batch. Startup reconciliation reconstructs those records from committed state; it uses `put_many_if_absent`, which accepts exact replay and rejects an existing record with different content.
+- Added regression test `tests/test_runtime_memory_recovery.py`: deliberately corrupt one existing memory record and remove its batch companion. Reconciliation must raise `committed_memory_record_conflict` and must not partially insert the missing companion. The conflicting record is not silently overwritten.
+- Test commits: `9031c9e` and import correction `bbbcee4`.
+- This confirms post-commit memory repair behavior for the in-process MemoryStore contract. It does not create one transaction spanning StateJournal and the separate memory database; a failed publication remains a recoverable post-commit gap, and a conflicting record requires investigation rather than automatic overwrite.
+- The immediately preceding code/test HEAD `ac6ea7175c32e1f276cb5ff3a2783a4ae14e074c` passed Core and NORYX7 Tests with **2,159 passed + 37 subtests** each; JARVIS, Runner Smoke and Source Secrecy succeeded. Foundation's Python compile and complete pytest stage succeeded; Android Browser verification was still running at the last observation.
+- Current code/test HEAD `bbbcee47116e98a7162dda493871463e9429a4f9` adds the memory conflict regression and needs its own fresh CI result. No result from `ac6ea71` is transferred to this newer test.
