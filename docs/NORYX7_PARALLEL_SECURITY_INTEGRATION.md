@@ -437,3 +437,19 @@ underlying identity, freshness and anti-replay dependencies are trustworthy.
   agent must still pass the independent ActionGate/identity/Recovery controls.
 - Exact-head CI is required before either test addition is considered validated.
 
+## Concurrent federation and agent-routing verification (2026-12-29)
+
+- Added a two-journal race test for first membership initialization in the same
+  federation epoch. Competing membership digests submitted through independent
+  SQLite connections must have exactly one winner; the losing membership is
+  rejected, and the winning epoch pin also applies to a different proposal.
+- Added a concurrent AgentMesh routing test. Ninety simultaneous role-bound
+  selections across three agents must preserve the router's serialized
+  round-robin fairness (thirty selections per agent).
+- These tests cover local SQLite concurrency and in-process thread safety only.
+  They do not prove distributed consensus, Byzantine fault tolerance, remote
+  identity, node liveness, task execution isolation, or cross-device fairness.
+- The AgentMesh remains a selector; authorization and execution must continue
+  through the protected runtime, ActionGate, identity proof, and Recovery path.
+- Exact-head CI is required before these tests are considered validated.
+
