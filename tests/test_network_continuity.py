@@ -1,3 +1,7 @@
+import hashlib
+import hmac
+from dataclasses import replace
+
 import pytest
 
 from core.network_continuity import (
@@ -6,6 +10,9 @@ from core.network_continuity import (
     NetworkDecision,
     evaluate_network_admission,
 )
+
+
+_TEST_EVIDENCE_KEY = b"noryx7-test-only-evidence-key"
 
 
 def evidence(**overrides):
@@ -18,7 +25,6 @@ def evidence(**overrides):
         "state_version": "state-12",
         "issued_at": 100,
         "expires_at": 200,
-        "authenticator": b"test-authenticator",
         "link_available": False,
         "local_state_verified": True,
         "offline_snapshot_verified": True,
@@ -32,7 +38,11 @@ def evidence(**overrides):
         "settlement_finality_verified": True,
     }
     values.update(overrides)
-    return NetworkContinuityEvidence(**values)
+    item = NetworkContinuityEvidence(**values)
+    if "authenticator" in overrides:
+        return item
+    tag = hmac.new(_TEST_EVIDENCE_KEY, item.canonical_bytes(), hashlib.sha256).digest()
+    return replace(item, authenticator=tag)
 
 
 def verify_bound_evidence(item):
@@ -46,7 +56,10 @@ def verify_bound_evidence(item):
         and item.recovery_epoch == 7
         and item.state_version == "state-12"
         and item.membership_epoch == 4
-        and item.authenticator == b"test-authenticator"
+        and hmac.compare_digest(
+            item.authenticator,
+            hmac.new(_TEST_EVIDENCE_KEY, item.canonical_bytes(), hashlib.sha256).digest(),
+        )
         and item.issued_at <= 150 < item.expires_at
     )
 
@@ -205,3 +218,12 @@ def test_evidence_canonical_encoding_binds_security_context():
 def test_evidence_binding_fields_are_strictly_validated(changes, reason):
     with pytest.raises(ValueError, match=reason):
         evidence(**changes)
+
+
+
+def test_claim_mutation_without_resigning_is_rejected():
+    original = evidence()
+    tampered = replace(original, principal_id="substituted-principal")
+    result = decide(NetworkAction.LOCAL_READ, tampered)
+    assert result.decision is NetworkDecision.DENY
+    assert result.reason == "network_evidence_unverified"
