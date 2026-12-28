@@ -377,3 +377,31 @@ underlying identity, freshness and anti-replay dependencies are trustworthy.
   connector, does not intercept raw sockets, and does not install an OS
   firewall. Therefore `egress_resolver_provenance_authenticated` and
   `os_egress_enforcement_attested` remain false in runtime posture.
+
+
+### NSCL admission composed with offline execution and commit
+
+- `OfflineRuntime` can now accept an exact `NetworkContinuityController` instance
+  from the canonical `NORYXRuntime.configure_offline` composition root.
+- When configured, local execution requests authenticated `LOCAL_COMPUTE`
+  admission before invoking the local executor. A deny or unavailable evidence
+  source stops execution before side effects.
+- After output verification and immediately before the state commit, the
+  runtime obtains a fresh `LOCAL_COMMIT` admission. Connected commits
+  require `ALLOW_LOCAL`; disconnected commits may only use
+  `QUEUE_FOR_RECONCILIATION`. This prevents an earlier compute
+  authorization from being reused as commit authorization.
+- Added runtime tests for successful authenticated offline admission,
+  rejection before execution when local snapshot/state evidence is absent,
+  and rejection at the commit boundary when the second evidence snapshot
+  no longer verifies local state.
+- The controller remains an explicit composition dependency. The current
+  `OperationalNORYXRuntime` does not yet register a production
+  evidence provider, production trust root or federated replay authority.
+  Existing local compatibility execution is not silently relabeled as
+  NSCL-protected. External effects remain blocked by independent readiness
+  requirements.
+- The new integration is committed on the PR branch but must be validated by
+  the full CI suite; a successful unit-test workflow does not establish
+  transport, OS egress enforcement, cross-node replay consistency or
+  production readiness.
