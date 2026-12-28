@@ -330,3 +330,21 @@ network tests pass end-to-end.
 - Production composition remains blocked until a durable, authoritative
   replay guard, trust-root-backed verifier, trusted clock and runtime context
   provider are supplied and tested under concurrency/restart.
+
+
+### Durable NSCL replay guard reference
+
+- Added `SQLiteNetworkEvidenceReplayGuard`: it atomically consumes a
+  signed evidence identifier through its expiry, uses `BEGIN IMMEDIATE`,
+  WAL and `synchronous=FULL`, and fails closed on clock/database errors.
+- Tests cover duplicate consumption, restart persistence, expiry, malformed
+  claims, closed storage and concurrent attempts through two instances
+  sharing one database file.
+- Scope is deliberately limited: this is a durable single-authority SQLite
+  reference for workers sharing one database. It is not a multi-node
+  consensus-backed replay service. Federated use requires a shared,
+  strongly-consistent replay authority or equivalent per-node evidence
+  scoping with a separately verified replay protocol.
+- Production still requires authenticated clock provenance, encrypted
+  storage/key lifecycle as appropriate, operational backup/recovery, and
+  wiring this guard into the actual runtime-created verifier.
