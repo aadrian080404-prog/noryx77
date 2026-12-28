@@ -123,6 +123,28 @@ def test_ready_http_endpoint_returns_success_only_for_complete_local_profile(mon
     assert response.json()["ready"] is True
     assert response.json()["external_effects_ready"] is True
 
+def test_ready_endpoint_fails_closed_for_live_but_unprotected_gateway(monkeypatch):
+    health = _ready_health()
+    health["identity_mode"] = "untrusted_client_label"
+    health["principal_proof_authority_configured"] = False
+    health["principal_proof_authority_durable"] = False
+    health["protected_profile_enabled"] = False
+    health["security_status"] = "unprotected"
+
+    class Gateway:
+        def health(self):
+            return health
+
+    monkeypatch.setattr(web_app, "get_gateway", lambda: Gateway())
+    response = TestClient(web_app.app).get("/ready")
+
+    assert response.status_code == 503
+    assert response.json()["ready"] is False
+    assert response.json()["liveness_status"] == "ok"
+    assert response.json()["external_effects_ready"] is False
+    assert "identity_mode" in response.json()["missing_requirements"]
+
+
 @pytest.mark.parametrize(
     "field",
     [
