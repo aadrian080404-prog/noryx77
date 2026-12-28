@@ -497,9 +497,9 @@ def test_pre_dispatch_authorization_revocation_closes_prepared_ledger_and_allows
         )
 
     denied = ledger.get("payment-pre-dispatch-denial")
-    assert denied.status == "not_applied"
+    assert denied.status == "not_dispatched"
     assert denied.attempt_count == 0
-    assert denied.provider == "primary"
+    assert denied.provider == ""
     assert calls == []
 
     result = executor.execute(
@@ -577,7 +577,7 @@ def test_recovery_denial_after_ledger_prepare_closes_operation_without_dispatch(
         )
 
     record = ledger.get("recovery-pre-admission-denial")
-    assert record.status == "not_applied"
+    assert record.status == "not_dispatched"
     assert record.attempt_count == 0
     assert record.provider == ""
     assert calls == []
