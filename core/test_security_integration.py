@@ -64,3 +64,21 @@ def test_unknown_risk_class_is_rejected_before_defense_authorization():
     controller = DefenseController()
     decision = DefenseGate(controller).evaluate(envelope(risk="critical"))
     assert decision == {"allowed": False, "reason": "invalid_security_risk"}
+
+
+def test_defense_authorization_exception_fails_closed():
+    class BrokenController(DefenseController):
+        def authorize(self, request):
+            raise RuntimeError("adapter unavailable")
+
+    decision = DefenseGate(BrokenController()).evaluate(envelope())
+    assert decision == {"allowed": False, "reason": "defense_authorization_failure"}
+
+
+def test_malformed_defense_decision_fails_closed():
+    class MalformedController(DefenseController):
+        def authorize(self, request):
+            return {"allowed": True}
+
+    decision = DefenseGate(MalformedController()).evaluate(envelope())
+    assert decision == {"allowed": False, "reason": "invalid_defense_decision"}
