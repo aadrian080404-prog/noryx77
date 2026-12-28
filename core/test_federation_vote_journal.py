@@ -514,3 +514,55 @@ def test_federation_membership_cannot_change_inside_persisted_epoch_after_restar
         make_vote("node-a"),
     )
     reopened.close()
+
+
+def test_membership_epoch_initialization_is_single_winner_across_journals(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    path = str(tmp_path / "membership-race.sqlite")
+    first = FederationVoteJournal(path)
+    second = FederationVoteJournal(path)
+    original = make_quorum()
+    competing = FederationQuorum(
+        ("node-a", "node-b", "node-d"),
+        epoch=12,
+        verify_signature=lambda vote: vote.signature == b"valid",
+    )
+    proposals = ("a" * 64, "b" * 64)
+
+    def submit(journal, quorum, proposal):
+        vote = NodeVote(
+            "node-a", 12, proposal, True, b"valid", quorum.membership_digest,
+        )
+        try:
+            return journal.submit(
+                quorum, (vote,), proposal_digest=proposal, epoch=12,
+            )
+        except PermissionError as exc:
+            return exc
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(
+            lambda args: submit(*args),
+            ((first, original, proposals[0]), (second, competing, proposals[1])),
+        ))
+
+    accepted = [item for item in results if not isinstance(item, Exception)]
+    denied = [item for item in results if isinstance(item, PermissionError)]
+    assert len(accepted) == 1
+    assert len(denied) == 1
+    assert "federation_membership_changed_within_epoch" in str(denied[0])
+
+    # The epoch pin is global to the epoch, not scoped to one proposal.
+    winning = original if first._db.execute(
+        "SELECT membership_digest FROM federation_epoch_memberships WHERE epoch=12"
+    ).fetchone()[0] == original.membership_digest else competing
+    other_proposal = proposals[1] if winning is original else proposals[0]
+    with pytest.raises(PermissionError, match="federation_membership_changed_within_epoch"):
+        first.submit(
+            competing if winning is original else original,
+            (), proposal_digest=other_proposal, epoch=12,
+        )
+    first.close()
+    second.close()
+
