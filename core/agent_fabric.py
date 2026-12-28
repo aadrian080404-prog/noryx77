@@ -149,5 +149,11 @@ class AgentFabric:
                 authorized = False
             if not authorized:
                 continue
+            # Principal authorization may call an external policy adapter.
+            # Re-read the identity trust anchor after that callback so a
+            # revocation performed during authorization cannot be followed
+            # by dispatch on the stale pre-callback trust decision.
+            if not self._identities.is_trusted(binding.identity):
+                continue
             return binding.agent.run(bound_request)
         raise PermissionError("no_authorized_agent")
