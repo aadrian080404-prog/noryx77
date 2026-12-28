@@ -163,6 +163,9 @@ class DurableOfflineSyncQueue:
             raise ValueError("invalid_payload")
         if _digest(payload) != execution.payload_digest:
             raise OfflineDeniedError("offline_payload_mismatch")
+        # Reserve a monotonic sequence in a short SQLite transaction, then
+        # invoke the authenticated cipher outside both the DB transaction and
+        # queue lock. A failed encryption may leave a harmless sequence gap.
         with self._lock:
             self._ensure_open()
             self._db.execute("BEGIN IMMEDIATE")
@@ -171,41 +174,72 @@ class DurableOfflineSyncQueue:
                     "SELECT sequence,ciphertext,record_digest FROM offline_outbox WHERE execution_id=?",
                     (execution.execution_id,),
                 ).fetchone()
-                if existing is not None:
-                    old_execution, old_payload = self._deserialize(
-                        execution.execution_id, existing[0], bytes(existing[1]), existing[2]
+                if existing is None:
+                    count = self._db.execute("SELECT COUNT(*) FROM offline_outbox").fetchone()[0]
+                    if count >= self._max_items:
+                        raise OfflineDeniedError("offline_sync_queue_full")
+                    sequence = self._db.execute(
+                        "SELECT next_sequence FROM offline_outbox_meta WHERE singleton=1"
+                    ).fetchone()[0]
+                    self._db.execute(
+                        "UPDATE offline_outbox_meta SET next_sequence=? WHERE singleton=1",
+                        (sequence + 1,),
                     )
-                    if old_execution != execution or old_payload != payload:
-                        raise OfflineConflictError("identity_conflict")
-                    self._db.execute("COMMIT")
-                    return SyncEnvelope(execution, bytes(existing[1]), existing[2], existing[0])
-                count = self._db.execute("SELECT COUNT(*) FROM offline_outbox").fetchone()[0]
-                if count >= self._max_items:
-                    raise OfflineDeniedError("offline_sync_queue_full")
-                sequence = self._db.execute(
-                    "SELECT next_sequence FROM offline_outbox_meta WHERE singleton=1"
-                ).fetchone()[0]
-                encrypted = self._cipher.encrypt(
-                    self._serialize(execution, payload),
-                    aad=self._aad(execution.execution_id, sequence),
-                )
-                if type(encrypted) is not bytes or not encrypted:
-                    raise OfflineDeniedError("encryption_required")
-                digest = _digest(encrypted)
-                self._db.execute(
-                    "INSERT INTO offline_outbox VALUES (?,?,?,?,?)",
-                    (execution.execution_id, sequence, encrypted, digest, self.PREPARED),
-                )
-                self._db.execute(
-                    "UPDATE offline_outbox_meta SET next_sequence=? WHERE singleton=1",
-                    (sequence + 1,),
-                )
                 self._db.execute("COMMIT")
             except BaseException:
                 if self._db.in_transaction:
                     self._db.execute("ROLLBACK")
                 raise
-            return SyncEnvelope(execution, encrypted, digest, sequence)
+
+        if existing is not None:
+            old_execution, old_payload = self._deserialize(
+                execution.execution_id, existing[0], bytes(existing[1]), existing[2]
+            )
+            if old_execution != execution or old_payload != payload:
+                raise OfflineConflictError("identity_conflict")
+            return SyncEnvelope(execution, bytes(existing[1]), existing[2], existing[0])
+
+        encrypted = self._cipher.encrypt(
+            self._serialize(execution, payload),
+            aad=self._aad(execution.execution_id, sequence),
+        )
+        if type(encrypted) is not bytes or not encrypted:
+            raise OfflineDeniedError("encryption_required")
+        digest = _digest(encrypted)
+
+        # A second queue instance may have inserted the same execution while
+        # encryption ran. Resolve that race without calling the cipher under
+        # SQLite's write lock; the reserved sequence is allowed to be unused.
+        with self._lock:
+            self._ensure_open()
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                existing = self._db.execute(
+                    "SELECT sequence,ciphertext,record_digest FROM offline_outbox WHERE execution_id=?",
+                    (execution.execution_id,),
+                ).fetchone()
+                if existing is None:
+                    count = self._db.execute("SELECT COUNT(*) FROM offline_outbox").fetchone()[0]
+                    if count >= self._max_items:
+                        raise OfflineDeniedError("offline_sync_queue_full")
+                    self._db.execute(
+                        "INSERT INTO offline_outbox VALUES (?,?,?,?,?)",
+                        (execution.execution_id, sequence, encrypted, digest, self.PREPARED),
+                    )
+                self._db.execute("COMMIT")
+            except BaseException:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
+
+        if existing is not None:
+            old_execution, old_payload = self._deserialize(
+                execution.execution_id, existing[0], bytes(existing[1]), existing[2]
+            )
+            if old_execution != execution or old_payload != payload:
+                raise OfflineConflictError("identity_conflict")
+            return SyncEnvelope(execution, bytes(existing[1]), existing[2], existing[0])
+        return SyncEnvelope(execution, encrypted, digest, sequence)
 
     def mark_committed(self, execution_id: str, *, _authority=None) -> None:
         if _authority is not _OFFLINE_RECONCILIATION_AUTHORITY:
