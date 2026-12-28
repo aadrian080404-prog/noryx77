@@ -87,7 +87,7 @@ def test_malformed_defense_decision_fails_closed():
 def test_oversized_or_non_utf8_security_identifiers_fail_closed():
     controller = DefenseController()
     oversized = DefenseGate(controller).evaluate(envelope(principal_id="p" * 257))
-    non_utf8 = DefenseGate(controller).evaluate(envelope(component_id="\\ud800"))
+    non_utf8 = DefenseGate(controller).evaluate(envelope(component_id="\ud800"))
     assert oversized == {"allowed": False, "reason": "invalid_security_envelope"}
     assert non_utf8 == {"allowed": False, "reason": "invalid_security_envelope"}
 
