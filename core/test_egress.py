@@ -1,7 +1,7 @@
 import pytest
 import unittest
 
-from .egress import EgressPolicy, EgressRequest
+from .egress import EgressPolicy, EgressRequest, EgressResolverEvidence
 
 class EgressTests(unittest.TestCase):
     def fixed_policy(self, now=10, **kwargs):
@@ -501,4 +501,33 @@ def test_connected_peer_binding_rejects_socket_subclass_with_spoofed_peer(tmp_pa
         )
     finally:
         spoofed.close()
+        policy.close()
+
+
+def test_resolver_evidence_expiry_is_rechecked_after_authenticator_verification():
+    now = [100]
+    listener, client, accepted = _connected_loopback_pair()
+    peer_port = listener.getsockname()[1]
+    policy = EgressPolicy(clock=lambda: now[0])
+    policy.allow("browser", "example.com", peer_port)
+    policy.open_network_lease("dns-bound", expires_at=200)
+    request = EgressRequest("browser", "example.com", peer_port)
+    evidence = EgressResolverEvidence(
+        host="example.com", addresses=("127.0.0.1",),
+        issued_at=90, expires_at=110, authenticator=b"test-signature",
+    )
+
+    def slow_verifier(authenticator, claims):
+        now[0] = 110
+        return True
+
+    try:
+        assert not policy.authorize_connected_peer_with_evidence(
+            request, connected_socket=client, evidence=evidence,
+            authenticator_verifier=slow_verifier, clock=lambda: now[0],
+        )
+    finally:
+        client.close()
+        accepted.close()
+        listener.close()
         policy.close()
