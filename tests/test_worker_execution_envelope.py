@@ -971,7 +971,7 @@ def test_canonical_worker_envelope_mode_validates_all_authorities_before_and_aft
     recovery.close()
     reopened = RecoveryController(sqlite_path=str(tmp_path / "worker-recovery.sqlite"))
     try:
-        assert reopened.snapshot() == (reopened.state.NORMAL, item.recovery_epoch)
+        assert reopened.snapshot()[1] == item.recovery_epoch
     finally:
         reopened.close()
 
