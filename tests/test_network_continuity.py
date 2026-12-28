@@ -248,6 +248,7 @@ def _authenticated_verifier(*, context=None, now=150, max_lifetime_seconds=120):
         authenticator_verifier=lambda tag, payload: hmac.compare_digest(
             tag, hmac.new(_TEST_EVIDENCE_KEY, payload, hashlib.sha256).digest(),
         ),
+        replay_guard=(lambda: None) or (lambda _evidence_id, _expires_at: True),
         clock=lambda: now,
         max_lifetime_seconds=max_lifetime_seconds,
     )
@@ -298,6 +299,7 @@ def test_authenticated_verifier_fails_closed_when_context_or_clock_is_invalid():
     bad_context = AuthenticatedNetworkEvidenceVerifier(
         context_provider=lambda: {"node_id": "node-a"},
         authenticator_verifier=lambda _tag, _payload: True,
+        replay_guard=lambda _evidence_id, _expires_at: True,
         clock=lambda: 150,
     )
     bad_clock = AuthenticatedNetworkEvidenceVerifier(
@@ -305,6 +307,7 @@ def test_authenticated_verifier_fails_closed_when_context_or_clock_is_invalid():
             "node-a", "principal-a", "runtime-a", 7, "state-12", 4,
         ),
         authenticator_verifier=lambda _tag, _payload: True,
+        replay_guard=lambda _evidence_id, _expires_at: True,
         clock=lambda: True,
     )
     assert bad_context(evidence()) is False
@@ -316,6 +319,7 @@ def test_authenticated_verifier_requires_trusted_dependencies():
         AuthenticatedNetworkEvidenceVerifier(
             context_provider=None,
             authenticator_verifier=lambda _tag, _payload: True,
+            replay_guard=lambda _evidence_id, _expires_at: True,
             clock=lambda: 150,
         )
     with pytest.raises(ValueError, match="invalid_network_evidence_max_lifetime"):
