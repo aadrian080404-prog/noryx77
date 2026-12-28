@@ -37,6 +37,8 @@ def _ready_health():
         "independent_provider_verifier_attestations_required": True,
         "strict_provider_evidence_configured": True,
         "network_continuity_admission_enforced": True,
+        "egress_resolver_provenance_authenticated": True,
+        "os_egress_enforcement_attested": True,
     }
     return {
         "status": "ok",
@@ -159,6 +161,8 @@ def test_ready_endpoint_fails_closed_for_live_but_unprotected_gateway(monkeypatc
         "independent_provider_verifier_attestations_required",
         "strict_provider_evidence_configured",
         "network_continuity_admission_enforced",
+        "egress_resolver_provenance_authenticated",
+        "os_egress_enforcement_attested",
     ],
 )
 def test_each_external_effect_gate_is_required_without_blocking_local_readiness(field):
