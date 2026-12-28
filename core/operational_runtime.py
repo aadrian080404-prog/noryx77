@@ -262,6 +262,10 @@ class OperationalNORYXRuntime(NORYXRuntime):
             "membership_reconfiguration_consensus_attested": False,
             "external_kms_attested": False,
             "os_egress_enforcement_attested": False,
+            "network_evidence_authenticator_configured": False,
+            "network_evidence_context_provider_configured": False,
+            "network_evidence_replay_guard_configured": False,
+            "network_evidence_clock_trusted": False,
             "network_continuity_admission_enforced": False,
             "federated_consensus_attested": False,
         }
