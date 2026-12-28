@@ -37,6 +37,17 @@ class RecipientFenceRejected(PermissionError):
     """The recipient rejected a stale, conflicting or unauthenticated request."""
 
 
+def _bounded_identifier(value: object, *, field: str) -> str:
+    if type(value) is not str or not value.strip():
+        raise RecipientFenceRejected(f"{field}_required")
+    try:
+        if len(value.encode("utf-8", errors="strict")) > 256:
+            raise RecipientFenceRejected(f"{field}_invalid")
+    except UnicodeEncodeError:
+        raise RecipientFenceRejected(f"{field}_invalid_unicode") from None
+    return value
+
+
 
 
 def _serialize_recipient_connection(method):
