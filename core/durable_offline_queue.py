@@ -135,26 +135,62 @@ class DurableOfflineSyncQueue:
             raise RuntimeError("offline_queue_closed")
 
     def _validate_rows(self) -> None:
+        # Capture a consistent SQLite snapshot, then release both the queue
+        # lock and transaction before invoking the authenticated cipher.
         with self._lock:
-            rows = self._db.execute(
+            self._ensure_open()
+            self._db.execute("BEGIN")
+            try:
+                rows = self._db.execute(
+                    "SELECT execution_id,sequence,ciphertext,record_digest,status "
+                    "FROM offline_outbox ORDER BY sequence"
+                ).fetchall()
+                next_sequence = self._db.execute(
+                    "SELECT next_sequence FROM offline_outbox_meta WHERE singleton=1"
+                ).fetchone()
+                self._db.execute("COMMIT")
+            except BaseException:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
+
+        captured = tuple(
+            (row[0], row[1], bytes(row[2]), row[3], row[4])
+            for row in rows
+        )
+        if len(captured) > self._max_items:
+            raise MemoryError("offline_sync_queue_capacity_exceeded")
+        previous = 0
+        for execution_id, sequence, ciphertext, record_digest, status in captured:
+            if type(execution_id) is not str or type(sequence) is not int or sequence <= previous:
+                raise OfflineDeniedError("offline_queue_sequence_invalid")
+            if status not in (self.PREPARED, self.COMMITTED):
+                raise OfflineDeniedError("offline_queue_status_invalid")
+            self._deserialize(execution_id, sequence, ciphertext, record_digest)
+            previous = sequence
+        if (
+            next_sequence is None or type(next_sequence[0]) is not int
+            or next_sequence[0] <= previous
+        ):
+            raise OfflineDeniedError("offline_queue_sequence_invalid")
+
+        # Another queue instance may have changed the database while the
+        # cipher was running. Fail closed rather than accepting a mixed view.
+        with self._lock:
+            self._ensure_open()
+            current_rows = self._db.execute(
                 "SELECT execution_id,sequence,ciphertext,record_digest,status "
                 "FROM offline_outbox ORDER BY sequence"
             ).fetchall()
-            if len(rows) > self._max_items:
-                raise MemoryError("offline_sync_queue_capacity_exceeded")
-            previous = 0
-            for row in rows:
-                if type(row[0]) is not str or type(row[1]) is not int or row[1] <= previous:
-                    raise OfflineDeniedError("offline_queue_sequence_invalid")
-                if row[4] not in (self.PREPARED, self.COMMITTED):
-                    raise OfflineDeniedError("offline_queue_status_invalid")
-                self._deserialize(row[0], row[1], bytes(row[2]), row[3])
-                previous = row[1]
-            next_sequence = self._db.execute(
+            current = tuple(
+                (row[0], row[1], bytes(row[2]), row[3], row[4])
+                for row in current_rows
+            )
+            current_next_sequence = self._db.execute(
                 "SELECT next_sequence FROM offline_outbox_meta WHERE singleton=1"
             ).fetchone()
-            if next_sequence is None or type(next_sequence[0]) is not int or next_sequence[0] <= previous:
-                raise OfflineDeniedError("offline_queue_sequence_invalid")
+            if current != captured or current_next_sequence != next_sequence:
+                raise OfflineConflictError("offline_queue_changed_during_validation")
 
     def enqueue(self, execution: OfflineExecution, payload: bytes) -> SyncEnvelope:
         if type(execution) is not OfflineExecution:
