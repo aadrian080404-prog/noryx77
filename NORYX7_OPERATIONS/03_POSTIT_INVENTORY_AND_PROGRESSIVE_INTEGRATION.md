@@ -3379,3 +3379,10 @@ The target is not completion of every NORYX7 subsystem. The target is a small, c
 - These tests exercise SQLite-backed identity transaction serialization and post-verification egress policy re-check. They do not prove OS-wide egress enforcement, socket teardown, federated identity authority, or distributed consensus.
 - Exact prior code/test HEAD `87cc9f5b2576346ed4c312186b58c17ab8082f6a`: Core and NORYX7 Tests each **2,162 passed + 37 subtests**; JARVIS, Source Secrecy and Runner Smoke succeeded. Foundation Verification remained pending without a final job result.
 - Current code/test HEAD after these additions: `25b447206634d0bcec3a0f48d913f1bfcb9e63f0`. Both new tests require fresh CI on this exact SHA; no prior result is carried forward.
+
+
+### Agent Fabric revocation recheck at dispatch boundary (2026-12-29)
+- W01 / Agent Fabric: `a153d80` rechecks the agent identity trust anchor after the principal-authorization callback and immediately before invoking `AgentCore.run`.
+- `2aca48c` adds `test_identity_revoked_during_principal_authorization_is_not_dispatched`: the authorization callback revokes the selected agent identity and returns approval; dispatch must then fail closed and the agent's run method must remain uncalled.
+- This closes the deterministic callback-induced stale-trust path. It is not a distributed revocation lease or an atomic transaction spanning identity registry and agent execution; a narrow race can still exist between the final trust read and invocation. A stronger cross-process guarantee needs an explicit bounded dispatch lease/epoch protocol, not a long-lived SQLite transaction around agent code.
+- Latest exact HEAD `2aca48c80cf68faa5aba59425c59dccd60a88829`; all CI workflows have been queued for this SHA. Results from previous HEADs are not transferable.
