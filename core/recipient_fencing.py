@@ -125,11 +125,10 @@ class SQLiteFencedTestRecipient:
             lease.resource_id != resource_id
             or lease.provider_operation_id != operation_id
             or lease.action_digest != digest
-            or lease.status != "active"
+            or lease.status not in {"active", "committed"}
             or type(lease.fencing_token) is not int or lease.fencing_token < 1
             or type(lease.recovery_epoch) is not int or lease.recovery_epoch < 0
             or type(lease.expires_at) is not int
-            or int(self._clock()) >= lease.expires_at
         ):
             raise RecipientFenceRejected("lease_request_binding_invalid")
 
@@ -138,8 +137,6 @@ class SQLiteFencedTestRecipient:
             # The preflight clock check can become stale while BEGIN IMMEDIATE
             # waits behind another writer. Recheck after acquiring the resource
             # transaction so a lease that expired in the queue cannot commit.
-            if int(self._clock()) >= lease.expires_at:
-                raise RecipientFenceRejected("lease_expired_before_effect_commit")
             existing = self._db.execute(
                 "SELECT resource_id, action_digest, fencing_token, recovery_epoch, "
                 "outcome, commit_sequence, receipt_digest "
@@ -160,6 +157,12 @@ class SQLiteFencedTestRecipient:
                     lease.fencing_token, lease.recovery_epoch, existing[4],
                     existing[5], existing[6],
                 )
+
+            # Expiry and active status gate new effects, not retrieval of an
+            # already committed idempotent receipt. Check after transaction
+            # acquisition so lock wait time cannot extend a lease.
+            if lease.status != "active" or int(self._clock()) >= lease.expires_at:
+                raise RecipientFenceRejected("lease_expired_or_inactive_before_effect_commit")
 
             fence = self._db.execute(
                 "SELECT highest_token, last_operation_id, last_action_digest "
