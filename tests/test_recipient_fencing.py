@@ -183,18 +183,12 @@ def test_recipient_rechecks_lease_expiry_after_waiting_for_resource_transaction(
 
     path = tmp_path / "expiry-race.db"
     now = [100]
-    preflight_checked = threading.Event()
+    verified = threading.Event()
     lease = _lease(expiry=101)
-
-    def clock():
-        value = now[0]
-        preflight_checked.set()
-        return value
-
     recipient = SQLiteFencedTestRecipient(
         str(path), recipient_id="test-resource",
-        lease_verifier=lambda proof: lease,
-        clock=clock,
+        lease_verifier=lambda proof: (verified.set() or lease),
+        clock=lambda: now[0],
     )
     blocker = sqlite3.connect(str(path), timeout=2, isolation_level=None)
     blocker.execute("BEGIN IMMEDIATE")
@@ -213,8 +207,9 @@ def test_recipient_rechecks_lease_expiry_after_waiting_for_resource_transaction(
     worker = threading.Thread(target=apply, daemon=True)
     try:
         worker.start()
-        assert preflight_checked.wait(2)
-        # The preflight check has passed at t=100. Let the queued writer acquire
+        assert verified.wait(2)
+        # The proof has been verified while the SQLite writer lock is held.
+        # Let the queued writer acquire
         # SQLite only after the lease has expired at t=101.
         now[0] = 101
         blocker.execute("ROLLBACK")
