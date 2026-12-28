@@ -519,3 +519,23 @@ def test_runtime_admission_composes_durable_replay_guard(tmp_path):
         assert reopened_controller.admit(NetworkAction.LOCAL_READ).decision is NetworkDecision.DENY
     finally:
         reopened_guard.close()
+
+
+def test_authenticated_verifier_rechecks_expiry_after_signature_verification():
+    clock_values = iter((150, 200))
+    replay_calls = []
+    verifier = AuthenticatedNetworkEvidenceVerifier(
+        context_provider=lambda: NetworkEvidenceContext(
+            "node-a", "principal-a", "runtime-a", 7, "state-12", 4,
+        ),
+        authenticator_verifier=lambda _tag, _payload: True,
+        replay_guard=lambda evidence_id, expires_at: replay_calls.append(
+            (evidence_id, expires_at)
+        ) or True,
+        clock=lambda: next(clock_values),
+    )
+
+    # The proof is fresh at initial validation (150), but expires while the
+    # signature adapter is running. It must not be consumed as fresh evidence.
+    assert verifier(evidence(expires_at=200)) is False
+    assert replay_calls == []
