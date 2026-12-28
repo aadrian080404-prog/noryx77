@@ -228,16 +228,21 @@ class ResilientProviderExecutor:
             if self.operation_ledger is not None:
                 self.operation_ledger.begin_attempt(operation_id, provider.name)
             if self.recovery_controller is not None:
-                self.recovery_controller.require_normal(expected_epoch=recovery_epoch)
+                try:
+                    self.recovery_controller.require_normal(expected_epoch=recovery_epoch)
+                except PermissionError:
+                    if self.operation_ledger is not None:
+                        self.operation_ledger.cancel_dispatch(
+                            operation_id, provider=provider.name,
+                        )
+                    raise
             # Recheck authority after the durable dispatch reservation and
             # immediately before crossing the provider boundary. If authority
             # was revoked in that interval, record a proven non-dispatch.
             if authorize(principal_id, authorize_capability, logical_target) is not True:
                 if self.operation_ledger is not None:
-                    self.operation_ledger.finish(
-                        operation_id,
-                        "indeterminate" if self.operation_ledger.requires_provider_receipts else "not_applied",
-                        provider=provider.name,
+                    self.operation_ledger.cancel_dispatch(
+                        operation_id, provider=provider.name,
                     )
                 raise PermissionError("execution_not_authorized")
             try:
