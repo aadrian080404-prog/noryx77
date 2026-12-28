@@ -39,7 +39,7 @@ class ProviderOperationLedger:
     """SQLite-backed operation journal; it stores digests, not provider payloads."""
 
     _STATES = frozenset({
-        "prepared", "dispatched", "succeeded", "not_applied", "indeterminate",
+        "prepared", "not_dispatched", "dispatched", "succeeded", "not_applied", "indeterminate",
         "reconciled_not_applied", "reconciled_applied",
     })
 
@@ -247,7 +247,7 @@ class ProviderOperationLedger:
                 bool(receipt_digest) and bool(reconciler_id)
                 and reconciler_id != principal_id
             )
-            if status == "prepared":
+            if status in {"prepared", "not_dispatched"}:
                 valid_state = (
                     attempt_count == 0 and not provider
                     and not receipt_digest and not reconciler_id
@@ -444,7 +444,7 @@ class ProviderOperationLedger:
     def begin_attempt(self, operation_id: str, provider: str) -> ProviderOperation:
         provider = self._text(provider, "provider")
         return self._transition(
-            operation_id, {"prepared", "not_applied", "reconciled_not_applied"},
+            operation_id, {"prepared", "not_dispatched", "not_applied", "reconciled_not_applied"},
             "dispatched", provider=provider, increment_attempt=True,
         )
 
@@ -471,7 +471,7 @@ class ProviderOperationLedger:
         if provider is not None:
             provider = self._text(provider, "provider")
         return self._transition(
-            operation_id, {"prepared"}, "not_applied", provider=provider,
+            operation_id, {"prepared"}, "not_dispatched", provider=provider,
         )
 
     def cancel_dispatch(self, operation_id: str, *, provider: str) -> ProviderOperation:
