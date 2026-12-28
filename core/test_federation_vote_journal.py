@@ -481,3 +481,36 @@ def test_submit_rejects_caller_owned_transaction_before_signature_verifier(tmp_p
         if journal._db.in_transaction:
             journal._db.execute("ROLLBACK")
     journal.close()
+
+
+def test_federation_membership_cannot_change_inside_persisted_epoch_after_restart(tmp_path):
+    path = str(tmp_path / "membership-epoch-pin.sqlite")
+    first = FederationVoteJournal(path)
+    original = make_quorum()
+    first.submit(
+        original, (make_vote("node-a"),),
+        proposal_digest=DIGEST, epoch=12,
+    )
+    first.close()
+
+    reopened = FederationVoteJournal(path)
+    substituted = FederationQuorum(
+        ("node-a", "node-b", "node-d"),
+        epoch=12,
+        verify_signature=lambda vote: vote.signature == b"valid",
+    )
+    substituted_vote = NodeVote(
+        "node-b", 12, DIGEST, True, b"valid",
+        substituted.membership_digest,
+    )
+    with pytest.raises(
+        PermissionError, match="federation_membership_changed_within_epoch",
+    ):
+        reopened.submit(
+            substituted, (substituted_vote,),
+            proposal_digest=DIGEST, epoch=12,
+        )
+    assert reopened.votes(epoch=12, proposal_digest=DIGEST) == (
+        make_vote("node-a"),
+    )
+    reopened.close()
