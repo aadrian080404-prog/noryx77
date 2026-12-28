@@ -2,6 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from threading import Barrier
 import hashlib
+import sqlite3
 
 import pytest
 
@@ -42,6 +43,35 @@ def test_recipient_commits_effect_and_fence_atomically_and_replay_returns_same_r
     assert recipient.read_resource("account-1") == (payload, 1)
     assert recipient.highest_fence("account-1") == 1
     recipient.close()
+
+
+def test_recipient_rejects_corrupted_stored_receipt_on_idempotent_replay(tmp_path):
+    lease = _lease()
+    path = tmp_path / "recipient.db"
+    recipient = _recipient(path, {b"proof": lease})
+    receipt = recipient.apply_fenced(
+        lease_proof=b"proof", operation_id="op-1",
+        resource_id="account-1", canonical_payload=b"first",
+    )
+    assert receipt.outcome == "committed"
+    recipient.close()
+
+    # Simulate storage corruption. The receipt digest is an integrity checksum,
+    # not a cryptographic signature or proof against a malicious DB writer.
+    with sqlite3.connect(path) as db:
+        db.execute(
+            "UPDATE recipient_operations SET receipt_digest=? WHERE operation_id=?",
+            ("0" * 64, "op-1"),
+        )
+
+    reopened = _recipient(path, {b"proof": lease})
+    with pytest.raises(RecipientFenceRejected, match="stored_receipt_integrity_failed"):
+        reopened.apply_fenced(
+            lease_proof=b"proof", operation_id="op-1",
+            resource_id="account-1", canonical_payload=b"first",
+        )
+    assert reopened.read_resource("account-1") == (b"first", 1)
+    reopened.close()
 
 
 def test_recipient_rejects_stale_executor_after_newer_fence_wins(tmp_path):
