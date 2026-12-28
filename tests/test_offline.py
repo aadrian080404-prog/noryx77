@@ -17,6 +17,7 @@ from core.offline import (
     OfflineDeniedError,
     OfflineExecution,
     OfflineRuntime,
+    OfflineSyncQueue,
     OfflineSnapshot,
 )
 
@@ -754,3 +755,39 @@ def test_offline_close_fences_admission_waiting_in_external_policy_callback():
     assert not worker.is_alive()
     assert isinstance(outcome.get("error"), RuntimeError)
     assert str(outcome["error"]) == "offline_runtime_closed"
+
+def test_in_memory_offline_queue_cipher_callbacks_run_without_queue_lock():
+    import threading
+
+    delegate = Cipher()
+    queue = OfflineSyncQueue(delegate)
+
+    class LockProbeCipher:
+        def _assert_unlocked(self):
+            acquired = threading.Event()
+            def probe():
+                if queue._lock.acquire(timeout=1):
+                    acquired.set()
+                    queue._lock.release()
+            worker = threading.Thread(target=probe, daemon=True)
+            worker.start()
+            worker.join(timeout=2)
+            assert acquired.is_set(), "queue_lock_held_during_cipher_callback"
+
+        def encrypt(self, plaintext, *, aad):
+            self._assert_unlocked()
+            return delegate.encrypt(plaintext, aad=aad)
+
+        def decrypt(self, ciphertext, *, aad):
+            self._assert_unlocked()
+            return delegate.decrypt(ciphertext, aad=aad)
+
+    queue._cipher = LockProbeCipher()
+    payload = b"lock-free-cipher"
+    execution = OfflineExecution(
+        "lock-free-exec", "principal-1", "local-op", "local.execute",
+        sha256(payload).hexdigest(), "state-1",
+    )
+    envelope = queue.enqueue(execution, payload)
+    assert envelope.sequence == 1
+    assert queue.decrypt("lock-free-exec") == payload
