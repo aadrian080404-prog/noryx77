@@ -394,3 +394,30 @@ def test_controller_requires_internal_evidence_provider_and_verifier():
             evidence_provider=lambda: evidence(),
             evidence_verifier=None,
         )
+
+
+
+@pytest.mark.parametrize(
+    "values,reason",
+    [
+        ({"node_id": ""}, "invalid_network_context_node_id"),
+        ({"principal_id": ""}, "invalid_network_context_principal_id"),
+        ({"runtime_id": ""}, "invalid_network_context_runtime_id"),
+        ({"state_version": ""}, "invalid_network_context_state_version"),
+        ({"recovery_epoch": True}, "invalid_network_context_recovery_epoch"),
+        ({"membership_epoch": True}, "invalid_network_context_membership_epoch"),
+        ({"recovery_epoch": -1}, "invalid_network_context_recovery_epoch"),
+    ],
+)
+def test_authoritative_network_context_rejects_malformed_values(values, reason):
+    base = {
+        "node_id": "node-a",
+        "principal_id": "principal-a",
+        "runtime_id": "runtime-a",
+        "recovery_epoch": 7,
+        "state_version": "state-12",
+        "membership_epoch": 4,
+    }
+    base.update(values)
+    with pytest.raises(ValueError, match=reason):
+        NetworkEvidenceContext(**base)
