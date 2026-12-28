@@ -243,12 +243,20 @@ def _authenticated_verifier(*, context=None, now=150, max_lifetime_seconds=120):
         state_version="state-12",
         membership_epoch=4,
     )
+    consumed_evidence_ids = set()
+
+    def consume_once(evidence_id, expires_at):
+        if evidence_id in consumed_evidence_ids:
+            return False
+        consumed_evidence_ids.add(evidence_id)
+        return True
+
     return AuthenticatedNetworkEvidenceVerifier(
         context_provider=lambda: active,
         authenticator_verifier=lambda tag, payload: hmac.compare_digest(
             tag, hmac.new(_TEST_EVIDENCE_KEY, payload, hashlib.sha256).digest(),
         ),
-        replay_guard=(lambda: None) or (lambda _evidence_id, _expires_at: True),
+        replay_guard=consume_once,
         clock=lambda: now,
         max_lifetime_seconds=max_lifetime_seconds,
     )
@@ -328,6 +336,7 @@ def test_authenticated_verifier_requires_trusted_dependencies():
                 "node-a", "principal-a", "runtime-a", 7, "state-12", 4,
             ),
             authenticator_verifier=lambda _tag, _payload: True,
+            replay_guard=lambda _evidence_id, _expires_at: True,
             clock=lambda: 150,
             max_lifetime_seconds=0,
         )
@@ -425,3 +434,36 @@ def test_authoritative_network_context_rejects_malformed_values(values, reason):
     base.update(values)
     with pytest.raises(ValueError, match=reason):
         NetworkEvidenceContext(**base)
+
+
+
+def test_authenticated_verifier_rejects_replayed_evidence_id():
+    verifier = _authenticated_verifier()
+    assert verifier(evidence()) is True
+    assert verifier(evidence()) is False
+
+
+def test_authenticated_verifier_requires_replay_guard():
+    with pytest.raises(TypeError, match="network_evidence_replay_guard_required"):
+        AuthenticatedNetworkEvidenceVerifier(
+            context_provider=lambda: NetworkEvidenceContext(
+                "node-a", "principal-a", "runtime-a", 7, "state-12", 4,
+            ),
+            authenticator_verifier=lambda _tag, _payload: True,
+            replay_guard=None,
+            clock=lambda: 150,
+        )
+
+
+def test_authenticated_verifier_does_not_consume_replay_id_for_bad_signature():
+    calls = []
+    verifier = AuthenticatedNetworkEvidenceVerifier(
+        context_provider=lambda: NetworkEvidenceContext(
+            "node-a", "principal-a", "runtime-a", 7, "state-12", 4,
+        ),
+        authenticator_verifier=lambda _tag, _payload: False,
+        replay_guard=lambda evidence_id, expires_at: calls.append((evidence_id, expires_at)) or True,
+        clock=lambda: 150,
+    )
+    assert verifier(evidence()) is False
+    assert calls == []
