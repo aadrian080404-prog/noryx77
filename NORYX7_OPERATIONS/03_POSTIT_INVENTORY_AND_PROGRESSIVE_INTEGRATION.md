@@ -3393,3 +3393,38 @@ The target is not completion of every NORYX7 subsystem. The target is a small, c
 - `9e65f61` adds `test_skill_revoked_during_principal_authorization_is_not_dispatched`: the callback transitions the skill from approved to revoked and returns approval; the agent must not execute.
 - Together with the identity recheck, this closes two deterministic callback-induced stale-eligibility paths. Neither is a distributed dispatch lease: the narrow interval between the final state reads and method invocation remains, and cross-node guarantees require a separate bounded dispatch epoch/lease protocol.
 - Fresh CI is required for the resulting code/test and documentation HEADs; no earlier workflow result is carried forward.
+
+## NSCL — DTNMA alignment and cross-segment acceptance gates (2026-12-29)
+
+RFC 9675 (IETF, November 2024) is a useful architectural reference for challenged networks: asynchronous operation, intermittent or unidirectional links, local autonomy, and operation without assuming DNS, a certificate authority, or continuous end-to-end connectivity. It is an **Informational logical architecture**, not a functional implementation specification and not proof that NORYX7 already provides these capabilities. Reference: https://www.rfc-editor.org/rfc/rfc9675.html
+
+NORYX7 adopts the relevant operating constraints without treating RFC 9675 as a dependency or as a replacement for its own trust, identity, recovery, and authorization model.
+
+### Cross-segment invariants
+
+1. **Local autonomy is not federated authority.** A disconnected node may perform only locally authorized read/compute/commit operations against verified local state and a valid offline snapshot. It cannot infer quorum, membership-change, key/policy-change, or external-effect authority from loss of connectivity.
+2. **Evidence is bound to a live context.** Network evidence binds node, principal, runtime, Recovery epoch, state version, and membership epoch. The verifier rechecks the context after authenticator verification and after replay-guard consumption. A context change during either callback makes the evidence unusable for admission.
+3. **Reconnection is reconciliation, not merge.** Offline queue entries remain pending until matched against authoritative committed state. Conflicts are rejected; state changes during reconciliation are fenced.
+4. **Federation is epoch-scoped.** Durable vote evidence is pinned to one membership digest per epoch. This is not yet a membership transition protocol, quorum handoff, or split-brain resolution service.
+5. **Agent dispatch is revalidated.** Identity trust and skill qualification are checked again after principal authorization callbacks. A distributed dispatch lease/epoch is still required to close the final check-to-invocation race.
+6. **Egress is not globally enforced.** Local allowlists, leases, connected-peer checks, and resolver evidence do not replace OS firewall/cgroup enforcement or prevent bypass by code that does not use the policy API.
+7. **External effects require independent finality.** Recipient fencing, authenticated receipts, and settlement-finality evidence must all be established before an external effect is admitted. A local journal entry alone is not settlement proof.
+
+### Required adversarial acceptance matrix
+
+| Scenario | Required safe outcome | Current evidence / remaining gap |
+|---|---|---|
+| Loss of all uplinks | Permitted local work only; no inferred federation authority | Local NSCL admission policy exists; no multi-device transport test |
+| Node identity or Recovery epoch revoked during evidence authentication | Reject evidence; do not admit action | Regression test covers authenticator callback and replay-guard callback; distributed atomic lease remains open |
+| Offline state changes before commit | Reject or queue for reconciliation; never silently overwrite | Offline runtime has local version fencing; production NSCL evidence composition is not enabled by default |
+| Reconnect with divergent state | Preserve conflict and require verified reconciliation | Local durable queue/state reconciliation exists; no cross-node conflict protocol |
+| Membership differs within the same epoch | Reject the conflicting membership | Durable journal pins membership digest; authorized epoch transition/handoff remains open |
+| Agent identity/skill revoked during principal authorization | Do not dispatch | Deterministic callback-race regression tests exist; final check-to-invocation race remains |
+| Egress lease/rule revoked | Deny new authorization | Local policy rechecks durable lease/rule; OS-wide enforcement and active socket teardown remain open |
+| External recipient cannot prove fencing/finality | Deny external effect | NSCL policy requires fencing, receipt and finality flags; independent production trust adapters remain absent |
+
+### Completion rule
+
+Do not label NSCL or the federated security architecture production-ready until tests run across at least two independently persisted node instances and exercise partition, delayed/reordered delivery, replay, revocation, restart, membership transition, reconciliation conflict, and recovery. Each test must identify the trust authority and prove that a stale or untrusted node cannot promote local state into a federated or external commitment.
+
+This section records design alignment and testable gates. It does not claim that DTN transport, peer discovery, a production trust root, OS-level egress enforcement, federated consensus, or hardware-backed key custody has been implemented.
