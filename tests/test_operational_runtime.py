@@ -731,3 +731,17 @@ def test_operational_runtime_pins_signed_user_approval_resolver_at_composition_r
         key_registry.close()
         recovery.close()
         qualifications.close()
+
+
+def test_operational_security_posture_does_not_infer_nscl_from_module_presence():
+    runtime = OperationalNORYXRuntime(
+        model_fabric=ModelFabric([FakeOperationalModel()], runtime_id="operational-nscl-posture"),
+    )
+    posture = runtime.security_posture()
+    assert posture["network_continuity_admission_gate_attached"] is False
+    assert posture["network_continuity_admission_enforced"] is False
+    assert posture["network_evidence_authenticator_configured"] is False
+    assert posture["network_evidence_context_provider_configured"] is False
+    assert posture["network_evidence_replay_guard_configured"] is False
+    assert posture["network_evidence_clock_trusted"] is False
+    runtime.close()
