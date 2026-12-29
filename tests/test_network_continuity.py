@@ -576,3 +576,35 @@ def test_authenticated_verifier_rechecks_runtime_context_after_authenticator_cal
     )
     assert verifier(evidence()) is False
     assert replay_calls == []
+
+def test_authenticated_verifier_rechecks_context_after_replay_guard_callback():
+    original = NetworkEvidenceContext(
+        node_id="node-a",
+        principal_id="principal-a",
+        runtime_id="runtime-a",
+        recovery_epoch=7,
+        state_version="state-12",
+        membership_epoch=4,
+    )
+    revoked = NetworkEvidenceContext(
+        node_id="node-a",
+        principal_id="principal-a",
+        runtime_id="runtime-a",
+        recovery_epoch=8,
+        state_version="state-12",
+        membership_epoch=4,
+    )
+    active = {"value": original}
+    verifier = AuthenticatedNetworkEvidenceVerifier(
+        context_provider=lambda: active["value"],
+        authenticator_verifier=lambda tag, payload: hmac.compare_digest(
+            tag, hmac.new(_TEST_EVIDENCE_KEY, payload, hashlib.sha256).digest(),
+        ),
+        replay_guard=lambda _evidence_id, _expires_at: (
+            active.update(value=revoked) or True
+        ),
+        clock=lambda: 150,
+    )
+    # The replay identifier may have been consumed, but a stale context must
+    # never be reported as successfully authenticated admission evidence.
+    assert verifier(evidence()) is False
