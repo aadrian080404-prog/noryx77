@@ -392,3 +392,62 @@ def test_recipient_rejects_non_callable_clock_configuration(tmp_path):
             lease_verifier=lambda proof: _lease(),
             clock=False,
         )
+
+
+def test_recipient_revalidates_lease_after_waiting_for_resource_transaction(tmp_path):
+    import sqlite3
+    import threading
+    from dataclasses import replace
+
+    path = tmp_path / "revocation-race.db"
+    active = _lease()
+    revoked = replace(active, status="revoked")
+    calls = []
+
+    def verify(proof):
+        calls.append(proof)
+        # First read authenticates the submitted proof. The second read occurs
+        # after the recipient has acquired its write transaction and observes
+        # the authoritative revocation that happened while it was waiting.
+        return active if len(calls) == 1 else revoked
+
+    recipient = SQLiteFencedTestRecipient(
+        str(path), recipient_id="test-resource",
+        lease_verifier=verify, clock=lambda: 100,
+    )
+    blocker = sqlite3.connect(str(path), timeout=2, isolation_level=None)
+    blocker.execute("BEGIN IMMEDIATE")
+    outcome = {}
+
+    def apply():
+        try:
+            recipient.apply_fenced(
+                lease_proof=b"proof", operation_id="op-1",
+                resource_id="account-1", canonical_payload=b"first",
+            )
+            outcome["result"] = "committed"
+        except RecipientFenceRejected as error:
+            outcome["result"] = str(error)
+
+    worker = threading.Thread(target=apply, daemon=True)
+    try:
+        worker.start()
+        # The first verifier call is made before BEGIN IMMEDIATE can proceed.
+        for _ in range(200):
+            if calls:
+                break
+            threading.Event().wait(0.01)
+        assert calls == [b"proof"]
+        blocker.execute("ROLLBACK")
+        worker.join(timeout=5)
+        assert not worker.is_alive()
+        assert outcome["result"] == "lease_changed_before_effect_commit"
+        assert len(calls) == 2
+        assert recipient.read_resource("account-1") is None
+        assert recipient.highest_fence("account-1") is None
+    finally:
+        if worker.is_alive():
+            blocker.execute("ROLLBACK")
+            worker.join(timeout=5)
+        blocker.close()
+        recipient.close()
