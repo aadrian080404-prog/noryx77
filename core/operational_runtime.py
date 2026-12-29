@@ -266,6 +266,10 @@ class OperationalNORYXRuntime(NORYXRuntime):
             "network_evidence_context_provider_configured": False,
             "network_evidence_replay_guard_configured": False,
             "network_evidence_clock_trusted": False,
+            "network_continuity_admission_gate_attached": (
+                self.offline is not None
+                and self.offline.network_continuity_gate_attached is True
+            ),
             "network_continuity_admission_enforced": False,
             "federated_consensus_attested": False,
         }
