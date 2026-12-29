@@ -539,3 +539,40 @@ def test_authenticated_verifier_rechecks_expiry_after_signature_verification():
     # signature adapter is running. It must not be consumed as fresh evidence.
     assert verifier(evidence(expires_at=200)) is False
     assert replay_calls == []
+
+
+def test_authenticated_verifier_rechecks_runtime_context_after_authenticator_callback():
+    context = NetworkEvidenceContext(
+        node_id="node-a",
+        principal_id="principal-a",
+        runtime_id="runtime-a",
+        recovery_epoch=7,
+        state_version="state-12",
+        membership_epoch=4,
+    )
+    active = {"value": context}
+    replay_calls = []
+
+    def authenticate(tag, payload):
+        active["value"] = NetworkEvidenceContext(
+            node_id="node-a",
+            principal_id="principal-a",
+            runtime_id="runtime-a",
+            recovery_epoch=8,
+            state_version="state-12",
+            membership_epoch=4,
+        )
+        return hmac.compare_digest(
+            tag, hmac.new(_TEST_EVIDENCE_KEY, payload, hashlib.sha256).digest(),
+        )
+
+    verifier = AuthenticatedNetworkEvidenceVerifier(
+        context_provider=lambda: active["value"],
+        authenticator_verifier=authenticate,
+        replay_guard=lambda evidence_id, expires_at: replay_calls.append(
+            (evidence_id, expires_at)
+        ) or True,
+        clock=lambda: 150,
+    )
+    assert verifier(evidence()) is False
+    assert replay_calls == []
