@@ -358,6 +358,15 @@ class OfflineRuntime:
         self._highest_snapshot_issued_at: int | None = None
         self._highest_snapshot_id: str | None = None
 
+    @property
+    def network_continuity_gate_attached(self) -> bool:
+        """Whether the optional NSCL controller is attached to this offline runtime.
+
+        This reports wiring only; it does not attest the controller's trust roots,
+        evidence provenance, replay authority, or clock.
+        """
+        return self._network_continuity_controller is not None
+
     def _require_network_admission(self, action, accepted_decisions: tuple[str, ...]) -> None:
         """Apply the optional authenticated NSCL gate at local execution boundaries."""
         controller = self._network_continuity_controller
