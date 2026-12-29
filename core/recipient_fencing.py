@@ -201,6 +201,18 @@ class SQLiteFencedTestRecipient:
                     existing[5], existing[6],
                 )
 
+            # Re-read the authoritative lease after acquiring the recipient
+            # transaction. The first verification may have raced a revocation
+            # while this writer waited for SQLite. The verifier must therefore
+            # be a bounded, read-only lookup of current lease state; it must not
+            # perform settlement or acquire the recipient DB in reverse order.
+            try:
+                current_lease = self._verify(lease_proof)
+            except Exception:
+                raise RecipientFenceRejected("lease_revalidation_failed") from None
+            if type(current_lease) is not DurableExecutionLease or current_lease != lease:
+                raise RecipientFenceRejected("lease_changed_before_effect_commit")
+
             # Expiry and active status gate new effects, not retrieval of an
             # already committed idempotent receipt. Check after transaction
             # acquisition so lock wait time cannot extend a lease.
