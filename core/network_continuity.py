@@ -218,6 +218,15 @@ class AuthenticatedNetworkEvidenceVerifier:
             evidence.authenticator, evidence.canonical_bytes(),
         ) is not True:
             return False
+        # The authenticator adapter may block or invoke external policy. The
+        # runtime identity, recovery epoch and state version must still match
+        # the snapshot that was authenticated before this proof is consumed.
+        try:
+            current_context = self._context_provider()
+        except Exception:
+            return False
+        if type(current_context) is not NetworkEvidenceContext or current_context != context:
+            return False
         # Signature verification can block on a trust adapter. Recheck
         # freshness immediately before consuming the replay identifier.
         verified_at = self._clock()
