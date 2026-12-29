@@ -238,8 +238,15 @@ class AuthenticatedNetworkEvidenceVerifier:
             return False
         # The guard must atomically consume evidence_id until expires_at in a
         # durable, shared authority. In-memory test guards are not production
-        # replay protection.
-        return self._replay_guard(evidence.evidence_id, evidence.expires_at) is True
+        # replay protection. Treat the guard as external composition code too:
+        # it may block while identity or runtime state is revoked.
+        if self._replay_guard(evidence.evidence_id, evidence.expires_at) is not True:
+            return False
+        try:
+            final_context = self._context_provider()
+        except Exception:
+            return False
+        return type(final_context) is NetworkEvidenceContext and final_context == context
 
 
 @dataclass(frozen=True, slots=True)
