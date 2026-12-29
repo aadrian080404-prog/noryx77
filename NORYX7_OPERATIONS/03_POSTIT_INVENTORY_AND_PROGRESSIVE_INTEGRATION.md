@@ -3386,3 +3386,10 @@ The target is not completion of every NORYX7 subsystem. The target is a small, c
 - `2aca48c` adds `test_identity_revoked_during_principal_authorization_is_not_dispatched`: the authorization callback revokes the selected agent identity and returns approval; dispatch must then fail closed and the agent's run method must remain uncalled.
 - This closes the deterministic callback-induced stale-trust path. It is not a distributed revocation lease or an atomic transaction spanning identity registry and agent execution; a narrow race can still exist between the final trust read and invocation. A stronger cross-process guarantee needs an explicit bounded dispatch lease/epoch protocol, not a long-lived SQLite transaction around agent code.
 - Latest code/test HEAD `2aca48c80cf68faa5aba59425c59dccd60a88829`; its CI was queued when inspected, with no completed result yet. The earlier success on Core, NORYX7 Tests, JARVIS, Source Secrecy and Runner Smoke belongs to HEAD `05450c8635bdb61ae764f08dd34553018b3644f0`, not to this code/test HEAD. Foundation was pending on `05450`. Current documentation HEAD is `900b8b45bd35dbd86a66b5596fd9f4a7757aa799` and needs its own fresh CI.
+
+
+### Agent Fabric skill-qualification revocation recheck (2026-12-29)
+- W01 / Agent Fabric: `f30b435` rechecks the selected agent's required skill qualification after the principal-authorization callback and immediately before dispatch.
+- `9e65f61` adds `test_skill_revoked_during_principal_authorization_is_not_dispatched`: the callback transitions the skill from approved to revoked and returns approval; the agent must not execute.
+- Together with the identity recheck, this closes two deterministic callback-induced stale-eligibility paths. Neither is a distributed dispatch lease: the narrow interval between the final state reads and method invocation remains, and cross-node guarantees require a separate bounded dispatch epoch/lease protocol.
+- Fresh CI is required for the resulting code/test and documentation HEADs; no earlier workflow result is carried forward.
