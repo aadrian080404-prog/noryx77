@@ -62,6 +62,7 @@ def test_runtime_offline_uses_shared_policy_verification_recovery_and_state():
     ]
     assert result["sync_envelope"].ciphertext != b""
     assert runtime.offline is not None
+    assert runtime.offline.network_continuity_gate_attached is False
     assert runtime.offline.state.value == "sync_pending"
 
 
@@ -566,6 +567,7 @@ def test_runtime_offline_requires_authenticated_network_admission_when_configure
 
     assert result["status"] == "completed"
     assert result["state_commit"].state.status == "committed"
+    assert runtime.offline.network_continuity_gate_attached is True
     runtime.close()
 
 
