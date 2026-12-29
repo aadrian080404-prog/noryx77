@@ -3428,3 +3428,37 @@ NORYX7 adopts the relevant operating constraints without treating RFC 9675 as a 
 Do not label NSCL or the federated security architecture production-ready until tests run across at least two independently persisted node instances and exercise partition, delayed/reordered delivery, replay, revocation, restart, membership transition, reconciliation conflict, and recovery. Each test must identify the trust authority and prove that a stale or untrusted node cannot promote local state into a federated or external commitment.
 
 This section records design alignment and testable gates. It does not claim that DTN transport, peer discovery, a production trust root, OS-level egress enforcement, federated consensus, or hardware-backed key custody has been implemented.
+
+
+## Exact-head verification closure and next cross-fabric gates (2026-12-29)
+
+### Exact PR head: `a5e0181f5b629f68f1dd3b837c641a841d85d65a`
+
+The six GitHub Actions workflows associated with this exact PR head completed successfully:
+
+- NORYX7 Tests: **2,168 passed + 37 subtests passed**.
+- Core Verification: **2,168 passed + 37 subtests passed**.
+- Foundation Verification: **success** (the complete Foundation job, including its Android/browser verification stage, completed successfully).
+- JARVIS Polyglot Verification: **success**.
+- Source Secrecy: **success**.
+- Runner Smoke: **success**.
+
+This is exact-head CI evidence for the branch head above. It is not evidence of merge, deployment, production trust-root availability, multi-device federation, or production readiness. PR #213 remains draft/open; main and the frozen architecture baseline remain unchanged.
+
+### Cross-fabric composition gap confirmed by source inspection
+
+- `OfflineRuntime` can enforce NSCL admission at both `LOCAL_COMPUTE` and `LOCAL_COMMIT` when an exact `NetworkContinuityController` is supplied. The regression suite covers denied compute, denied commit, and Recovery-epoch drift between compute and commit.
+- `NORYXRuntime.configure_offline()` accepts that controller, but the canonical `OperationalNORYXRuntime` constructor does not yet accept or compose a production network-evidence context provider, authenticator, replay authority, or trusted clock. Its `security_posture()` therefore correctly reports `network_continuity_admission_enforced: false` rather than inferring enforcement from the existence of NSCL classes.
+- Do not flip that readiness flag by configuration presence alone. The next implementation gate is a typed composition root that binds the controller to the same runtime principal, Recovery epoch, state version, membership epoch, and trusted clock used by the operational runtime, and exposes the gate only after all required trust dependencies are validated.
+- The current offline controller remains opt-in; absence of a controller preserves compatibility behavior. Protected operational profile must not silently treat that compatibility path as NSCL-protected.
+
+### Parallel workstream closure conditions
+
+1. **W01/W04/W10 — agent dispatch:** callback-induced identity and skill revocation are rejected. The remaining check-to-invocation interval requires a bounded dispatch lease/epoch; do not hold SQLite transactions across agent execution.
+2. **W03/W05/W12 — commit and effects:** StateJournal, memory, Recovery and provider ledger remain separate durability domains. Continue crash-point tests and reconciliation; do not claim cross-database atomicity or settlement finality.
+3. **W08/NSCL — network boundary:** authenticated evidence, freshness, replay and context rechecks exist as local primitives. Production resolver provenance, OS-wide egress enforcement and multi-node replay authority remain separate gates.
+4. **W11 — federation:** durable votes are pinned to a fixed membership digest per epoch. Authorized membership transition, quorum handoff, split-brain handling and distributed consensus are not implemented by the local journal.
+5. **W06/W07 — verification and intelligence:** structural output verification and heuristic/calibrated score components must remain distinct from independent semantic verification and trusted dataset provenance.
+6. **W09 — key custody:** encrypted persistence still depends on externally supplied stable key material. KMS/HSM or hardware-backed key provisioning, rotation, revocation and recovery require real adapters and attestation.
+
+The next cross-segment milestone is not another isolated readiness boolean: it is one end-to-end operational path whose identity, Recovery epoch, network evidence, agent qualification, ActionGate decision, provider operation ID, independent verification, durable state commit, memory publication, and external receipt all refer to the same execution context. Every transition must have a crash/restart and revocation test. Until that composition exists, report each primitive separately and keep the overall production gate closed.
