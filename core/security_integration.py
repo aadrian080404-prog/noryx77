@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import Mapping
+from typing import Callable, Mapping
 
 from .defense import AccessRequest, DefenseController, DefenseDecision, DefenseMode, TrustDecision
 
@@ -26,10 +26,18 @@ class DefenseGate:
     not require a cross-zone segmentation rule.
     """
 
-    def __init__(self, controller: DefenseController):
+    def __init__(
+        self,
+        controller: DefenseController,
+        *,
+        resolve_component_zone: Callable[[str, str], str] | None = None,
+    ):
         if not isinstance(controller, DefenseController):
             raise ValueError("defense_controller_required")
+        if not callable(resolve_component_zone):
+            raise ValueError("authoritative_component_zone_resolver_required")
         self._controller = controller
+        self._resolve_component_zone = resolve_component_zone
 
     def evaluate(self, envelope: SecurityEnvelope) -> dict:
         if not isinstance(envelope, SecurityEnvelope):
@@ -52,6 +60,18 @@ class DefenseGate:
                 return {"allowed": False, "reason": "invalid_security_envelope"}
         except (UnicodeError, TypeError):
             return {"allowed": False, "reason": "invalid_security_envelope"}
+        try:
+            authoritative_zone = self._resolve_component_zone(
+                envelope.principal_id, envelope.component_id,
+            )
+        except Exception:
+            return {"allowed": False, "reason": "component_zone_resolution_failed"}
+        if (
+            type(authoritative_zone) is not str
+            or not authoritative_zone.strip()
+            or authoritative_zone != envelope.source_zone
+        ):
+            return {"allowed": False, "reason": "component_zone_mismatch"}
         if envelope.risk not in {"normal", "sensitive"}:
             return {"allowed": False, "reason": "invalid_security_risk"}
         if envelope.risk == "sensitive":
