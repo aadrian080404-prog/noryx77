@@ -745,3 +745,37 @@ def test_operational_security_posture_does_not_infer_nscl_from_module_presence()
     assert posture["network_evidence_replay_guard_configured"] is False
     assert posture["network_evidence_clock_trusted"] is False
     runtime.close()
+
+def test_security_posture_distinguishes_attached_nscl_local_checks_from_full_enforcement(tmp_path):
+    from core.crypto import AuthenticatedCipher, InMemoryKeyProvider
+    from core.network_continuity import NetworkContinuityController
+
+    runtime = OperationalNORYXRuntime(
+        model_fabric=ModelFabric([FakeOperationalModel()], runtime_id="nscl-posture"),
+    )
+    before = runtime.security_posture()
+    assert before["network_continuity_admission_gate_attached"] is False
+    assert before["network_continuity_local_admission_checks_active"] is False
+    assert before["network_continuity_admission_enforced"] is False
+
+    controller = NetworkContinuityController(
+        evidence_provider=lambda: None,
+        evidence_verifier=lambda _evidence: False,
+    )
+    runtime.configure_offline(
+        cipher=AuthenticatedCipher(
+            InMemoryKeyProvider({"offline-key": b"o" * 32})
+        ),
+        key_id="offline-key",
+        snapshot_authenticator=lambda _snapshot: False,
+        clock=lambda: 1,
+        network_continuity_controller=controller,
+    )
+    after = runtime.security_posture()
+    assert after["network_continuity_admission_gate_attached"] is True
+    assert after["network_continuity_local_admission_checks_active"] is True
+    # The controller is attached, but this fixture deliberately has no trusted
+    # evidence source. Full enforcement/attestation must remain false.
+    assert after["network_continuity_admission_enforced"] is False
+    assert after["network_evidence_authenticator_configured"] is False
+    runtime.close()
