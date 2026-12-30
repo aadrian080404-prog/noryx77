@@ -656,3 +656,26 @@ def test_authenticated_verifier_rechecks_context_after_replay_guard_callback():
     # The replay identifier may have been consumed, but a stale context must
     # never be reported as successfully authenticated admission evidence.
     assert verifier(evidence()) is False
+
+def test_authenticated_verifier_rechecks_expiry_after_replay_guard_callback():
+    clock_values = iter((150, 150, 200))
+    replay_calls = []
+
+    def replay_guard(evidence_id, expires_at):
+        replay_calls.append((evidence_id, expires_at))
+        return True
+
+    verifier = AuthenticatedNetworkEvidenceVerifier(
+        context_provider=lambda: NetworkEvidenceContext(
+            "node-a", "principal-a", "runtime-a", 7, "state-12", 4,
+        ),
+        authenticator_verifier=lambda _tag, _payload: True,
+        replay_guard=replay_guard,
+        clock=lambda: next(clock_values),
+    )
+
+    # The proof remains fresh through signature verification, but the replay
+    # authority blocks until the expiry boundary. Its identifier may be
+    # consumed, but the verifier must not report stale evidence as valid.
+    assert verifier(evidence(expires_at=200)) is False
+    assert replay_calls == [("evidence-1", 200)]
