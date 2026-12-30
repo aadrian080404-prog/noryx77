@@ -260,7 +260,13 @@ class DurableExecutionLeaseStore:
         # verifier. Revalidate the persisted row again inside the write
         # transaction because the preflight and verifier are not atomic.
         self.assert_current(lease, now=now)
-        if verifier(lease, outcome, proof_digest) is not True:
+        try:
+            verified = verifier(lease, outcome, proof_digest)
+        except Exception:
+            # The independent verifier is an external trust boundary. Do not
+            # leak adapter exceptions or allow them to alter lease state.
+            raise PermissionError("independent_settlement_verifier_failed") from None
+        if verified is not True:
             raise PermissionError("independent_settlement_proof_rejected")
         self._ensure_open()
         self._db.execute("BEGIN IMMEDIATE")
@@ -346,7 +352,13 @@ class DurableExecutionLeaseStore:
             if self._db.in_transaction:
                 self._db.execute("ROLLBACK")
             raise
-        if verifier(lease, outcome, proof_digest) is not True:
+        try:
+            verified = verifier(lease, outcome, proof_digest)
+        except Exception:
+            # Reconciliation can release an expired resource fence. An
+            # unavailable verifier must leave the uncertain lease untouched.
+            raise PermissionError("independent_reconciliation_verifier_failed") from None
+        if verified is not True:
             raise PermissionError("independent_reconciliation_proof_rejected")
         self._db.execute("BEGIN IMMEDIATE")
         try:
