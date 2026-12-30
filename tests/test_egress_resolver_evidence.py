@@ -174,3 +174,27 @@ def test_resolver_verification_cannot_outlive_live_egress_rule_revocation():
         accepted.close()
         client.close()
         server.close()
+
+
+
+def test_resolver_evidence_expiring_during_authentication_is_denied():
+    server, client, accepted, port = connected_loopback()
+    policy = EgressPolicy(clock=lambda: 120)
+    request = EgressRequest("connector", "example.test", port)
+    clock_values = iter((120, 150))
+    try:
+        policy.allow("connector", "example.test", port)
+        policy.open_network_lease("lease", expires_at=200)
+
+        assert policy.authorize_connected_peer_with_evidence(
+            request,
+            connected_socket=client,
+            evidence=signed_evidence(issued_at=100, expires_at=150),
+            authenticator_verifier=verifier,
+            clock=lambda: next(clock_values),
+        ) is False
+    finally:
+        policy.close()
+        accepted.close()
+        client.close()
+        server.close()
