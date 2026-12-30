@@ -594,3 +594,62 @@ def test_lease_settlement_rechecks_recovery_epoch_after_external_verifier(tmp_pa
     finally:
         store.close()
         recovery.close()
+
+
+
+def test_settlement_verifier_exception_is_sanitized_and_preserves_active_lease(tmp_path):
+    _, recovery, store = setup_store(tmp_path)
+    try:
+        lease = acquire(store)
+
+        def unavailable(_lease, _outcome, _digest):
+            raise RuntimeError("private verifier adapter details")
+
+        store._reconciliation_verifier = unavailable
+        with pytest.raises(
+            PermissionError, match="independent_settlement_verifier_failed",
+        ) as error:
+            store.settle(
+                lease, outcome="committed", proof_digest=PROOF, now=101,
+            )
+
+        assert "private verifier adapter details" not in str(error.value)
+        assert store._db.in_transaction is False
+        assert store._db.execute(
+            "SELECT status FROM recovery_execution_leases WHERE execution_id=?",
+            (lease.execution_id,),
+        ).fetchone() == ("active",)
+        store.assert_current(lease, now=102)
+    finally:
+        store.close()
+        recovery.close()
+
+
+def test_reconciliation_verifier_exception_preserves_indeterminate_resource_fence(tmp_path):
+    _, recovery, store = setup_store(tmp_path)
+    try:
+        lease = acquire(store, now=100)
+        indeterminate = store.mark_indeterminate(lease)
+
+        def unavailable(_lease, _outcome, _digest):
+            raise RuntimeError("private reconciliation adapter details")
+
+        store._reconciliation_verifier = unavailable
+        with pytest.raises(
+            PermissionError, match="independent_reconciliation_verifier_failed",
+        ) as error:
+            store.reconcile(
+                indeterminate, outcome="not_applied", proof_digest=PROOF, now=120,
+            )
+
+        assert "private reconciliation adapter details" not in str(error.value)
+        assert store._db.in_transaction is False
+        assert store._db.execute(
+            "SELECT status FROM recovery_execution_leases WHERE execution_id=?",
+            (lease.execution_id,),
+        ).fetchone() == ("indeterminate",)
+        with pytest.raises(PermissionError, match="recovery_resource_lease_held"):
+            acquire(store, execution="exec-after-verifier-failure", now=121)
+    finally:
+        store.close()
+        recovery.close()
