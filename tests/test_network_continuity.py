@@ -325,6 +325,54 @@ def test_authenticated_verifier_fails_closed_when_context_or_clock_is_invalid():
     assert bad_clock(evidence()) is False
 
 
+@pytest.mark.parametrize(
+    "failure_stage",
+    ["initial_context", "initial_clock", "authenticator", "recheck_context", "freshness_clock", "replay_guard"],
+)
+def test_authenticated_verifier_callback_failures_are_denied(failure_stage):
+    context = NetworkEvidenceContext(
+        "node-a", "principal-a", "runtime-a", 7, "state-12", 4,
+    )
+    context_calls = 0
+    clock_calls = 0
+
+    def context_provider():
+        nonlocal context_calls
+        context_calls += 1
+        if failure_stage == "initial_context" or (
+            failure_stage == "recheck_context" and context_calls == 2
+        ):
+            raise RuntimeError("context unavailable")
+        return context
+
+    def clock():
+        nonlocal clock_calls
+        clock_calls += 1
+        if failure_stage == "initial_clock" or (
+            failure_stage == "freshness_clock" and clock_calls == 2
+        ):
+            raise RuntimeError("clock unavailable")
+        return 150
+
+    def authenticator(_tag, _payload):
+        if failure_stage == "authenticator":
+            raise RuntimeError("trust adapter unavailable")
+        return True
+
+    def replay_guard(_evidence_id, _expires_at):
+        if failure_stage == "replay_guard":
+            raise RuntimeError("replay authority unavailable")
+        return True
+
+    verifier = AuthenticatedNetworkEvidenceVerifier(
+        context_provider=context_provider,
+        authenticator_verifier=authenticator,
+        replay_guard=replay_guard,
+        clock=clock,
+    )
+    assert verifier(evidence()) is False
+
+
 def test_authenticated_verifier_requires_trusted_dependencies():
     with pytest.raises(TypeError, match="network_evidence_context_provider_required"):
         AuthenticatedNetworkEvidenceVerifier(
