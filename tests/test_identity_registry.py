@@ -96,3 +96,56 @@ def test_authorization_consumption_and_identity_revocation_serialize_across_regi
     finally:
         first.close()
         second.close()
+
+
+
+def test_trusted_identity_callback_serializes_against_cross_instance_revocation(tmp_path):
+    path = str(tmp_path / "identity-trusted-callback-revocation.sqlite3")
+    first = IdentityRegistry(sqlite_path=path)
+    second = IdentityRegistry(sqlite_path=path)
+    identity, _private_key = AgentIdentityAuthority.generate("agent-trusted-callback")
+    callback_entered = threading.Event()
+    release_callback = threading.Event()
+    revoke_started = threading.Event()
+    revoke_finished = threading.Event()
+
+    try:
+        first.register(identity)
+
+        def protected_callback(trusted_identity):
+            assert trusted_identity == identity
+            callback_entered.set()
+            assert release_callback.wait(timeout=5)
+            return trusted_identity.public_key
+
+        def run_callback():
+            return first.with_trusted_identity(identity.agent_id, protected_callback)
+
+        def revoke():
+            assert callback_entered.wait(timeout=5)
+            revoke_started.set()
+            second.revoke(identity.agent_id)
+            revoke_finished.set()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            callback_future = pool.submit(run_callback)
+            revoke_future = pool.submit(revoke)
+
+            assert callback_entered.wait(timeout=5)
+            assert revoke_started.wait(timeout=5)
+            # BEGIN IMMEDIATE in the first registry must keep the second
+            # registry's revocation from committing during the protected
+            # callback. This is a local SQLite serialization guarantee only.
+            assert revoke_finished.wait(timeout=0.1) is False
+            release_callback.set()
+
+            assert callback_future.result(timeout=5) == identity.public_key
+            revoke_future.result(timeout=5)
+
+        assert revoke_finished.is_set()
+        assert first.is_trusted(identity) is False
+        assert second.is_trusted(identity) is False
+    finally:
+        release_callback.set()
+        first.close()
+        second.close()
