@@ -270,6 +270,14 @@ class OperationalNORYXRuntime(NORYXRuntime):
                 self.offline is not None
                 and self.offline.network_continuity_gate_attached is True
             ),
+            # The offline runtime invokes NSCL admission before local compute
+            # and again before local commit when the controller is attached.
+            # This is local gate wiring only, not proof that evidence roots,
+            # replay authority, clock, federation or external effects are trusted.
+            "network_continuity_local_admission_checks_active": (
+                self.offline is not None
+                and self.offline.network_continuity_gate_attached is True
+            ),
             "network_continuity_admission_enforced": False,
             "federated_consensus_attested": False,
         }
