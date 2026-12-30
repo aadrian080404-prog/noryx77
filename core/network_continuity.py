@@ -195,10 +195,13 @@ class AuthenticatedNetworkEvidenceVerifier:
     def __call__(self, evidence: NetworkContinuityEvidence) -> bool:
         if type(evidence) is not NetworkContinuityEvidence:
             return False
-        context = self._context_provider()
+        try:
+            context = self._context_provider()
+            now = self._clock()
+        except Exception:
+            return False
         if type(context) is not NetworkEvidenceContext:
             return False
-        now = self._clock()
         if type(now) is not int or now < 0:
             return False
         if not evidence.issued_at <= now < evidence.expires_at:
@@ -214,9 +217,13 @@ class AuthenticatedNetworkEvidenceVerifier:
             or evidence.membership_epoch != context.membership_epoch
         ):
             return False
-        if self._authenticator_verifier(
-            evidence.authenticator, evidence.canonical_bytes(),
-        ) is not True:
+        try:
+            authenticated = self._authenticator_verifier(
+                evidence.authenticator, evidence.canonical_bytes(),
+            )
+        except Exception:
+            return False
+        if authenticated is not True:
             return False
         # The authenticator adapter may block or invoke external policy. The
         # runtime identity, recovery epoch and state version must still match
@@ -229,7 +236,10 @@ class AuthenticatedNetworkEvidenceVerifier:
             return False
         # Signature verification can block on a trust adapter. Recheck
         # freshness immediately before consuming the replay identifier.
-        verified_at = self._clock()
+        try:
+            verified_at = self._clock()
+        except Exception:
+            return False
         if (
             type(verified_at) is not int
             or verified_at < 0
@@ -240,7 +250,11 @@ class AuthenticatedNetworkEvidenceVerifier:
         # durable, shared authority. In-memory test guards are not production
         # replay protection. Treat the guard as external composition code too:
         # it may block while identity or runtime state is revoked.
-        if self._replay_guard(evidence.evidence_id, evidence.expires_at) is not True:
+        try:
+            replay_accepted = self._replay_guard(evidence.evidence_id, evidence.expires_at)
+        except Exception:
+            return False
+        if replay_accepted is not True:
             return False
         try:
             final_context = self._context_provider()
