@@ -677,5 +677,5 @@ def test_authenticated_verifier_rechecks_expiry_after_replay_guard_callback():
     # The proof remains fresh through signature verification, but the replay
     # authority blocks until the expiry boundary. Its identifier may be
     # consumed, but the verifier must not report stale evidence as valid.
-    assert verifier(evidence(expires_at=200)) is False
+    assert verifier(evidence(issued_at=140, expires_at=200)) is False
     assert replay_calls == [("evidence-1", 200)]
