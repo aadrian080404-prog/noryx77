@@ -2,6 +2,13 @@ from .defense import DefenseController, SegmentationPolicy, TrustDecision
 from .security_integration import DefenseGate, SecurityEnvelope
 
 
+def gate(controller, *, resolver=None):
+    return DefenseGate(
+        controller,
+        resolve_component_zone=resolver or (lambda principal_id, component_id: "zone-a"),
+    )
+
+
 def envelope(**overrides):
     values = {
         "principal_id": "principal",
@@ -16,7 +23,7 @@ def envelope(**overrides):
 
 def test_same_zone_requests_still_cross_defense_authorization_boundary():
     controller = DefenseController()
-    decision = DefenseGate(controller).evaluate(envelope())
+    decision = gate(controller).evaluate(envelope())
     assert decision["allowed"] is True
     assert decision["decision"] == TrustDecision.ALLOW.value
     assert decision["reason"] == "policy_ok"
@@ -71,7 +78,7 @@ def test_defense_authorization_exception_fails_closed():
         def authorize(self, request):
             raise RuntimeError("adapter unavailable")
 
-    decision = DefenseGate(BrokenController()).evaluate(envelope())
+    decision = gate(BrokenController()).evaluate(envelope())
     assert decision == {"allowed": False, "reason": "defense_authorization_failure"}
 
 
@@ -80,7 +87,7 @@ def test_malformed_defense_decision_fails_closed():
         def authorize(self, request):
             return {"allowed": True}
 
-    decision = DefenseGate(MalformedController()).evaluate(envelope())
+    decision = gate(MalformedController()).evaluate(envelope())
     assert decision == {"allowed": False, "reason": "invalid_defense_decision"}
 
 
@@ -105,7 +112,7 @@ def test_context_mapping_failure_is_contained_by_defense_gate():
         def __len__(self):
             return 1
 
-    decision = DefenseGate(DefenseController()).evaluate(envelope(context=BrokenContext()))
+    decision = gate(DefenseController()).evaluate(envelope(context=BrokenContext()))
     assert decision == {"allowed": False, "reason": "invalid_security_context"}
 
 
@@ -114,3 +121,29 @@ def test_invalid_session_identifier_is_contained_by_defense_gate():
         envelope(context={"session_id": "s" * 257})
     )
     assert decision == {"allowed": False, "reason": "invalid_security_context"}
+
+
+def test_missing_authoritative_zone_resolver_is_rejected():
+    try:
+        DefenseGate(DefenseController())
+    except ValueError as exc:
+        assert str(exc) == "authoritative_component_zone_resolver_required"
+    else:
+        raise AssertionError("untrusted zone claims must not be accepted")
+
+
+def test_component_zone_mismatch_is_denied_before_policy_authorization():
+    controller = DefenseController()
+    decision = gate(
+        controller,
+        resolver=lambda principal_id, component_id: "zone-b",
+    ).evaluate(envelope(source_zone="zone-a"))
+    assert decision == {"allowed": False, "reason": "component_zone_mismatch"}
+
+
+def test_component_zone_resolution_failure_is_denied():
+    def unavailable(_principal_id, _component_id):
+        raise RuntimeError("identity authority unavailable")
+
+    decision = gate(DefenseController(), resolver=unavailable).evaluate(envelope())
+    assert decision == {"allowed": False, "reason": "component_zone_resolution_failed"}
