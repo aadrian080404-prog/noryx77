@@ -561,8 +561,8 @@ def test_lease_settlement_rechecks_recovery_epoch_after_external_verifier(tmp_pa
         assert verifier_calls == [("settlement-race", "committed", PROOF)]
         with pytest.raises(PermissionError, match="recovery_epoch_changed"):
             store.assert_current(lease, now=102)
-        # A failed settlement must not silently release the resource fence.
-        with pytest.raises(PermissionError, match="recovery_resource_lease_held"):
+        # Recovery mode blocks all new admission before resource lookup.
+        with pytest.raises(PermissionError, match="recovery_state_denies_lease"):
             store.acquire(
                 execution_id="settlement-race-next",
                 resource_id="provider:account-race",
@@ -571,6 +571,25 @@ def test_lease_settlement_rechecks_recovery_epoch_after_external_verifier(tmp_pa
                 recovery_epoch=1,
                 owner_id="node-next",
                 now=103,
+            )
+
+        # After the explicit recovery state machine returns to NORMAL, the
+        # original unsettled lease must still fence the resource. No implicit
+        # release is allowed merely because settlement was rejected.
+        recovery.lockdown()
+        recovery.trusted_only()
+        recovery.recover()
+        recovery.verify(True)
+        recovery.resume()
+        with pytest.raises(PermissionError, match="recovery_resource_lease_held"):
+            store.acquire(
+                execution_id="settlement-race-next",
+                resource_id="provider:account-race",
+                action_digest=DIGEST,
+                provider_operation_id="provider-op-settlement-race-next",
+                recovery_epoch=recovery.epoch,
+                owner_id="node-next",
+                now=104,
             )
     finally:
         store.close()
