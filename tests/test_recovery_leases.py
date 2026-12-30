@@ -526,3 +526,52 @@ def test_same_lease_store_serializes_concurrent_threads_on_one_sqlite_connection
     finally:
         store.close()
         recovery.close()
+
+
+def test_lease_settlement_rechecks_recovery_epoch_after_external_verifier(tmp_path):
+    path = str(tmp_path / "settlement-recovery-race.sqlite")
+    recovery = RecoveryController(sqlite_path=path)
+    verifier_calls = []
+
+    def verifier(lease, outcome, digest):
+        verifier_calls.append((lease.execution_id, outcome, digest))
+        # Simulate an incident transition while the independent proof adapter
+        # is running outside the lease-store write transaction.
+        recovery.incident()
+        return True
+
+    store = DurableExecutionLeaseStore(path, reconciliation_verifier=verifier)
+    try:
+        lease = store.acquire(
+            execution_id="settlement-race",
+            resource_id="provider:account-race",
+            action_digest=DIGEST,
+            provider_operation_id="provider-op-settlement-race",
+            recovery_epoch=0,
+            owner_id="node-race",
+            ttl_seconds=20,
+            now=100,
+        )
+
+        with pytest.raises(PermissionError, match="recovery_epoch_changed"):
+            store.settle(
+                lease, outcome="committed", proof_digest=PROOF, now=101,
+            )
+
+        assert verifier_calls == [("settlement-race", "committed", PROOF)]
+        with pytest.raises(PermissionError, match="recovery_epoch_changed"):
+            store.assert_current(lease, now=102)
+        # A failed settlement must not silently release the resource fence.
+        with pytest.raises(PermissionError, match="recovery_resource_lease_held"):
+            store.acquire(
+                execution_id="settlement-race-next",
+                resource_id="provider:account-race",
+                action_digest=DIGEST,
+                provider_operation_id="provider-op-settlement-race-next",
+                recovery_epoch=1,
+                owner_id="node-next",
+                now=103,
+            )
+    finally:
+        store.close()
+        recovery.close()
