@@ -166,3 +166,25 @@ def test_component_zone_change_during_authorization_is_denied():
         "allowed": False,
         "reason": "component_zone_changed_during_authorization",
     }
+
+
+
+def test_component_zone_recheck_failure_after_authorization_is_denied():
+    calls = []
+
+    def resolver(_principal_id, _component_id):
+        calls.append(True)
+        if len(calls) == 1:
+            return "zone-a"
+        raise RuntimeError("zone authority became unavailable")
+
+    decision = gate(
+        DefenseController(),
+        resolver=resolver,
+    ).evaluate(envelope())
+
+    assert len(calls) == 2
+    assert decision == {
+        "allowed": False,
+        "reason": "component_zone_resolution_failed",
+    }
