@@ -258,9 +258,20 @@ class AuthenticatedNetworkEvidenceVerifier:
             return False
         try:
             final_context = self._context_provider()
+            final_now = self._clock()
         except Exception:
             return False
-        return type(final_context) is NetworkEvidenceContext and final_context == context
+        # Replay protection is an external callback and may block. Evidence
+        # must still be within its validity window after that callback and
+        # after the final authoritative-context read, not merely before the
+        # replay identifier was consumed.
+        return (
+            type(final_context) is NetworkEvidenceContext
+            and final_context == context
+            and type(final_now) is int
+            and final_now >= 0
+            and evidence.issued_at <= final_now < evidence.expires_at
+        )
 
 
 @dataclass(frozen=True, slots=True)
