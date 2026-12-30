@@ -5,7 +5,7 @@ from .security_integration import DefenseGate, SecurityEnvelope
 def gate(controller, *, resolver=None):
     return DefenseGate(
         controller,
-        resolve_component_zone=resolver or (lambda principal_id, component_id: "zone-a"),
+        resolve_component_zone=(lambda principal_id, component_id: "zone-a") if resolver is None else resolver,
     )
 
 
@@ -32,7 +32,7 @@ def test_same_zone_requests_still_cross_defense_authorization_boundary():
 def test_same_zone_revoked_principal_is_denied():
     controller = DefenseController()
     controller.revoke("principal")
-    decision = DefenseGate(controller).evaluate(envelope())
+    decision = gate(controller).evaluate(envelope())
     assert decision["allowed"] is False
     assert decision["decision"] == TrustDecision.DENY.value
     assert decision["reason"] == "principal_revoked"
@@ -42,14 +42,14 @@ def test_cross_zone_request_uses_canonical_segmentation_policy():
     policy = SegmentationPolicy()
     policy.allow("agent", "zone-b")
     controller = DefenseController(segmentation=policy)
-    decision = DefenseGate(controller).evaluate(envelope(target_zone="zone-b"))
+    decision = gate(controller).evaluate(envelope(target_zone="zone-b"))
     assert decision["allowed"] is True
     assert decision["decision"] == TrustDecision.ALLOW.value
 
 
 def test_cross_zone_request_without_policy_is_denied():
     controller = DefenseController()
-    decision = DefenseGate(controller).evaluate(envelope(target_zone="zone-b"))
+    decision = gate(controller).evaluate(envelope(target_zone="zone-b"))
     assert decision["allowed"] is False
     assert decision["decision"] == TrustDecision.DENY.value
     assert decision["reason"] == "segmentation_denied"
@@ -57,19 +57,19 @@ def test_cross_zone_request_without_policy_is_denied():
 
 def test_invalid_context_fails_closed():
     controller = DefenseController()
-    decision = DefenseGate(controller).evaluate(envelope(context={"session_id": 123}))
+    decision = gate(controller).evaluate(envelope(context={"session_id": 123}))
     assert decision == {"allowed": False, "reason": "invalid_security_context"}
 
 
 def test_sensitive_risk_requires_explicit_review_before_defense_authorization():
     controller = DefenseController()
-    decision = DefenseGate(controller).evaluate(envelope(risk="sensitive"))
+    decision = gate(controller).evaluate(envelope(risk="sensitive"))
     assert decision == {"allowed": False, "reason": "risk_requires_explicit_review"}
 
 
 def test_unknown_risk_class_is_rejected_before_defense_authorization():
     controller = DefenseController()
-    decision = DefenseGate(controller).evaluate(envelope(risk="critical"))
+    decision = gate(controller).evaluate(envelope(risk="critical"))
     assert decision == {"allowed": False, "reason": "invalid_security_risk"}
 
 
@@ -93,8 +93,8 @@ def test_malformed_defense_decision_fails_closed():
 
 def test_oversized_or_non_utf8_security_identifiers_fail_closed():
     controller = DefenseController()
-    oversized = DefenseGate(controller).evaluate(envelope(principal_id="p" * 257))
-    non_utf8 = DefenseGate(controller).evaluate(envelope(component_id="\ud800"))
+    oversized = gate(controller).evaluate(envelope(principal_id="p" * 257))
+    non_utf8 = gate(controller).evaluate(envelope(component_id="\ud800"))
     assert oversized == {"allowed": False, "reason": "invalid_security_envelope"}
     assert non_utf8 == {"allowed": False, "reason": "invalid_security_envelope"}
 
@@ -117,7 +117,7 @@ def test_context_mapping_failure_is_contained_by_defense_gate():
 
 
 def test_invalid_session_identifier_is_contained_by_defense_gate():
-    decision = DefenseGate(DefenseController()).evaluate(
+    decision = gate(DefenseController()).evaluate(
         envelope(context={"session_id": "s" * 257})
     )
     assert decision == {"allowed": False, "reason": "invalid_security_context"}
