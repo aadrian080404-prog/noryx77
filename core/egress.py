@@ -360,7 +360,12 @@ class EgressPolicy:
             return False
         if len(set(resolved)) != len(resolved) or peer not in resolved:
             return False
-        return self.authorize(request)
+        try:
+            return self.authorize(request) is True
+        except Exception:
+            # Policy storage may fail independently of socket and DNS checks.
+            # This API is an admission boundary: unavailable policy is deny.
+            return False
 
     def authorize_connected_peer_with_evidence(
         self,
