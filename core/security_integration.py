@@ -114,6 +114,14 @@ class DefenseGate:
             or not decision.reason.strip()
         ):
             return {"allowed": False, "reason": "invalid_defense_decision"}
+        try:
+            final_zone = self._resolve_component_zone(
+                envelope.principal_id, envelope.component_id,
+            )
+        except Exception:
+            return {"allowed": False, "reason": "component_zone_resolution_failed"}
+        if type(final_zone) is not str or final_zone != authoritative_zone:
+            return {"allowed": False, "reason": "component_zone_changed_during_authorization"}
         return {
             "allowed": decision.decision is TrustDecision.ALLOW,
             "decision": decision.decision.value,
