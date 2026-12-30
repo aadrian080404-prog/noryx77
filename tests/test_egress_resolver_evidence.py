@@ -198,3 +198,32 @@ def test_resolver_evidence_expiring_during_authentication_is_denied():
         accepted.close()
         client.close()
         server.close()
+
+
+
+@pytest.mark.parametrize("with_evidence", [False, True])
+def test_connected_peer_authorization_fails_closed_when_live_policy_is_unavailable(with_evidence):
+    server, client, accepted, port = connected_loopback()
+    policy = EgressPolicy(clock=lambda: 120)
+    request = EgressRequest("connector", "example.test", port)
+    policy.close()
+    try:
+        if with_evidence:
+            allowed = policy.authorize_connected_peer_with_evidence(
+                request,
+                connected_socket=client,
+                evidence=signed_evidence(),
+                authenticator_verifier=verifier,
+                clock=lambda: 120,
+            )
+        else:
+            allowed = policy.authorize_connected_peer(
+                request,
+                connected_socket=client,
+                resolved_addresses=("127.0.0.1",),
+            )
+        assert allowed is False
+    finally:
+        accepted.close()
+        client.close()
+        server.close()
