@@ -147,3 +147,22 @@ def test_component_zone_resolution_failure_is_denied():
 
     decision = gate(DefenseController(), resolver=unavailable).evaluate(envelope())
     assert decision == {"allowed": False, "reason": "component_zone_resolution_failed"}
+
+
+
+def test_component_zone_change_during_authorization_is_denied():
+    zone = ["zone-a"]
+
+    class ZoneChangingController(DefenseController):
+        def authorize(self, request):
+            zone[0] = "zone-b"
+            return super().authorize(request)
+
+    decision = gate(
+        ZoneChangingController(),
+        resolver=lambda principal_id, component_id: zone[0],
+    ).evaluate(envelope())
+    assert decision == {
+        "allowed": False,
+        "reason": "component_zone_changed_during_authorization",
+    }
