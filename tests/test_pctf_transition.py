@@ -261,7 +261,11 @@ def test_published_negative_vectors_are_rejected_by_semantic_validator(
     vectors = json.loads(vector_path.read_text(encoding="utf-8"))
     case = next(item for item in vectors["negative_cases"] if item["name"] == case_name)
     envelope = copy.deepcopy(vectors[envelope_name])
-    envelope.update(case["mutation"])
+    for key, value in case["mutation"].items():
+        if isinstance(value, dict) and isinstance(envelope.get(key), dict):
+            envelope[key].update(value)
+        else:
+            envelope[key] = value
 
     validator = validate_intent if envelope_name == "valid_intent" else validate_receipt
     with pytest.raises(ValueError, match=expected_error):
