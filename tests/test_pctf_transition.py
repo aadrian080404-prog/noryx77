@@ -168,3 +168,18 @@ def test_provider_receipt_reference_requires_digest():
     receipt["observation"]["provider_receipt_ref"] = "provider-receipt-1"
     with pytest.raises(ValueError, match="pctf_provider_receipt_reference_incomplete"):
         validate_receipt(receipt)
+
+
+def test_signature_accepts_schema_maximum_length():
+    intent = make_intent()
+    receipt = make_receipt(intent)
+    receipt["signature"] = "s" * 2048
+    assert validate_receipt(receipt) is receipt
+
+
+def test_signature_rejects_value_over_schema_maximum_length():
+    intent = make_intent()
+    receipt = make_receipt(intent)
+    receipt["signature"] = "s" * 2049
+    with pytest.raises(ValueError, match="pctf_signature_invalid"):
+        validate_receipt(receipt)
