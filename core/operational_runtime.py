@@ -221,6 +221,10 @@ class OperationalNORYXRuntime(NORYXRuntime):
             "agent_dispatch_protected": self.agent_fabric.protected_dispatch is True,
             "agent_canonical_worker_dispatch_configured": canonical_worker_dispatch,
             "agent_fabric_single_instance_bound": canonical_fabric_dispatch,
+            # DefenseGate is available as a tested primitive but is not yet
+            # composed with the canonical ActionGate/Recovery dispatch path.
+            "defense_gate_configured": False,
+            "defense_gate_enforced": False,
             "skill_qualification_configured": self.qualification_registry is not None,
             "state_journal_persistent": journal is not None,
             "state_journal_encrypted": journal is not None and journal.encrypted is True,
