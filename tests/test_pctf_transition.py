@@ -230,3 +230,40 @@ def test_published_valid_vectors_satisfy_semantic_validator():
     assert validate_receipt(
         vectors["valid_indeterminate_receipt"]
     ) is vectors["valid_indeterminate_receipt"]
+
+@pytest.mark.parametrize(
+    "case_name,envelope_name,expected_error",
+    [
+        (
+            "intent_expired_before_creation",
+            "valid_intent",
+            "pctf_intent_expiry_not_after_creation",
+        ),
+        (
+            "committed_without_accepted_verdict",
+            "valid_indeterminate_receipt",
+            "pctf_committed_receipt_inconsistent",
+        ),
+        (
+            "indeterminate_claims_applied",
+            "valid_indeterminate_receipt",
+            "pctf_indeterminate_receipt_inconsistent",
+        ),
+    ],
+)
+def test_published_negative_vectors_are_rejected_by_semantic_validator(
+    case_name, envelope_name, expected_error
+):
+    vector_path = (
+        Path(__file__).resolve().parents[1]
+        / "architecture" / "schemas" / "pctf-transition-v1-vectors.json"
+    )
+    vectors = json.loads(vector_path.read_text(encoding="utf-8"))
+    case = next(item for item in vectors["negative_cases"] if item["name"] == case_name)
+    envelope = copy.deepcopy(vectors[envelope_name])
+    envelope.update(case["mutation"])
+
+    validator = validate_intent if envelope_name == "valid_intent" else validate_receipt
+    with pytest.raises(ValueError, match=expected_error):
+        validator(envelope)
+
