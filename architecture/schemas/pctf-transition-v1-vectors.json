@@ -78,7 +78,13 @@
       "journal_id": "state-journal-local",
       "memory_projection": "pending"
     },
-    "issued_at": 1797091210
+    "issued_at": 1797091210,
+    "signer": {
+      "authority_id": "receipt-authority",
+      "revision": 1,
+      "evidence_digest": "2222222222222222222222222222222222222222222222222222222222222222"
+    },
+    "signature": "structural-fixture-signature"
   },
   "negative_cases": [
     {
