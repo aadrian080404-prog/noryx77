@@ -95,6 +95,10 @@ def validate_intent(intent: Any) -> dict:
     _identifier(principal["principal_id"], "principal_id")
     _identifier(principal["proof_ref"], "principal_proof_ref")
     _digest(principal["proof_digest"], "principal_proof_digest")
+    if "key_id" in principal:
+        _identifier(principal["key_id"], "principal_key_id")
+    if "key_version" in principal:
+        _revision(principal["key_version"], "principal_key_version", minimum=1)
 
     task = _object(item["task"], "task")
     _keys(task, {"task_id", "execution_id", "step_id"},
