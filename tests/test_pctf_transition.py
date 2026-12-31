@@ -183,3 +183,36 @@ def test_signature_rejects_value_over_schema_maximum_length():
     receipt["signature"] = "s" * 2049
     with pytest.raises(ValueError, match="pctf_signature_invalid"):
         validate_receipt(receipt)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ("action", "effect_class"),
+        ("data", "classification"),
+    ],
+)
+def test_intent_rejects_non_string_enum_values_as_validation_errors(path):
+    intent = make_intent()
+    intent[path[0]][path[1]] = []
+    with pytest.raises(ValueError, match="pctf_"):
+        validate_intent(intent)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ("", "status"),
+        ("observation", "outcome"),
+        ("verification", "verdict"),
+        ("commit", "state"),
+        ("commit", "memory_projection"),
+    ],
+)
+def test_receipt_rejects_non_string_enum_values_as_validation_errors(path):
+    intent = make_intent()
+    receipt = make_receipt(intent)
+    target = receipt if not path[0] else receipt[path[0]]
+    target[path[1]] = []
+    with pytest.raises(ValueError, match="pctf_"):
+        validate_receipt(receipt)
