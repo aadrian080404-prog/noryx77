@@ -1,4 +1,6 @@
 import copy
+import json
+from pathlib import Path
 
 import pytest
 
@@ -216,3 +218,15 @@ def test_receipt_rejects_non_string_enum_values_as_validation_errors(path):
     target[path[1]] = []
     with pytest.raises(ValueError, match="pctf_"):
         validate_receipt(receipt)
+
+
+def test_published_valid_vectors_satisfy_semantic_validator():
+    vector_path = (
+        Path(__file__).resolve().parents[1]
+        / "architecture" / "schemas" / "pctf-transition-v1-vectors.json"
+    )
+    vectors = json.loads(vector_path.read_text(encoding="utf-8"))
+    assert validate_intent(vectors["valid_intent"]) is vectors["valid_intent"]
+    assert validate_receipt(
+        vectors["valid_indeterminate_receipt"]
+    ) is vectors["valid_indeterminate_receipt"]
