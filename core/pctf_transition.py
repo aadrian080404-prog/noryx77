@@ -160,6 +160,12 @@ def validate_intent(intent: Any) -> dict:
     return item
 
 
+def _signature(value: Any) -> None:
+    """Validate the opaque signature field against the PCTF schema bound."""
+    if type(value) is not str or not 1 <= len(value) <= 2048:
+        raise ValueError("pctf_signature_invalid")
+
+
 def validate_receipt(receipt: Any) -> dict:
     """Validate receipt structure and status-local invariants."""
     item = _object(receipt, "receipt")
@@ -219,7 +225,7 @@ def validate_receipt(receipt: Any) -> dict:
 
     _revision(item["issued_at"], "issued_at")
     _authority(item["signer"], "signer")
-    _identifier(item["signature"], "signature")
+    _signature(item["signature"])
 
     status = item["status"]
     outcome = observation["outcome"]
