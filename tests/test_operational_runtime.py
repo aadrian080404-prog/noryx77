@@ -544,6 +544,8 @@ def test_operational_runtime_security_posture_does_not_infer_controls_from_impor
         "network_evidence_clock_trusted",
         "network_continuity_admission_enforced",
         "federated_consensus_attested",
+        "defense_gate_configured",
+        "defense_gate_enforced",
     )
     assert all(posture[name] is False for name in unresolved_controls)
     runtime.close()
