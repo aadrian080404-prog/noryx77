@@ -63,6 +63,11 @@ def _revision(value: Any, name: str, *, minimum: int = 0) -> None:
         raise ValueError(f"pctf_{name}_invalid")
 
 
+def _enum(value: Any, allowed: set[str], name: str) -> None:
+    if type(value) is not str or value not in allowed:
+        raise ValueError(f"pctf_{name}_invalid")
+
+
 def _authority(value: Any, name: str) -> None:
     item = _object(value, name)
     _keys(
@@ -116,8 +121,7 @@ def validate_intent(intent: Any) -> dict:
            "provider_operation_id"}, "action")
     for field in ("capability_id", "capability_version"):
         _identifier(action[field], field)
-    if action["effect_class"] not in {"pure", "idempotent", "non_idempotent", "unknown"}:
-        raise ValueError("pctf_effect_class_invalid")
+    _enum(action["effect_class"], {"pure", "idempotent", "non_idempotent", "unknown"}, "effect_class")
     _digest(action["parameters_digest"], "parameters_digest")
     if "provider_operation_id" in action:
         _identifier(action["provider_operation_id"], "provider_operation_id")
@@ -140,8 +144,7 @@ def validate_intent(intent: Any) -> dict:
     data = _object(item["data"], "data")
     _keys(data, {"classification", "residency", "retention_class"},
           {"classification", "residency", "retention_class", "payload_ref"}, "data")
-    if data["classification"] not in {"public", "internal", "confidential", "restricted"}:
-        raise ValueError("pctf_data_classification_invalid")
+    _enum(data["classification"], {"public", "internal", "confidential", "restricted"}, "data_classification")
     for field in ("residency", "retention_class"):
         _identifier(data[field], f"data_{field}")
     if "payload_ref" in data:
@@ -174,8 +177,7 @@ def validate_receipt(receipt: Any) -> dict:
         raise ValueError("pctf_receipt_protocol_or_kind_invalid")
     _identifier(item["transition_id"], "transition_id")
     _digest(item["intent_digest"], "intent_digest")
-    if item["status"] not in _STATUSES:
-        raise ValueError("pctf_receipt_status_invalid")
+    _enum(item["status"], _STATUSES, "receipt_status")
     if type(item["authorities"]) is not list or len(item["authorities"]) > 64:
         raise ValueError("pctf_receipt_authorities_invalid")
     for authority in item["authorities"]:
@@ -185,8 +187,7 @@ def validate_receipt(receipt: Any) -> dict:
     _keys(observation, {"outcome", "evidence_digest"},
           {"outcome", "evidence_digest", "provider_receipt_ref", "provider_receipt_digest"},
           "observation")
-    if observation["outcome"] not in _OBSERVATIONS:
-        raise ValueError("pctf_observation_outcome_invalid")
+    _enum(observation["outcome"], _OBSERVATIONS, "observation_outcome")
     _digest(observation["evidence_digest"], "observation_evidence_digest")
     if "provider_receipt_ref" in observation:
         _identifier(observation["provider_receipt_ref"], "provider_receipt_ref")
@@ -199,8 +200,7 @@ def validate_receipt(receipt: Any) -> dict:
     _keys(verification, {"verdict", "verifier_id", "verifier_version", "evidence_digest", "policy_revision"},
           {"verdict", "verifier_id", "verifier_version", "evidence_digest", "policy_revision",
            "attestation_ref"}, "verification")
-    if verification["verdict"] not in _VERDICTS:
-        raise ValueError("pctf_verification_verdict_invalid")
+    _enum(verification["verdict"], _VERDICTS, "verification_verdict")
     for field in ("verifier_id", "verifier_version"):
         _identifier(verification[field], field)
     _digest(verification["evidence_digest"], "verification_evidence_digest")
@@ -211,17 +211,14 @@ def validate_receipt(receipt: Any) -> dict:
     commit = _object(item["commit"], "commit")
     _keys(commit, {"state", "journal_id"},
           {"state", "journal_id", "sequence", "commit_digest", "memory_projection"}, "commit")
-    if commit["state"] not in _COMMIT_STATES:
-        raise ValueError("pctf_commit_state_invalid")
+    _enum(commit["state"], _COMMIT_STATES, "commit_state")
     _identifier(commit["journal_id"], "journal_id")
     if "sequence" in commit:
         _revision(commit["sequence"], "commit_sequence", minimum=1)
     if "commit_digest" in commit:
         _digest(commit["commit_digest"], "commit_digest")
-    if "memory_projection" in commit and commit["memory_projection"] not in {
-        "not_applicable", "pending", "projected", "failed"
-    }:
-        raise ValueError("pctf_memory_projection_invalid")
+    if "memory_projection" in commit:
+        _enum(commit["memory_projection"], {"not_applicable", "pending", "projected", "failed"}, "memory_projection")
 
     _revision(item["issued_at"], "issued_at")
     _authority(item["signer"], "signer")
