@@ -51,6 +51,10 @@ _EXTERNAL_EFFECT_REQUIREMENTS = (
     "os_egress_enforcement_attested",
 )
 
+_NOT_INCLUDED_IN_THIS_GATE = (
+    "federated_execution",
+)
+
 
 def evaluate_protected_local_readiness(gateway_health: Mapping[str, object]) -> dict[str, object]:
     """Evaluate the exact local protected-release gates; never infer missing controls."""
@@ -88,9 +92,5 @@ def evaluate_protected_local_readiness(gateway_health: Mapping[str, object]) -> 
         "missing_requirements": missing,
         "external_effects_ready": ready and not external_missing,
         "external_effects_missing_requirements": external_missing,
-        "not_included_in_this_gate": [
-            "federated_execution",
-            "os_wide_egress_enforcement",
-            "financial_settlement_finality",
-        ],
+        "not_included_in_this_gate": list(_NOT_INCLUDED_IN_THIS_GATE),
     }
