@@ -183,3 +183,13 @@ def test_each_external_effect_gate_is_required_without_blocking_local_readiness(
     assert report["external_effects_ready"] is False
     assert field in report["external_effects_missing_requirements"]
 
+
+
+def test_readiness_scope_does_not_exclude_controls_that_are_external_effect_gates():
+    health = _ready_health()
+    report = evaluate_protected_local_readiness(health)
+
+    assert "os_wide_egress_enforcement" not in report["not_included_in_this_gate"]
+    assert "financial_settlement_finality" not in report["not_included_in_this_gate"]
+    assert "federated_execution" in report["not_included_in_this_gate"]
+    assert report["external_effects_ready"] is True
