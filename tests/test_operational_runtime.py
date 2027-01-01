@@ -781,3 +781,30 @@ def test_security_posture_distinguishes_attached_nscl_local_checks_from_full_enf
     assert after["network_continuity_admission_enforced"] is False
     assert after["network_evidence_authenticator_configured"] is False
     runtime.close()
+
+
+def test_security_posture_never_infers_external_enforcement_from_local_primitives():
+    runtime = OperationalNORYXRuntime(
+        model_fabric=ModelFabric([FakeOperationalModel()], runtime_id="external-boundary-posture"),
+    )
+    try:
+        posture = runtime.security_posture()
+        # Locally implemented lease, provider-ledger, recipient-reference,
+        # egress and continuity primitives are not proof of external-boundary
+        # enforcement in this runtime composition.
+        for field in (
+            "defense_gate_configured",
+            "defense_gate_enforced",
+            "durable_execution_lease_dispatch_bound",
+            "provider_fencing_enforced_at_effect_recipient",
+            "provider_recovery_atomic_commit",
+            "egress_resolver_provenance_authenticated",
+            "os_egress_enforcement_attested",
+            "network_continuity_admission_enforced",
+            "federated_consensus_attested",
+            "financial_settlement_finality_attested",
+            "external_kms_attested",
+        ):
+            assert posture[field] is False, field
+    finally:
+        runtime.close()
