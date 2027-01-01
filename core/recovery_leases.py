@@ -246,6 +246,39 @@ class DurableExecutionLeaseStore:
             raise
 
     @_serialize_store_access
+    def assert_binding(
+        self, lease: DurableExecutionLease, *, execution_id: str,
+        resource_id: str, action_digest: str, provider_operation_id: str,
+        recovery_epoch: int, owner_id: str, now: int | None = None,
+    ) -> None:
+        """Validate caller-derived operation bindings and the persisted live fence.
+
+        This is a gateway-side admission check only. It does not replace an
+        atomic fencing-token check by the external effect recipient.
+        """
+        if type(lease) is not DurableExecutionLease:
+            raise ValueError("durable_lease_required")
+        expected_execution = _required_text(execution_id, "execution_id")
+        expected_resource = _required_text(resource_id, "resource_id")
+        expected_digest = _digest(action_digest, "action_digest")
+        expected_operation = _required_text(
+            provider_operation_id, "provider_operation_id",
+        )
+        expected_owner = _required_text(owner_id, "owner_id")
+        if type(recovery_epoch) is not int or recovery_epoch < 0:
+            raise ValueError("invalid_recovery_epoch")
+        if (
+            lease.execution_id != expected_execution
+            or lease.resource_id != expected_resource
+            or lease.action_digest != expected_digest
+            or lease.provider_operation_id != expected_operation
+            or lease.recovery_epoch != recovery_epoch
+            or lease.owner_id != expected_owner
+        ):
+            raise PermissionError("recovery_lease_binding_mismatch")
+        self.assert_current(lease, now=now)
+
+    @_serialize_store_access
     def settle(
         self, lease: DurableExecutionLease, *, outcome: str,
         proof_digest: str, now: int | None = None,
