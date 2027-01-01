@@ -599,3 +599,36 @@ def test_in_memory_signed_approval_stops_qualifying_after_reviewer_revocation():
     identities.revoke("reviewer-revocable")
     assert not registry.is_eligible("agent-1", "research")
     identities.close()
+
+
+def test_sqlite_commit_callback_rechecks_qualification_revision_across_registry_instances(tmp_path):
+    path = str(tmp_path / "qualification-cross-instance-fence.sqlite")
+    first = SkillQualificationRegistry(
+        sqlite_path=path,
+        authorize_approver=lambda actor, agent, skill, digest: actor == "reviewer",
+    )
+    qualify(first)
+    snapshot = first.transition(
+        "agent-1", "research", "1", expected_status="tested",
+        new_status="approved", actor_id="reviewer", evidence_digest=DIGEST_A,
+    )
+    second = SkillQualificationRegistry(
+        sqlite_path=path,
+        authorize_approver=lambda actor, agent, skill, digest: actor == "reviewer",
+    )
+    invoked = []
+    try:
+        second.transition(
+            "agent-1", "research", "1", expected_status="approved",
+            new_status="suspended", actor_id="security-reviewer",
+            evidence_digest=DIGEST_B,
+        )
+        with pytest.raises(
+            PermissionError, match="skill_qualification_changed_before_commit",
+        ):
+            first.run_if_unchanged((snapshot,), lambda: invoked.append(True))
+        assert invoked == []
+        assert first.get("agent-1", "research", "1").status == "suspended"
+    finally:
+        second.close()
+        first.close()
