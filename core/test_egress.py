@@ -531,3 +531,35 @@ def test_resolver_evidence_expiry_is_rechecked_after_authenticator_verification(
         accepted.close()
         listener.close()
         policy.close()
+
+
+def test_resolver_authenticator_requires_exact_true_and_fails_closed():
+    listener, client, accepted = _connected_loopback_pair()
+    peer_port = listener.getsockname()[1]
+    policy = EgressPolicy(clock=lambda: 10)
+    policy.allow("browser", "example.com", peer_port)
+    policy.open_network_lease("dns-bound", expires_at=20)
+    request = EgressRequest("browser", "example.com", peer_port)
+    evidence = EgressResolverEvidence(
+        host="example.com", addresses=("127.0.0.1",),
+        issued_at=1, expires_at=20, authenticator=b"test-signature",
+    )
+    try:
+        assert not policy.authorize_connected_peer_with_evidence(
+            request, connected_socket=client, evidence=evidence,
+            authenticator_verifier=lambda _tag, _claims: 1,
+            clock=lambda: 10,
+        )
+
+        def unavailable(_tag, _claims):
+            raise RuntimeError("resolver_trust_unavailable")
+
+        assert not policy.authorize_connected_peer_with_evidence(
+            request, connected_socket=client, evidence=evidence,
+            authenticator_verifier=unavailable, clock=lambda: 10,
+        )
+    finally:
+        client.close()
+        accepted.close()
+        listener.close()
+        policy.close()
