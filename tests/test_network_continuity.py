@@ -679,3 +679,22 @@ def test_authenticated_verifier_rechecks_expiry_after_replay_guard_callback():
     # consumed, but the verifier must not report stale evidence as valid.
     assert verifier(evidence(issued_at=140, expires_at=200)) is False
     assert replay_calls == [("evidence-1", 200)]
+
+
+def test_network_evidence_verifier_requires_exact_true_and_fails_closed_on_exception():
+    posture = evidence()
+    truthy = evaluate_network_admission(
+        NetworkAction.LOCAL_READ, posture, evidence_verifier=lambda _item: 1,
+    )
+    assert truthy.decision is NetworkDecision.DENY
+    assert truthy.reason == "network_evidence_unverified"
+
+    def broken_verifier(_item):
+        raise RuntimeError("trust_adapter_unavailable")
+
+    unavailable = evaluate_network_admission(
+        NetworkAction.EXTERNAL_EFFECT, evidence(link_available=True),
+        evidence_verifier=broken_verifier,
+    )
+    assert unavailable.decision is NetworkDecision.DENY
+    assert unavailable.reason == "network_evidence_unverified"
