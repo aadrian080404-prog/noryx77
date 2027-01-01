@@ -228,3 +228,22 @@ def test_membership_binding_can_only_be_disabled_explicitly_for_legacy_votes():
 def test_vote_rejects_non_string_membership_digest(membership_digest):
     with pytest.raises(ValueError, match="invalid_vote_membership_digest"):
         NodeVote("node-a", 7, DIGEST, True, b"valid", membership_digest)
+
+
+def test_federation_signature_verifier_requires_exact_true_and_fails_closed():
+    truthy = FederationQuorum(
+        ("node-a", "node-b", "node-c"), epoch=7,
+        verify_signature=lambda _item: 1,
+    )
+    with pytest.raises(PermissionError, match="invalid_node_vote_signature"):
+        truthy.evaluate((vote("node-a"),), proposal_digest=DIGEST, epoch=7)
+
+    def unavailable(_item):
+        raise RuntimeError("signature_service_unavailable")
+
+    broken = FederationQuorum(
+        ("node-a", "node-b", "node-c"), epoch=7,
+        verify_signature=unavailable,
+    )
+    with pytest.raises(PermissionError, match="invalid_node_vote_signature"):
+        broken.evaluate((vote("node-a"),), proposal_digest=DIGEST, epoch=7)
