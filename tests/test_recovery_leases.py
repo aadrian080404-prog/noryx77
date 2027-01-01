@@ -653,3 +653,61 @@ def test_reconciliation_verifier_exception_preserves_indeterminate_resource_fenc
     finally:
         store.close()
         recovery.close()
+
+
+
+def test_assert_binding_rejects_each_mismatched_dispatch_field(tmp_path):
+    _, recovery, store = setup_store(tmp_path)
+    try:
+        lease = acquire(store)
+        expected = {
+            "execution_id": lease.execution_id,
+            "resource_id": lease.resource_id,
+            "action_digest": lease.action_digest,
+            "provider_operation_id": lease.provider_operation_id,
+            "recovery_epoch": lease.recovery_epoch,
+            "owner_id": lease.owner_id,
+        }
+        store.assert_binding(lease, **expected, now=101)
+        mismatches = {
+            "execution_id": "other-execution",
+            "resource_id": "other-resource",
+            "action_digest": "c" * 64,
+            "provider_operation_id": "other-operation",
+            "recovery_epoch": lease.recovery_epoch + 1,
+            "owner_id": "other-owner",
+        }
+        for field, value in mismatches.items():
+            candidate = dict(expected)
+            candidate[field] = value
+            with pytest.raises(PermissionError, match="recovery_lease_binding_mismatch"):
+                store.assert_binding(lease, **candidate, now=101)
+        # Binding failures must not mutate or release the durable lease.
+        store.assert_current(lease, now=102)
+    finally:
+        store.close()
+        recovery.close()
+
+
+def test_assert_binding_rejects_forged_lease_and_expired_fence(tmp_path):
+    from dataclasses import replace
+
+    _, recovery, store = setup_store(tmp_path)
+    try:
+        lease = acquire(store, now=100)
+        expected = {
+            "execution_id": lease.execution_id,
+            "resource_id": lease.resource_id,
+            "action_digest": lease.action_digest,
+            "provider_operation_id": lease.provider_operation_id,
+            "recovery_epoch": lease.recovery_epoch,
+            "owner_id": lease.owner_id,
+        }
+        forged = replace(lease, fencing_token=lease.fencing_token + 1)
+        with pytest.raises(PermissionError, match="recovery_lease_fence_mismatch"):
+            store.assert_binding(forged, **expected, now=101)
+        with pytest.raises(PermissionError, match="recovery_lease_expired_requires_reconciliation"):
+            store.assert_binding(lease, **expected, now=120)
+    finally:
+        store.close()
+        recovery.close()
