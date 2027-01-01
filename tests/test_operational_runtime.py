@@ -808,3 +808,21 @@ def test_security_posture_never_infers_external_enforcement_from_local_primitive
             assert posture[field] is False, field
     finally:
         runtime.close()
+
+def test_operational_runtime_discloses_unenforced_cross_boundary_controls():
+    fabric = ModelFabric([FakeOperationalModel()], runtime_id="operational-posture-honesty")
+    runtime = OperationalNORYXRuntime(model_fabric=fabric)
+    try:
+        posture = runtime.security_posture()
+        # Primitive availability must never be reported as effective runtime
+        # enforcement when the cross-boundary adapter is not composed.
+        assert posture["defense_gate_configured"] is False
+        assert posture["defense_gate_enforced"] is False
+        assert posture["durable_execution_lease_dispatch_bound"] is False
+        assert posture["provider_fencing_enforced_at_effect_recipient"] is False
+        assert posture["state_memory_atomic_commit"] is False
+        assert posture["provider_recovery_atomic_commit"] is False
+        assert posture["os_egress_enforcement_attested"] is False
+        assert posture["external_kms_attested"] is False
+    finally:
+        runtime.close()
