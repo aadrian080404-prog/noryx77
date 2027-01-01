@@ -188,3 +188,25 @@ def test_component_zone_recheck_failure_after_authorization_is_denied():
         "allowed": False,
         "reason": "component_zone_resolution_failed",
     }
+
+
+def test_authoritative_zone_resolver_rejects_noncanonical_truthy_values_before_authorization():
+    class ZoneString(str):
+        pass
+
+    for resolved in (True, 1, ZoneString("zone-a")):
+        calls = []
+
+        class TrackingController(DefenseController):
+            def authorize(self, request):
+                calls.append(request)
+                return super().authorize(request)
+
+        decision = gate(
+            TrackingController(),
+            resolver=lambda _principal_id, _component_id, value=resolved: value,
+        ).evaluate(envelope())
+        assert decision == {
+            "allowed": False, "reason": "component_zone_mismatch",
+        }
+        assert calls == []
