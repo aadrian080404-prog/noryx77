@@ -27,6 +27,19 @@ class MachineInspiredTests(unittest.TestCase):
         self.assertEqual(result[0].subject, "x")
         self.assertEqual(result[0].evidence, ("a", "b"))
         self.assertLessEqual(result[0].likelihood, 1.0)
+        self.assertEqual(result[0].calibration_status, "uncalibrated")
+        self.assertEqual(result[0].score_semantics, "heuristic_severity_mean_not_probability")
+
+    def test_extremely_large_integer_inputs_fail_closed_without_overflow(self):
+        huge = 10 ** 1000
+        with self.assertRaisesRegex(ValueError, "invalid_timestamp"):
+            Observation("huge-time", huge, "test", "system", "signal", 0.1)
+        with self.assertRaisesRegex(ValueError, "invalid_severity"):
+            Observation("huge-severity", 1.0, "test", "system", "signal", huge)
+        with self.assertRaisesRegex(ValueError, "invalid_anomaly_baseline"):
+            MachineInspiredAnalyzer(anomaly_baseline=huge)
+        with self.assertRaisesRegex(ValueError, "invalid_horizon"):
+            MachineInspiredAnalyzer().forecast((self.obs(),), horizon=huge)
 
     def test_graph_digest_is_deterministic(self):
         graph = EventGraph(max_events=4)
@@ -54,5 +67,116 @@ class MachineInspiredTests(unittest.TestCase):
             MachineInspiredAnalyzer().analyze((self.obs(),) * 4097)
 
 
+    def test_event_inputs_reject_hostile_text_and_numeric_subclasses(self):
+        class HostileString(str):
+            def strip(self, *args, **kwargs):
+                raise AssertionError("hostile_strip_called")
+
+        class ExtendedInt(int):
+            pass
+
+        class ExtendedFloat(float):
+            pass
+
+        with self.assertRaises(ValueError):
+            Observation(HostileString("o1"), 1.0, "test", "system", "normal", 0.2)
+        with self.assertRaises(ValueError):
+            Observation("o1", ExtendedInt(1), "test", "system", "normal", 0.2)
+        with self.assertRaises(ValueError):
+            Observation("o1", 1.0, "test", "system", "normal", ExtendedFloat(0.2))
+        with self.assertRaises(ValueError):
+            EventGraph(max_events=ExtendedInt(10))
+        with self.assertRaises(ValueError):
+            MachineInspiredAnalyzer(anomaly_baseline=ExtendedFloat(0.5))
+
+    def test_graph_and_forecast_reject_derived_authority_inputs(self):
+        class ExtendedObservation(Observation):
+            pass
+
+        class ExtendedInt(int):
+            pass
+
+        graph = EventGraph()
+        derived = ExtendedObservation("o1", 1.0, "test", "system", "normal", 0.2)
+        with self.assertRaises(TypeError):
+            graph.add(derived)
+        with self.assertRaises(ValueError):
+            MachineInspiredAnalyzer().forecast((self.obs(),), limit=ExtendedInt(2))
+
+    def test_analysis_rejects_noncanonical_observation_batches(self):
+        class ExtendedObservation(Observation):
+            pass
+
+        analyzer = MachineInspiredAnalyzer()
+        with self.assertRaises(TypeError):
+            analyzer.forecast([ExtendedObservation("x", 1.0, "test", "s", "signal", 0.2)])
+        with self.assertRaises(TypeError):
+            analyzer.detect_anomalies((self.obs(), object()))
+        with self.assertRaises(TypeError):
+            analyzer.rank_relevance(iter((self.obs(),)))
+        with self.assertRaises(TypeError):
+            analyzer.rank_relevance((self.obs(),), keywords=iter(("signal",)))
+
+    def test_graph_add_validates_all_edges_before_mutation(self):
+        graph = EventGraph(max_events=2, max_neighbors=2)
+        with self.assertRaises(ValueError):
+            graph.add(self.obs("invalid"), related_to=("valid-node", ""))
+        self.assertEqual(graph.observations(), ())
+        self.assertEqual(graph.snapshot().edges, ())
+
+
+    def test_graph_rejects_duplicate_observation_identity_without_mutation(self):
+        graph = EventGraph(max_events=3)
+        graph.add(self.obs("same-id"), related_to=("existing-node",))
+        before = graph.snapshot()
+        with self.assertRaises(ValueError) as raised:
+            graph.add(self.obs("same-id"), related_to=("new-node",))
+        self.assertEqual(str(raised.exception), "duplicate_observation_id")
+        self.assertEqual(graph.observations(), (self.obs("same-id"),))
+        self.assertEqual(graph.snapshot(), before)
+
+
+    def test_observation_rejects_malformed_unicode_with_stable_error(self):
+        with self.assertRaisesRegex(ValueError, "invalid_text_unicode"):
+            Observation(
+                observation_id="bad-" + chr(0xD800),
+                timestamp=1.0,
+                source="sensor",
+                subject="system",
+                signal="event",
+                severity=0.1,
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_event_graph_serializes_concurrent_duplicate_publication(self):
+        import threading
+
+        graph = EventGraph(max_events=4)
+        observation = self.obs("shared-observation")
+        barrier = threading.Barrier(3)
+        outcomes = []
+
+        def publish():
+            barrier.wait()
+            try:
+                graph.add(observation, related_to=("shared-node",))
+                outcomes.append("accepted")
+            except ValueError as exc:
+                outcomes.append(str(exc))
+
+        workers = [threading.Thread(target=publish) for _ in range(2)]
+        for worker in workers:
+            worker.start()
+        barrier.wait()
+        for worker in workers:
+            worker.join(timeout=3)
+        self.assertTrue(all(not worker.is_alive() for worker in workers))
+        self.assertCountEqual(outcomes, ["accepted", "duplicate_observation_id"])
+        self.assertEqual(graph.observations(), (observation,))
+        snapshot = graph.snapshot()
+        self.assertEqual(snapshot.nodes, ("shared-node", "shared-observation"))
+        self.assertEqual(snapshot.edges, (("shared-observation", "shared-node"),))

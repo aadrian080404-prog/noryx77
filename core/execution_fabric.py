@@ -73,6 +73,6 @@ class ExecutionFabric:
         adapter = self._adapters.get(action.environment)
         if adapter is None:
             raise PermissionError("environment_not_registered")
-        if not self._authorize(action):
+        if self._authorize(action) is not True:
             raise PermissionError("execution_not_authorized")
         return adapter.execute(action)

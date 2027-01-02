@@ -27,20 +27,66 @@ class ControlPlaneStatus:
 class Noryx7ControlPlane:
     """Security/control-plane composition root with fail-closed recovery flow."""
 
-    def __init__(self, *, supply_chain: SupplyChainVerifier, personality: ApollonianPersonality | None = None) -> None:
+    def __init__(
+        self, *, supply_chain: SupplyChainVerifier,
+        personality: ApollonianPersonality | None = None,
+        recovery_controller: RecoveryController | None = None,
+        defense_controller: DefenseController | None = None,
+    ) -> None:
         if not isinstance(supply_chain, SupplyChainVerifier):
             raise TypeError("supply_chain_must_be_verifier")
         if personality is not None and not isinstance(personality, ApollonianPersonality):
             raise TypeError("personality_must_be_ApollonianPersonality")
+        if recovery_controller is not None and type(recovery_controller) is not RecoveryController:
+            raise TypeError("invalid_shared_recovery_controller")
+        if defense_controller is not None and type(defense_controller) is not DefenseController:
+            raise TypeError("invalid_shared_defense_controller")
         self.supply_chain = supply_chain
         self.personality = personality
         self.events = SecurityEventBus()
-        self.recovery = RecoveryController()
+        self.recovery = recovery_controller or RecoveryController()
         self.adversarial = AdversarialEngine()
-        self.defense = DefenseController()
+        self.defense = defense_controller or DefenseController()
         self.defense.trust_component("core")
+        self._restore_defense_mode_from_recovery()
         self._transition_lock = RLock()
         self._observation_failures = 0
+
+    def _restore_defense_mode_from_recovery(self) -> None:
+        """Rehydrate the volatile defense mode from the durable recovery authority."""
+        state = self.recovery.state
+        # A crash can interrupt the multi-step incident transition. On restart,
+        # advance any intermediate incident state to the strict trusted-only
+        # boundary before permitting an explicit recovery ceremony.
+        if state is RecoveryState.INCIDENT:
+            self.recovery.lockdown()
+            state = self.recovery.state
+        if state is RecoveryState.LOCKDOWN:
+            self.recovery.trusted_only()
+            state = self.recovery.state
+        expected = {
+            RecoveryState.NORMAL: DefenseMode.NORMAL,
+            RecoveryState.INCIDENT: DefenseMode.LOCKDOWN,
+            RecoveryState.LOCKDOWN: DefenseMode.LOCKDOWN,
+            RecoveryState.TRUSTED_ONLY: DefenseMode.LOCKDOWN,
+            RecoveryState.RECOVERY: DefenseMode.RECOVERY,
+            RecoveryState.VERIFIED: DefenseMode.RESTRICTED,
+        }.get(state)
+        if expected is None:
+            raise RuntimeError("control_plane_recovery_state_unknown")
+        if self.defense.mode is expected:
+            return
+        if self.defense.mode is not DefenseMode.NORMAL:
+            raise PermissionError("control_plane_state_desynchronized")
+        if expected is DefenseMode.LOCKDOWN:
+            self.defense.enter_lockdown("rehydrated from durable recovery state")
+        elif expected is DefenseMode.RECOVERY:
+            self.defense.enter_lockdown("rehydrated recovery transition")
+            self.defense.enter_recovery()
+        elif expected is DefenseMode.RESTRICTED:
+            self.defense.enter_lockdown("rehydrated verified recovery state")
+            self.defense.enter_recovery()
+            self.defense.finish_recovery(verified_components=("core",))
 
     def _observe(self, kind: EventKind, reason: str, *, severity: int = 80) -> None:
         """Best-effort evidence emission; security state is never delegated to telemetry."""
@@ -63,8 +109,9 @@ class Noryx7ControlPlane:
         with self._transition_lock:
             return self._observation_failures
 
-    def admit_artifact(self, manifest: ArtifactManifest) -> bool:
-        return self.supply_chain.verify(manifest)
+    def admit_artifact(self, manifest: ArtifactManifest, artifact: bytes) -> bool:
+        """Admit only when the signed manifest matches the actual artifact bytes."""
+        return self.supply_chain.verify_artifact(manifest, artifact)
 
     def incident(self) -> None:
         with self._transition_lock:

@@ -59,3 +59,15 @@ def test_failed_agent_requires_explicit_reset():
     with pytest.raises(RuntimeError, match="reset"): agent.run(AgentInput("hello"))
     agent.reset()
     assert agent.phase is AgentPhase.IDLE and agent.last_failure is None
+
+
+def test_non_boolean_authorization_result_denies_before_action():
+    calls = []
+    class RecordingBrain(Brain):
+        def act(self, step, context):
+            calls.append(step)
+            return super().act(step, context)
+    agent = AgentCore("a1", RecordingBrain(), authorize=lambda step, context: 1)
+    with pytest.raises(PermissionError, match="agent_action_denied"):
+        agent.run(AgentInput("hello"))
+    assert calls == []

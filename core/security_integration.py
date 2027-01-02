@@ -1,7 +1,7 @@
 from dataclasses import dataclass
-from typing import Mapping
+from typing import Callable, Mapping
 
-from .defense import AccessRequest, DefenseController, TrustDecision
+from .defense import AccessRequest, DefenseController, DefenseDecision, DefenseMode, TrustDecision
 
 
 @dataclass(frozen=True)
@@ -26,10 +26,18 @@ class DefenseGate:
     not require a cross-zone segmentation rule.
     """
 
-    def __init__(self, controller: DefenseController):
+    def __init__(
+        self,
+        controller: DefenseController,
+        *,
+        resolve_component_zone: Callable[[str, str], str] | None = None,
+    ):
         if not isinstance(controller, DefenseController):
             raise ValueError("defense_controller_required")
+        if not callable(resolve_component_zone):
+            raise ValueError("authoritative_component_zone_resolver_required")
         self._controller = controller
+        self._resolve_component_zone = resolve_component_zone
 
     def evaluate(self, envelope: SecurityEnvelope) -> dict:
         if not isinstance(envelope, SecurityEnvelope):
@@ -42,22 +50,78 @@ class DefenseGate:
             envelope.capability,
             envelope.risk,
         )
-        if any(not isinstance(value, str) or not value.strip() for value in fields):
+        try:
+            if any(
+                type(value) is not str
+                or not value.strip()
+                or len(value.encode("utf-8", errors="strict")) > 256
+                for value in fields
+            ):
+                return {"allowed": False, "reason": "invalid_security_envelope"}
+        except (UnicodeError, TypeError):
             return {"allowed": False, "reason": "invalid_security_envelope"}
-        context = envelope.context or {}
-        if not isinstance(context, Mapping) or any(
-            not isinstance(key, str) or not isinstance(value, str) for key, value in context.items()
+        try:
+            authoritative_zone = self._resolve_component_zone(
+                envelope.principal_id, envelope.component_id,
+            )
+        except Exception:
+            return {"allowed": False, "reason": "component_zone_resolution_failed"}
+        if (
+            type(authoritative_zone) is not str
+            or not authoritative_zone.strip()
+            or authoritative_zone != envelope.source_zone
         ):
+            return {"allowed": False, "reason": "component_zone_mismatch"}
+        if envelope.risk not in {"normal", "sensitive"}:
+            return {"allowed": False, "reason": "invalid_security_risk"}
+        if envelope.risk == "sensitive":
+            # This bridge has no independent approval token or signed
+            # authorization for elevated-risk work. Never silently discard
+            # the risk label and authorize it as an ordinary capability.
+            return {"allowed": False, "reason": "risk_requires_explicit_review"}
+        try:
+            context = envelope.context or {}
+            if not isinstance(context, Mapping):
+                return {"allowed": False, "reason": "invalid_security_context"}
+            context_items = tuple(context.items())
+            if any(
+                type(key) is not str or type(value) is not str
+                for key, value in context_items
+            ):
+                return {"allowed": False, "reason": "invalid_security_context"}
+            session_id = context.get("session_id", "")
+            request = AccessRequest(
+                principal_id=envelope.principal_id,
+                component=envelope.component_id,
+                capability=envelope.capability,
+                target=envelope.target_zone if envelope.source_zone != envelope.target_zone else "",
+                session_id=session_id,
+            )
+        except Exception:
+            # Mapping implementations and AccessRequest validation are part
+            # of the untrusted input boundary; malformed values must not
+            # escape the gate as an exception.
             return {"allowed": False, "reason": "invalid_security_context"}
-        session_id = context.get("session_id", "")
-        request = AccessRequest(
-            principal_id=envelope.principal_id,
-            component=envelope.component_id,
-            capability=envelope.capability,
-            target=envelope.target_zone if envelope.source_zone != envelope.target_zone else "",
-            session_id=session_id,
-        )
-        decision = self._controller.authorize(request)
+        try:
+            decision = self._controller.authorize(request)
+        except Exception:
+            return {"allowed": False, "reason": "defense_authorization_failure"}
+        if (
+            type(decision) is not DefenseDecision
+            or type(decision.decision) is not TrustDecision
+            or type(decision.mode) is not DefenseMode
+            or type(decision.reason) is not str
+            or not decision.reason.strip()
+        ):
+            return {"allowed": False, "reason": "invalid_defense_decision"}
+        try:
+            final_zone = self._resolve_component_zone(
+                envelope.principal_id, envelope.component_id,
+            )
+        except Exception:
+            return {"allowed": False, "reason": "component_zone_resolution_failed"}
+        if type(final_zone) is not str or final_zone != authoritative_zone:
+            return {"allowed": False, "reason": "component_zone_changed_during_authorization"}
         return {
             "allowed": decision.decision is TrustDecision.ALLOW,
             "decision": decision.decision.value,

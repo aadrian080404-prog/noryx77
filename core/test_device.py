@@ -46,3 +46,18 @@ def test_capability_revocation_is_immediate():
     assert gate.allows("microphone", now=1, epoch=1)
     gate.revoke("microphone")
     assert not gate.allows("microphone", now=1, epoch=1)
+
+
+@pytest.mark.parametrize("value", [True, 1.5, "1"])
+def test_capability_grant_rejects_noncanonical_expiry_and_epoch(value):
+    with pytest.raises(ValueError, match="invalid_expiry"):
+        CapabilityGrant("notify", "phone", value, 1)
+    with pytest.raises(ValueError, match="invalid_epoch"):
+        CapabilityGrant("notify", "phone", 10, value)
+
+
+def test_device_gate_rejects_noncanonical_time_and_epoch():
+    gate = DeviceCapabilityGate(DeviceIdentity("phone", "android", trust=DeviceTrust.VERIFIED))
+    gate.grant(CapabilityGrant("notify", "phone", 100, 1))
+    assert not gate.allows("notify", now=True, epoch=1)
+    assert not gate.allows("notify", now=1, epoch=True)

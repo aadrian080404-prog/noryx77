@@ -2,7 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from .capabilities import Capability, CapabilityBroker
+from .capabilities import Capability, CapabilityBroker, CapabilityMetadata
 from .contracts import ActionEnvelope
 
 
@@ -35,12 +35,15 @@ def test_broker_rejects_ambiguous_action_type():
         broker.resolve(envelope("missing"))
 
 
-def test_broker_does_not_call_handler_during_resolution():
-    called = []
+def test_broker_resolution_returns_metadata_without_handler_reference():
+    calls = []
     broker = CapabilityBroker()
-    broker.register(Capability("tool", frozenset({"tool.call"}), lambda action: called.append(True) or "ok"))
-    assert broker.resolve(envelope()).name == "tool"
-    assert called == []
+    broker.register(Capability("tool", frozenset({"tool.call"}), lambda action: calls.append(True) or "ok"))
+    resolved = broker.resolve(envelope())
+    assert resolved == CapabilityMetadata("tool", frozenset({"tool.call"}))
+    assert not callable(resolved)
+    assert not hasattr(resolved, "handler")
+    assert calls == []
 
 
 def test_concurrent_registration_has_single_winner():
@@ -64,3 +67,19 @@ def test_resolution_is_stable_under_concurrent_reads():
     with ThreadPoolExecutor(max_workers=16) as pool:
         resolved = list(pool.map(lambda _: broker.resolve(envelope()).name, range(64)))
     assert resolved == ["tool"] * 64
+
+
+def test_broker_direct_execution_is_denied_before_handler_side_effect():
+    calls = []
+    broker = CapabilityBroker({
+        "tool": Capability(
+            "tool", frozenset({"tool.call"}),
+            lambda action: calls.append(action) or "executed",
+        )
+    })
+    with pytest.raises(
+        PermissionError,
+        match="capability_execution_requires_canonical_action_gate",
+    ):
+        broker.execute(envelope())
+    assert calls == []

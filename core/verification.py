@@ -1,3 +1,5 @@
+from typing import Callable
+
 from .contracts import AgentResult, TaskSpec, VerificationResult
 
 
@@ -9,7 +11,7 @@ class VerificationEngine:
     VALID_VERDICTS = {"unknown", "success", "failure"}
 
     def verify_task(self, task: TaskSpec) -> VerificationResult:
-        if not isinstance(task, TaskSpec):
+        if type(task) is not TaskSpec:
             return VerificationResult(False, "contract", "invalid_task_spec")
         if not task.is_well_formed():
             return VerificationResult(False, "contract", "malformed_task_spec")
@@ -17,23 +19,52 @@ class VerificationEngine:
             return VerificationResult(False, "policy", "unsupported_risk_class")
         return VerificationResult(True, "contract", "task_ok")
 
-    def verify_output(self, output, *, stage: str = "result") -> VerificationResult:
+    def verify_output(
+        self, output, *, stage: str = "result",
+        independent_verifier: Callable[[object], bool] | None = None,
+        require_independent: bool = False,
+    ) -> VerificationResult:
+        """Check output presence and optionally require an independent verifier.
+
+        The default remains a structural presence check for compatibility. A
+        caller that needs semantic assurance must supply a separately governed
+        verifier and explicitly require it; exceptions and non-bool verdicts
+        fail closed.
+        """
+        if type(stage) is not str or not stage.strip():
+            return VerificationResult(False, "verification", "invalid_stage")
+        if type(require_independent) is not bool:
+            return VerificationResult(False, stage, "invalid_verification_policy")
         if output is None:
             return VerificationResult(False, stage, "null_output")
-        if isinstance(output, (str, bytes)) and len(output) == 0:
+        if type(output) in (str, bytes) and len(output) == 0:
             return VerificationResult(False, stage, "empty_output")
-        return VerificationResult(True, stage, "output_present")
+        if independent_verifier is None:
+            if require_independent:
+                return VerificationResult(False, stage, "independent_verifier_required")
+            return VerificationResult(True, stage, "output_present")
+        if not callable(independent_verifier):
+            return VerificationResult(False, stage, "invalid_independent_verifier")
+        try:
+            verdict = independent_verifier(output)
+        except Exception:
+            return VerificationResult(False, stage, "independent_verifier_error")
+        if type(verdict) is not bool:
+            return VerificationResult(False, stage, "invalid_independent_verdict")
+        if not verdict:
+            return VerificationResult(False, stage, "independent_verification_failed")
+        return VerificationResult(True, stage, "independent_verification_passed")
 
     def verify_agent_results(self, results, *, expected_agent_id: str, expected_execution_id: str,
                              expected_task_ids: tuple[str, ...]) -> tuple[VerificationResult, ...]:
         """Verify the complete result set before any state commit."""
-        if not isinstance(results, (list, tuple)) or not results:
+        if type(results) not in (list, tuple) or not results:
             return (VerificationResult(False, "runtime_results", "empty_result_set"),)
-        if not isinstance(expected_agent_id, str) or not expected_agent_id.strip():
+        if type(expected_agent_id) is not str or not expected_agent_id.strip():
             return (VerificationResult(False, "runtime_results", "invalid_expected_agent"),)
-        if not isinstance(expected_execution_id, str) or not expected_execution_id.strip():
+        if type(expected_execution_id) is not str or not expected_execution_id.strip():
             return (VerificationResult(False, "runtime_results", "invalid_expected_execution"),)
-        if not isinstance(expected_task_ids, tuple) or not expected_task_ids:
+        if type(expected_task_ids) is not tuple or not expected_task_ids or any(type(item) is not str or not item.strip() for item in expected_task_ids):
             return (VerificationResult(False, "runtime_results", "invalid_expected_task_ids"),)
         if len(results) != len(expected_task_ids):
             return (VerificationResult(False, "runtime_results", "result_count_mismatch"),)
@@ -41,7 +72,7 @@ class VerificationEngine:
         checks = []
         seen = set()
         for result, expected_task_id in zip(results, expected_task_ids):
-            if not isinstance(result, AgentResult) or not result.is_well_formed():
+            if type(result) is not AgentResult or not result.is_well_formed():
                 checks.append(VerificationResult(False, "runtime_results", "malformed_agent_result"))
                 continue
             if result.agent_id != expected_agent_id:
@@ -58,7 +89,7 @@ class VerificationEngine:
                 checks.append(VerificationResult(False, "runtime_results", "invalid_result_status"))
                 continue
             verification = result.verification
-            if (not isinstance(verification, VerificationResult)
+            if (type(verification) is not VerificationResult
                     or not verification.is_well_formed()
                     or not verification.valid
                     or verification.stage != "agent_result"):

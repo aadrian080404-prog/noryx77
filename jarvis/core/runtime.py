@@ -18,13 +18,18 @@ from noryx7_runtime.engine import RuntimeEngine
 from core.system_fabric import CanonicalSystemFabric
 from core.execution_trace import ExecutionTrace
 from core.provider_router import Provider
-from core.provider_execution import ProviderExecutionGateway
+from core.provider_execution import ProviderExecutionGateway, _JARVIS_PROVIDER_GATEWAY_AUTHORITY
 from core.provider_resilience import ResilientProviderExecutor
+from core.provider_operation_ledger import ProviderOperationLedger
 from core.http_provider import HttpProviderConfig, build_http_provider
 
 class JarvisRuntime:
     """Bounded JARVIS runtime: propose -> authorize -> reserve -> execute -> verify -> commit -> audit."""
-    def __init__(self, *, orchestrator=None, registry=None, audit=None, state_store=None, recovery=None):
+    def __init__(
+        self, *, orchestrator=None, registry=None, audit=None, state_store=None,
+        recovery=None, provider_operation_ledger: ProviderOperationLedger | None = None,
+        require_explicit_provider_effect_class: bool = True,
+    ):
         self.orchestrator = orchestrator or JarvisOrchestrator(policy=Policy()); self.audit = audit or AuditLog(); self.state = state_store or JarvisStateStore(); self.recovery = recovery or RecoveryController()
 
         # Canonical NORYX7 execution infrastructure.
@@ -33,6 +38,7 @@ class JarvisRuntime:
         self.core_security = SecurityBoundary(
             self.core_policy,
             self.core_verifier,
+            recovery=self.recovery,
         )
 
         # Canonical JARVIS execution identity and authorization authority.
@@ -67,8 +73,23 @@ class JarvisRuntime:
         self.registry = CapabilityRegistry(
             core_registry=self.tool_executor.capabilities,
         )
-        self.provider_execution = ProviderExecutionGateway()
-        self.provider_resilience = ResilientProviderExecutor()
+        if provider_operation_ledger is not None and type(provider_operation_ledger) is not ProviderOperationLedger:
+            raise TypeError("invalid_provider_operation_ledger")
+        if type(require_explicit_provider_effect_class) is not bool:
+            raise TypeError("invalid_explicit_provider_effect_policy")
+        self.provider_execution = ProviderExecutionGateway(
+            operation_ledger=provider_operation_ledger,
+            require_explicit_effect_class=require_explicit_provider_effect_class,
+            recovery_controller=self.recovery,
+        )
+        self.provider_execution._bind_canonical_dispatch()
+        # Retained only as a registration/compatibility surface. It is not the
+        # operational dispatch path and therefore cannot be invoked directly.
+        self.provider_resilience = ResilientProviderExecutor(
+            operation_ledger=provider_operation_ledger,
+            recovery_controller=self.recovery,
+        )
+        self.provider_resilience._bind_action_gate_dispatch()
         self.registry.register("provider_execute", self._execute_provider_capability)
         self.runtime_engine = RuntimeEngine()
         self.execution_traces: dict[str, ExecutionTrace] = {}
@@ -111,6 +132,8 @@ class JarvisRuntime:
         capabilities: frozenset[str],
         config: HttpProviderConfig,
         headers=None,
+        effect_class: str = "unknown",
+        contract_version: str = "1",
     ) -> None:
         self.register_provider(
             build_http_provider(
@@ -118,6 +141,8 @@ class JarvisRuntime:
                 capabilities=capabilities,
                 config=config,
                 headers=headers,
+                effect_class=effect_class,
+                contract_version=contract_version,
             )
         )
 
@@ -129,12 +154,15 @@ class JarvisRuntime:
         if not isinstance(principal_id, str) or not principal_id.strip():
             raise PermissionError("provider_principal_required")
         payload = step.parameters.get("payload")
-        result = self.provider_resilience.execute(
+        result = self.provider_execution.execute(
             capability,
             payload,
             principal_id=principal_id,
             logical_target=step.target,
+            authorize_capability="provider_execute",
             authorize=self.orchestrator.policy.authorize,
+            operation_id=step.parameters.get("__jarvis_operation_id"),
+            _dispatch_authority=_JARVIS_PROVIDER_GATEWAY_AUTHORITY,
         )
         return {
             "provider": result.provider,

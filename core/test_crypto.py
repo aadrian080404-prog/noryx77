@@ -8,6 +8,8 @@ from core.crypto import (
     InMemoryKeyProvider,
     KEY_SIZE,
     MAX_PLAINTEXT_SIZE,
+    MAX_AAD_SIZE,
+    MAX_KEY_ID_BYTES,
     NONCE_SIZE,
     derive_subkey,
 )
@@ -67,6 +69,32 @@ class CryptoBoundaryTests(unittest.TestCase):
     def test_plaintext_resource_limit_is_enforced(self):
         with self.assertRaises(ValueError):
             self.cipher.encrypt(b"x" * (MAX_PLAINTEXT_SIZE + 1), key_id="k1")
+
+    def test_key_id_unicode_and_length_are_bounded(self):
+        with self.assertRaises(ValueError):
+            self.cipher.encrypt(b"secret", key_id="\ud800")
+        with self.assertRaises(ValueError):
+            self.cipher.encrypt(b"secret", key_id="k" * (MAX_KEY_ID_BYTES + 1))
+
+    def test_in_memory_provider_enforces_key_id_policy_directly(self):
+        with self.assertRaises(ValueError):
+            self.provider.add("\ud800", b"Z" * KEY_SIZE)
+        with self.assertRaises(ValueError):
+            self.provider.get_key("k" * (MAX_KEY_ID_BYTES + 1))
+
+    def test_aad_size_is_bounded_before_encryption(self):
+        with self.assertRaises(ValueError):
+            self.cipher.encrypt(b"secret", key_id="k1", aad=b"a" * (MAX_AAD_SIZE + 1))
+
+    def test_envelope_rejects_noncanonical_metadata_types(self):
+        envelope = self.cipher.encrypt(b"secret", key_id="k1")
+        malformed_version = EncryptedEnvelope(
+            envelope.key_id, envelope.nonce, envelope.ciphertext,
+            envelope.aad, True, envelope.algorithm,
+        )
+        self.assertFalse(malformed_version.is_well_formed())
+        with self.assertRaises(ValueError):
+            self.cipher.decrypt(malformed_version)
 
     def test_key_derivation_is_domain_separated(self):
         root = b"R" * KEY_SIZE
