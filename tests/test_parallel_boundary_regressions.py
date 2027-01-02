@@ -9,7 +9,7 @@ from core.network_continuity import (
     AuthenticatedNetworkEvidenceVerifier,
     NetworkAction,
     NetworkContinuityEvidence,
-    NetworkContinuityContext,
+    NetworkEvidenceContext,
     NetworkDecision,
     evaluate_network_admission,
 )
@@ -125,7 +125,7 @@ def _network_context(**changes):
         "membership_epoch": 3,
     }
     values.update(changes)
-    return NetworkContinuityContext(**values)
+    return NetworkEvidenceContext(**values)
 
 
 def test_network_evidence_verifier_binds_fresh_context_and_consumes_replay_id():
